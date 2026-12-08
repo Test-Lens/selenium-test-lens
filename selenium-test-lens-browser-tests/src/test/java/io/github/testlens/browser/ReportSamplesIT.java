@@ -72,6 +72,47 @@ class ReportSamplesIT {
 
     @Test
     @Order(7)
+    void failedSensorWithConfirmedAssertionAndStepPath() {
+        WebDriver driver = BrowserTestHarness.createDriver();
+        try {
+            TestLens lens = lens(driver, "sensor", true);
+            UiTestLensSession session = lens.startSession("CheckoutSensor.confirmsOrder");
+            session.markSensor(io.github.testlens.core.trace.SensorMetadata.builder("checkout-confirmation", "Checkout confirmation sensor").build());
+            Throwable failure = null;
+            try {
+                lens.step("Checkout", () -> {
+                    driver.get(baseUrl + "/checkout");
+                    lens.step("Confirm order", () -> {
+                        lens.locator(By.id("place-order"), "Place order").click();
+                        lens.locator(By.id("order-confirmation"), "Order confirmation")
+                                .expect(UiAssertionOptions.builder().timeout(Duration.ofSeconds(3)).build()).toBeVisible();
+                    });
+                });
+            } catch (Throwable expected) {
+                failure = expected;
+            }
+            assertNotNull(failure, "the sensor scenario must fail on the missing confirmation");
+            lens.finishFailed(failure);
+            var sensorFailure = session.sensorFailure().orElseThrow();
+            org.junit.jupiter.api.Assertions.assertEquals(io.github.testlens.core.trace.SensorFailure.Correlation.CONFIRMED,
+                    sensorFailure.correlation());
+            org.junit.jupiter.api.Assertions.assertEquals(List.of("Checkout", "Confirm order"),
+                    sensorFailure.stepPath().stream().map(io.github.testlens.core.trace.SensorFailure.StepExecution::name).toList());
+            org.junit.jupiter.api.Assertions.assertEquals(Duration.ofSeconds(3), sensorFailure.configuredTimeout().orElseThrow());
+            String html = session.exportHtml();
+            String why = html.substring(html.indexOf("class=\"tl-panel tl-why\""), html.indexOf("</section>", html.indexOf("class=\"tl-panel tl-why\"")));
+            assertTrue(why.contains("Checkout › Confirm order"), "the Why panel shows the confirmed step path");
+            assertTrue(why.contains("Confirmed: the thrown failure matches this assertion"), "the Why panel shows the correlation");
+            assertTrue(why.contains("timeout 3.0 s"), "the Why panel shows the configured timeout");
+            assertTrue(html.contains("id=\"sensor-final-failure\""), "Technical details keep the full sensor section");
+            keep(session, "sensor");
+        } finally {
+            driver.quit();
+        }
+    }
+
+    @Test
+    @Order(8)
     void suiteReportAndScreenshots() throws IOException {
         TraceHtmlExporter exporter = new TraceHtmlExporter();
         for (HtmlReportTheme theme : HtmlReportTheme.values()) {
@@ -251,7 +292,7 @@ class ReportSamplesIT {
     }
 
     @Test
-    @Order(8)
+    @Order(9)
     void reportInteractionsWorkInChrome() {
         WebDriver driver = BrowserTestHarness.createDriver();
         try {

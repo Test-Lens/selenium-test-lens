@@ -129,6 +129,53 @@ class ReportRedesignTest {
     }
 
     @Test
+    void layoutAndLegacyOptionsKeepTheirEffect(@TempDir Path directory) throws Exception {
+        UiTestLensSession session = UiTestLensSession.start("Options");
+        Instant start = session.metadata().startedAt();
+        step(session, start, "s", TraceEventType.STEP_STARTED, TraceStatus.STARTED, "Open shop", 0, null);
+        session.addEvent(action("op-1", TraceEventType.ACTION_STARTED, TraceStatus.STARTED, start.plusMillis(10), null));
+        session.addEvent(action("op-1", TraceEventType.ACTION_PASSED, TraceStatus.PASSED, start.plusMillis(60), Duration.ofMillis(50)));
+        Path image = Files.write(directory.resolve("shot.png"), new byte[] {(byte) 0x89, 'P', 'N', 'G'});
+        session.attachArtifact(TraceArtifact.screenshot("shot", image));
+        step(session, start, "s", TraceEventType.STEP_PASSED, TraceStatus.PASSED, "Open shop", 100, Duration.ofMillis(100));
+        session.finishPassed();
+        TraceHtmlExporter exporter = new TraceHtmlExporter();
+        Path base = directory.resolve("report.html");
+
+        String preview = Files.readString(exporter.exportTo(session, base, TraceHtmlExportOptions.builder().includeArtifactPreview(true).build()));
+        String links = Files.readString(exporter.exportTo(session, base, TraceHtmlExportOptions.builder().includeArtifactPreview(false).build()));
+        assertTrue(preview.contains("<img src=\"shot.png\""), "preview shows images");
+        assertFalse(links.contains("<img src=\"shot.png\""), "no inline images without preview");
+        assertTrue(links.contains("<ul class=\"tl-gallery-links\">"), "screenshots are listed as links instead");
+        assertFalse(links.contains("tl-row-thumb\" src"));
+
+        assertTrue(exporter.export(session, TraceHtmlExportOptions.builder().collapsePassedEvents(true).build())
+                .contains("data-collapsed=\"true\""), "passed steps start collapsed");
+        assertFalse(exporter.export(session, TraceHtmlExportOptions.builder().collapsePassedEvents(false).build())
+                .contains("data-collapsed=\"true\""));
+
+        assertTrue(exporter.export(session, TraceHtmlExportOptions.builder().includeDurationSummary(true).build())
+                .contains("Total event duration"));
+        assertFalse(exporter.export(session, TraceHtmlExportOptions.builder().includeDurationSummary(false).build())
+                .contains("Total event duration"));
+
+        String grouped = exporter.export(session, TraceHtmlExportOptions.builder().groupTimelineByCategory(true).build());
+        String flat = exporter.export(session, TraceHtmlExportOptions.builder().groupTimelineByCategory(false).build());
+        assertTrue(grouped.contains("<h3>Actions</h3>") || grouped.contains("<h3>Steps</h3>"), "timeline grouped by category");
+        assertFalse(flat.contains("<h3>Actions</h3>"));
+
+        UiTestLensSession failed = UiTestLensSession.start("Stack");
+        failed.finishFailed(new IllegalStateException("stacked"));
+        TraceEvent finished = failed.events().stream().filter(event -> event.type() == TraceEventType.SESSION_FINISHED).findFirst().orElseThrow();
+        boolean stackStored = finished.failure() != null && finished.failure().stackTrace() != null && !finished.failure().stackTrace().isBlank();
+        String withStacks = exporter.export(failed, TraceHtmlExportOptions.builder().includeStackTraces(true).build());
+        String withoutStacks = exporter.export(failed, TraceHtmlExportOptions.builder().includeStackTraces(false).build());
+        assertFalse(withoutStacks.contains("<summary>Full stack trace</summary>"));
+        assertEquals(stackStored, withStacks.contains("<summary>Full stack trace</summary>"),
+                "the stack disclosure follows the option and only appears when a stack was stored");
+    }
+
+    @Test
     void passedReportShowsGalleryAndRowThumbnailsOnlyWhenScreenshotsExist(@TempDir Path directory) throws Exception {
         UiTestLensSession withShots = UiTestLensSession.start("With screenshots");
         Instant start = withShots.metadata().startedAt();

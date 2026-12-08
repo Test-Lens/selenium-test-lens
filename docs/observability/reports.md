@@ -120,6 +120,8 @@ information is unavailable. Both snapshots never copy raw exceptions,
 selectors, expected or actual values. The HTML report uses them in **Why it failed** and shows the full tables in
 Technical details. Ordinary sessions return empty and render as before.
 
+![Sensor session report with the confirmed failed assertion and its step path](../assets/media/reports-0.7.0/sensor-light.png)
+
 The automatic failure-bundle section and hardened exactly-once facade finalization were added in 0.2.0. Session HTML/JSON reports were already available in 0.1.0.
 
 An explicitly attached network JSON export is an object containing the requested and active capture modes, capture status, ignored/dropped counters, and request/response/fetch-error events with correlation attributes. Its public models and assertion diagnostics are immutable redacted snapshots; raw URLs and headers remain private to matching and correlation. A failed session's bundle contains a smaller `network-summary.json` snapshot taken before Lens stops its active capture; it does not start capture or include request/response bodies.
