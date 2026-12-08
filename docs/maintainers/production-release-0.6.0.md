@@ -70,7 +70,16 @@ failed once on the unchanged `v0.5.2` baseline in Chrome (a timeout) and passed 
 
 ### Signing preflight
 
-Pending: requires the owner's passphrase through local pinentry. Recorded after completion.
+The owner entered the passphrase through local pinentry; a detached proof signature verified with key `7C21B14451B2C876E87796C2723272178ED7A876`. The existing `central-release` profile then completed signed `verify` (no deploy; `autoPublish=false`, `waitUntil=validated` unchanged) on JDK 17 for commit `e7b79298` with:
+
+```powershell
+mvn -B -o -Pcentral-release -DskipTests `
+  '-Dgpg.keyname=7C21B14451B2C876E87796C2723272178ED7A876' `
+  '-Dgpg.executable=C:/Program Files/GnuPG/bin/gpg.exe' `
+  '-Dgpg.useagent=true' verify
+```
+
+**All 61 signatures across the 16 publishable coordinates verified against the expected fingerprint** (parent POM; 15 module POMs, main JARs, sources and Javadoc), the same inventory as 0.5.2. No key was generated or exported, and no passphrase was written to any file, log, setting or environment variable. This is local signing evidence, not a Central deployment.
 
 ### Publication receipts
 
