@@ -26,10 +26,11 @@ class StepDurationTimelineRegressionTest {
 
     @Test
     void realStepDurationSurvivesResultTraceJsonAndHtml() {
+        armStalePermit();
         JsOverlayDebug overlay = new JsOverlayDebug(driver());
         UiTestLensSession session = overlay.startSession("step durations");
 
-        UiStepResult real = overlay.step("real work", () -> LockSupport.parkNanos(WORK.toNanos()));
+        UiStepResult real = overlay.step("real work", StepDurationTimelineRegressionTest::work);
         UiStepResult descriptive = overlay.step("descriptive", () -> { });
 
         assertTrue(real.elapsed().compareTo(WORK) >= 0, "result elapsed " + real.elapsed());
@@ -43,11 +44,12 @@ class StepDurationTimelineRegressionTest {
 
     @Test
     void failedStepKeepsMeasuredDurationAndClosesTheScope() {
+        armStalePermit();
         JsOverlayDebug overlay = new JsOverlayDebug(driver());
         UiTestLensSession session = overlay.startSession("failed step durations");
 
         assertThrows(IllegalStateException.class, () -> overlay.step("failing work", () -> {
-            LockSupport.parkNanos(WORK.toNanos());
+            work();
             throw new IllegalStateException("boom");
         }));
 
@@ -57,6 +59,20 @@ class StepDurationTimelineRegressionTest {
                 .findFirst().orElseThrow();
         assertTrue(failed.duration().compareTo(WORK) >= 0, "trace duration " + failed.duration());
         assertEquals(1, session.events().stream().filter(event -> event.type() == TraceEventType.STEP_STARTED).count());
+    }
+
+    /**
+     * Spends {@link #WORK} for real. {@link LockSupport#parkNanos(long)} alone may return at once, for example when an
+     * earlier test in the same thread left a park permit. That happened in CI, where a 40 ms body measured 0.6 ms.
+     */
+    private static void work() {
+        long deadline = System.nanoTime() + WORK.toNanos();
+        for (long left = WORK.toNanos(); left > 0; left = deadline - System.nanoTime()) LockSupport.parkNanos(left);
+    }
+
+    /** Reproduces the CI condition deterministically: the first park of this thread returns immediately. */
+    private static void armStalePermit() {
+        LockSupport.unpark(Thread.currentThread());
     }
 
     private static TraceEvent stepPassed(UiTestLensSession session, String name) {
