@@ -4,7 +4,18 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Sensor final-failure model. A session marked with `UiTestLensSession.markSensor(SensorMetadata)` exposes `sensorFailure()`, a passive `SensorFailure` snapshot with the failed assertion, its outcome and author label, the configured timeout, the step path and whether the final exception is `CONFIRMED` to belong to that assertion or `UNKNOWN` with a reason. `sensorDiagnostics()` summarizes the retained evidence per kind. Neither copies raw exceptions, selectors or expected and actual values. Cancelled and Page Health Guard-ended assertions stay `UNKNOWN`.
+- Runtime details in the trace. The configuration event records the browser name and version, the platform, the Selenium version and the detected test runner (JUnit 5, JUnit 4 or TestNG) as additional `runtime.*` attributes. Only these allowlisted capability values are read. Existing JSON fields are unchanged.
+
+### Changed
+
+- Redesigned HTML session and suite reports. A failed report now opens with a "Why it failed" panel: one sentence naming the failed assertion, action or wait and its timeout, the failed step, the last passed action, the exception and the failure screenshot with a With HUD / Clean switch. Page Health Guard and sensor final-failure details appear in the same panel. A failed request from the same step is shown as a time correlation only, never as the confirmed cause. Steps are shown as a waterfall with one row per operation (events that share an operation ID are merged) and measured durations, with All / Failures / Retries / Network filters. Flakiness and failure-bundle Evidence cards sit beside the steps, and every earlier section remains under a collapsed "Technical details" block. Passed reports with screenshots show a gallery and thumbnails in the step rows. The suite report lists failed, flaky and slowest tests and a sortable table of all tests. Reports use an inline SVG logo and favicon, support LIGHT, DARK and AUTO, fit a 375 px screen, print with all sections open, make no network request and stay readable without JavaScript. All `TraceHtmlExportOptions` keep working, and the JSON report is unchanged apart from the additions above.
+
 ### Fixed
+
+- Failure bundle events no longer lose their `component`, `componentStatus`, `path`, `sizeBytes`, `mediaType` and `archive` attributes when the component reports details such as screenshot dimensions. Previously the details replaced these attributes in the trace and in the JSON report.
 
 - Page waits (`waitForDocumentReady`, `waitForNetworkIdle`, React waits) now record their measured duration in the trace, the HTML report and the JSON export. The HTML report generated from log entries (`HtmlLogExporter`) uses the same duration rules as the trace, so a measured wait no longer shows 0 ms there, and an operation that was never measured is no longer shown with a 0 ms duration.
 

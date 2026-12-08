@@ -124,6 +124,7 @@ nav:
   - Migration:
       - From raw Selenium: migration.md
   - Releases:
+      - What's new in 0.7.0: whats-new-0.7.0.md
       - What's new in 0.6.0: whats-new-0.6.0.md
       - What's new in 0.5.2: whats-new-0.5.2.md
       - What's new in 0.5.1: whats-new-0.5.1.md

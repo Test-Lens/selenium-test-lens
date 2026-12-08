@@ -197,6 +197,7 @@ public static final java.lang.String SCHEMA_VERSION
 public static final java.nio.file.Path DEFAULT_REPORT_DIRECTORY
 public static final java.nio.file.Path DEFAULT_SUITE_JSON_PATH
 public static final java.nio.file.Path DEFAULT_BUNDLE_PATH
+public static final java.lang.String DURATION_MEASURED_ATTRIBUTE
 public static java.util.List<io.github.testlens.core.trace.UiTestLensSession> safeSessions(java.util.List<io.github.testlens.core.trace.UiTestLensSession>)
 public static io.github.testlens.core.trace.TraceStatus suiteStatus(java.util.List<io.github.testlens.core.trace.UiTestLensSession>)
 public static io.github.testlens.core.trace.TraceStatus sessionStatus(io.github.testlens.core.trace.UiTestLensSession)
@@ -216,5 +217,7 @@ public static java.nio.file.Path artifactPath(io.github.testlens.core.trace.Trac
 public static java.nio.file.Path absoluteArtifactPath(io.github.testlens.core.trace.TraceArtifact)
 public static boolean artifactExists(io.github.testlens.core.trace.TraceArtifact)
 public static long artifactSizeBytes(io.github.testlens.core.trace.TraceArtifact)
+public static java.util.Optional<java.time.Duration> measuredDuration(io.github.testlens.core.logging.UiTestLensLogEntry)
+public static boolean hasMeasuredDuration(io.github.testlens.core.trace.TraceEvent)
 public static java.lang.String relativeArtifactPath(io.github.testlens.core.trace.TraceArtifact, java.nio.file.Path)
 ```

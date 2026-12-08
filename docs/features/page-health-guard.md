@@ -52,6 +52,13 @@ carries the exception message:
 The screenshots and the exception message above come from a real headless Chrome 158 run of
 `PageHealthMediaCaptureIT` against a closed local port. They are not mock-ups.
 
+Since 0.7.0 the report explains a page-health failure at the top, in **Why it failed**: the unhealthy page, the
+operation that was stopped early, the category, confidence, detection source and page URL. The events above remain in
+the timeline under **Technical details**. This screenshot comes from a real Chrome 158 run against a local HTTP 503
+page:
+
+![0.7.0 HTML report explaining an HTTP 503 page-health failure](../assets/media/reports-0.7.0/page-health-light.png)
+
 The browser integration test suite verifies this scenario in Chrome and Firefox against a local server. The measured
 detection times are listed in [Verified scenarios](#verified-scenarios).
 

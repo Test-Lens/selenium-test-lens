@@ -76,6 +76,243 @@ public java.util.Map<java.lang.String, java.lang.Long> byLocator()
 public java.util.Map<java.lang.String, java.lang.Long> byException()
 ```
 
+## `io.github.testlens.core.trace.SensorDiagnostics$Evidence` {#io-github-testlens-core-trace-sensordiagnostics-evidence}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `record`
+
+```java
+public io.github.testlens.core.trace.SensorDiagnostics$Evidence(int, int, int, int, int, java.util.Map<io.github.testlens.core.trace.TraceStatus, java.lang.Integer>)
+public io.github.testlens.core.trace.SensorDiagnostics$Observation presence()
+public final java.lang.String toString()
+public final int hashCode()
+public final boolean equals(java.lang.Object)
+public int recordedEvents()
+public int namedEvents()
+public int missingNameEvents()
+public int unknownNameEvents()
+public int eventsWithTiming()
+public java.util.Map<io.github.testlens.core.trace.TraceStatus, java.lang.Integer> recordedStatuses()
+```
+
+## `io.github.testlens.core.trace.SensorDiagnostics$Kind` {#io-github-testlens-core-trace-sensordiagnostics-kind}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `enum`
+
+```java
+public static final io.github.testlens.core.trace.SensorDiagnostics$Kind STEPS
+public static final io.github.testlens.core.trace.SensorDiagnostics$Kind LOCATOR_OPERATIONS
+public static final io.github.testlens.core.trace.SensorDiagnostics$Kind NATIVE_OPERATIONS
+public static final io.github.testlens.core.trace.SensorDiagnostics$Kind ASSERTIONS
+public static final io.github.testlens.core.trace.SensorDiagnostics$Kind TECHNICAL_OBSERVATIONS
+public static final io.github.testlens.core.trace.SensorDiagnostics$Kind ASSERTION_POLLING
+public static final io.github.testlens.core.trace.SensorDiagnostics$Kind RECOVERY_RETRIES
+public static io.github.testlens.core.trace.SensorDiagnostics$Kind[] values()
+public static io.github.testlens.core.trace.SensorDiagnostics$Kind valueOf(java.lang.String)
+```
+
+## `io.github.testlens.core.trace.SensorDiagnostics$Observation` {#io-github-testlens-core-trace-sensordiagnostics-observation}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `enum`
+
+```java
+public static final io.github.testlens.core.trace.SensorDiagnostics$Observation CONFIRMED
+public static final io.github.testlens.core.trace.SensorDiagnostics$Observation UNKNOWN
+public static io.github.testlens.core.trace.SensorDiagnostics$Observation[] values()
+public static io.github.testlens.core.trace.SensorDiagnostics$Observation valueOf(java.lang.String)
+```
+
+## `io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability` {#io-github-testlens-core-trace-sensordiagnostics-traceavailability}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `enum`
+
+```java
+public static final io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability IN_PROGRESS
+public static final io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability NO_RECORDED_LOSS
+public static final io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability INCOMPLETE
+public static final io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability SUMMARY_ONLY
+public static final io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability UNKNOWN
+public static io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability[] values()
+public static io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability valueOf(java.lang.String)
+```
+
+## `io.github.testlens.core.trace.SensorDiagnostics` {#io-github-testlens-core-trace-sensordiagnostics}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `class`
+
+```java
+public java.lang.String sessionId()
+public io.github.testlens.core.trace.TraceStatus sessionStatus()
+public io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability traceAvailability()
+public int retainedEventCount()
+public int otherRetainedEventCount()
+public java.util.Map<io.github.testlens.core.trace.SensorDiagnostics$Kind, io.github.testlens.core.trace.SensorDiagnostics$Evidence> evidence()
+public io.github.testlens.core.trace.SensorDiagnostics$Evidence evidence(io.github.testlens.core.trace.SensorDiagnostics$Kind)
+public java.lang.String toString()
+```
+
+## `io.github.testlens.core.trace.SensorFailure$AssertionDetails` {#io-github-testlens-core-trace-sensorfailure-assertiondetails}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `record`
+
+```java
+public io.github.testlens.core.trace.SensorFailure$AssertionDetails(java.lang.String, io.github.testlens.core.trace.SensorFailure$Outcome, java.util.Optional<java.lang.String>, io.github.testlens.core.trace.SensorFailure$TargetOrigin, java.util.Optional<java.time.Duration>)
+public java.util.Optional<java.lang.String> stepName()
+public java.util.Optional<java.time.Duration> configuredTimeout()
+public final java.lang.String toString()
+public final int hashCode()
+public final boolean equals(java.lang.Object)
+public java.lang.String operation()
+public io.github.testlens.core.trace.SensorFailure$Outcome outcome()
+public java.util.Optional<java.lang.String> targetLabel()
+public io.github.testlens.core.trace.SensorFailure$TargetOrigin targetOrigin()
+public java.util.Optional<java.time.Duration> elapsed()
+```
+
+## `io.github.testlens.core.trace.SensorFailure$Correlation` {#io-github-testlens-core-trace-sensorfailure-correlation}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `enum`
+
+```java
+public static final io.github.testlens.core.trace.SensorFailure$Correlation CONFIRMED
+public static final io.github.testlens.core.trace.SensorFailure$Correlation UNKNOWN
+public static io.github.testlens.core.trace.SensorFailure$Correlation[] values()
+public static io.github.testlens.core.trace.SensorFailure$Correlation valueOf(java.lang.String)
+```
+
+## `io.github.testlens.core.trace.SensorFailure$Outcome` {#io-github-testlens-core-trace-sensorfailure-outcome}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `enum`
+
+```java
+public static final io.github.testlens.core.trace.SensorFailure$Outcome FAILED
+public static final io.github.testlens.core.trace.SensorFailure$Outcome TIMED_OUT
+public static io.github.testlens.core.trace.SensorFailure$Outcome[] values()
+public static io.github.testlens.core.trace.SensorFailure$Outcome valueOf(java.lang.String)
+```
+
+## `io.github.testlens.core.trace.SensorFailure$Reason` {#io-github-testlens-core-trace-sensorfailure-reason}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `enum`
+
+```java
+public static final io.github.testlens.core.trace.SensorFailure$Reason MATCHED_ASSERTION
+public static final io.github.testlens.core.trace.SensorFailure$Reason NO_FINAL_THROWABLE
+public static final io.github.testlens.core.trace.SensorFailure$Reason NO_ASSERTION_REFERENCE
+public static final io.github.testlens.core.trace.SensorFailure$Reason AMBIGUOUS_CAUSE_CHAIN
+public static final io.github.testlens.core.trace.SensorFailure$Reason INCOMPLETE_CAUSE_CHAIN
+public static final io.github.testlens.core.trace.SensorFailure$Reason NO_RETAINED_ASSERTION
+public static final io.github.testlens.core.trace.SensorFailure$Reason AMBIGUOUS_RETAINED_ASSERTION
+public static final io.github.testlens.core.trace.SensorFailure$Reason DIAGNOSTIC_UNAVAILABLE
+public static io.github.testlens.core.trace.SensorFailure$Reason[] values()
+public static io.github.testlens.core.trace.SensorFailure$Reason valueOf(java.lang.String)
+```
+
+## `io.github.testlens.core.trace.SensorFailure$StepExecution` {#io-github-testlens-core-trace-sensorfailure-stepexecution}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `record`
+
+```java
+public io.github.testlens.core.trace.SensorFailure$StepExecution(java.lang.String, java.lang.String)
+public final java.lang.String toString()
+public final int hashCode()
+public final boolean equals(java.lang.Object)
+public java.lang.String executionId()
+public java.lang.String name()
+```
+
+## `io.github.testlens.core.trace.SensorFailure$TargetOrigin` {#io-github-testlens-core-trace-sensorfailure-targetorigin}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `enum`
+
+```java
+public static final io.github.testlens.core.trace.SensorFailure$TargetOrigin EXPLICIT_USER
+public static final io.github.testlens.core.trace.SensorFailure$TargetOrigin INHERITED_USER
+public static final io.github.testlens.core.trace.SensorFailure$TargetOrigin UNKNOWN
+public static io.github.testlens.core.trace.SensorFailure$TargetOrigin[] values()
+public static io.github.testlens.core.trace.SensorFailure$TargetOrigin valueOf(java.lang.String)
+```
+
+## `io.github.testlens.core.trace.SensorFailure` {#io-github-testlens-core-trace-sensorfailure}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `class`
+
+```java
+public io.github.testlens.core.trace.TraceStatus sessionStatus()
+public io.github.testlens.core.trace.SensorFailure$Correlation correlation()
+public io.github.testlens.core.trace.SensorFailure$Reason reason()
+public java.util.Optional<io.github.testlens.core.trace.SensorFailure$AssertionDetails> assertion()
+public java.util.Optional<java.time.Duration> configuredTimeout()
+public java.util.Optional<io.github.testlens.core.trace.SensorFailure$StepExecution> step()
+public java.util.List<io.github.testlens.core.trace.SensorFailure$StepExecution> stepPath()
+public boolean stepPathComplete()
+```
+
+## `io.github.testlens.core.trace.SensorMetadata$Builder` {#io-github-testlens-core-trace-sensormetadata-builder}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `class`
+
+```java
+public io.github.testlens.core.trace.SensorMetadata$Builder category(java.lang.String)
+public io.github.testlens.core.trace.SensorMetadata$Builder description(java.lang.String)
+public io.github.testlens.core.trace.SensorMetadata$Builder environment(java.lang.String)
+public io.github.testlens.core.trace.SensorMetadata build()
+```
+
+## `io.github.testlens.core.trace.SensorMetadata` {#io-github-testlens-core-trace-sensormetadata}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `class`
+
+```java
+public static io.github.testlens.core.trace.SensorMetadata$Builder builder(java.lang.String, java.lang.String)
+public java.lang.String id()
+public java.lang.String name()
+public java.lang.String category()
+public java.lang.String description()
+public java.lang.String environment()
+```
+
 ## `io.github.testlens.core.trace.TraceArtifact` {#io-github-testlens-core-trace-traceartifact}
 
 - Artifact/module: `selenium-test-lens-core`
@@ -118,6 +355,17 @@ public static final io.github.testlens.core.trace.TraceArtifactType CUSTOM_FILE
 public static final io.github.testlens.core.trace.TraceArtifactType CUSTOM_URL
 public static io.github.testlens.core.trace.TraceArtifactType[] values()
 public static io.github.testlens.core.trace.TraceArtifactType valueOf(java.lang.String)
+```
+
+## `io.github.testlens.core.trace.TraceAssertionFailure` {#io-github-testlens-core-trace-traceassertionfailure}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `INTERNAL_STYLE_PUBLIC`
+- Type kind: `interface`
+
+```java
+public abstract java.lang.String assertionOperationId()
 ```
 
 ## `io.github.testlens.core.trace.TraceEvent$Builder` {#io-github-testlens-core-trace-traceevent-builder}
@@ -420,6 +668,18 @@ public synchronized io.github.testlens.core.trace.TraceEvent add(io.github.testl
 public synchronized java.util.List<io.github.testlens.core.trace.TraceEvent> events()
 ```
 
+## `io.github.testlens.core.trace.UiTestLensSession$DiagnosticStepScope` {#io-github-testlens-core-trace-uitestlenssession-diagnosticstepscope}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `INTERNAL_STYLE_PUBLIC`
+- Type kind: `class`
+
+```java
+public void bodyStarted()
+public void close()
+```
+
 ## `io.github.testlens.core.trace.UiTestLensSession` {#io-github-testlens-core-trace-uitestlenssession}
 
 - Artifact/module: `selenium-test-lens-core`
@@ -434,6 +694,11 @@ public static io.github.testlens.core.trace.UiTestLensSession start(java.lang.St
 public static io.github.testlens.core.trace.UiTestLensSession start(java.lang.String, io.github.testlens.core.trace.RetryOutcomePolicy, int, io.github.testlens.core.redaction.RedactionPolicy, io.github.testlens.core.trace.TraceRetentionOptions)
 public java.lang.String id()
 public synchronized io.github.testlens.core.trace.TraceMetadata metadata()
+public synchronized void markSensor(io.github.testlens.core.trace.SensorMetadata)
+public synchronized java.util.Optional<io.github.testlens.core.trace.SensorMetadata> sensor()
+public synchronized java.util.Optional<io.github.testlens.core.trace.SensorDiagnostics> sensorDiagnostics()
+public synchronized java.util.Optional<io.github.testlens.core.trace.SensorFailure> sensorFailure()
+public synchronized io.github.testlens.core.trace.UiTestLensSession$DiagnosticStepScope openDiagnosticStepScope()
 public synchronized java.util.List<io.github.testlens.core.trace.TraceEvent> events()
 public synchronized java.util.List<io.github.testlens.core.trace.TraceArtifact> artifacts()
 public synchronized io.github.testlens.core.trace.RetrySummary retrySummary()

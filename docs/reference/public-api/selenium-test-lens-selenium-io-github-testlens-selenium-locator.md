@@ -17,6 +17,8 @@ Generated binary-surface details. For behavior and examples, return to the [func
 
 ```java
 public io.github.testlens.selenium.locator.UiLocator(org.openqa.selenium.WebDriver, org.openqa.selenium.By, java.lang.String, io.github.testlens.JsOverlayDebug, io.github.testlens.selenium.locator.UiLocatorOptions, io.github.testlens.core.OverlayLogger)
+public static io.github.testlens.selenium.locator.UiLocator withGeneratedDescription(org.openqa.selenium.WebDriver, org.openqa.selenium.By, java.lang.String, io.github.testlens.JsOverlayDebug, io.github.testlens.selenium.locator.UiLocatorOptions, io.github.testlens.core.OverlayLogger)
+public io.github.testlens.core.logging.TargetDescriptor assertionTarget()
 public io.github.testlens.selenium.locator.UiLocator click()
 public io.github.testlens.selenium.locator.UiLocator fill(java.lang.String)
 public io.github.testlens.selenium.locator.UiLocator clear()

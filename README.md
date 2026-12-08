@@ -103,6 +103,10 @@ action / wait / assertion
 → failure evidence bundle
 ```
 
+Since `0.7.0` a failed HTML report opens with **Why it failed**: one sentence that names the failed assertion, action or wait and its timeout, the failed step, the last passed action, the exception and the failure screenshot with a With HUD / Clean switch. Steps are shown as a waterfall with one row per operation and measured durations, next to Flakiness and Evidence cards. A failed request from the same step is shown as a time correlation, never as the confirmed cause. Every earlier section stays under **Technical details**. The report is one self-contained file with no network requests, in LIGHT, DARK or AUTO theme. See [Reports](docs/observability/reports.md#reading-the-html-report).
+
+![Failed Test Lens report with the Why it failed panel and the step waterfall](docs/assets/media/reports-0.7.0/failed-light.png)
+
 For a final `FAILED` outcome, the bundle can collect diagnostic and clean screenshots, trace, report, context, runtime/configuration allowlists, and a network summary. Collectors are best-effort, and finalization never closes the WebDriver. Optional page source and browser console have separate security limits. Screenshot pixels can be protected with browser-side [visual redaction](docs/security/visual-redaction.md); video is a caller-supplied attachment and is not modified. See [trace](docs/observability/trace.md), [reports](docs/observability/reports.md), and [failure bundles](docs/observability/failure-bundles.md).
 
 ```java
@@ -125,6 +129,7 @@ Text redaction is not pixel processing. `VisualRedactionOptions` separately mask
 
 ## Advanced capabilities
 
+- **Reports that explain the failure (0.7.0):** a "Why it failed" panel with the failure screenshot, a step waterfall with All / Failures / Retries / Network filters, Flakiness and Evidence cards, and failed, flaky and slowest tests in suite reports. [Reports](docs/observability/reports.md#reading-the-html-report)
 - **Automatic Page Health Guard (0.6.0):** when a lookup, wait or assertion misses on a page that never loaded (DNS, connection, TLS or certificate error, HTTP 5xx, lost session, custom signature), the operation ends early with `PageHealthException` and the real cause. Enabled by default, report-only for 4xx, no extra WebDriver command on the success path. [Automatic Page Health Guard](docs/features/page-health-guard.md).
 - **Selector Intelligence (0.5.1 tooling):** browser-free declaration discovery, evidence-first stability policy, Find Similar, offline Audit, and live candidate analysis back mapping and controlled repair. Published tooling artifacts remain outside the stable Java compatibility promise. [Capability and availability guide](docs/features/selector-intelligence.md)
 - **WebDriver BiDi network diagnostics (0.2.0):** passive observation, correlation, waits, assertions, safe snapshots, and HUD filtering. It is not interception, mocking, or CDP. The manual event/wait/assertion path existed in `0.1.0`. [Network diagnostics](docs/advanced/network.md). Release 0.5.2 adds a [tested Selenium compatibility policy and same-JAR regression gate](docs/selenium-compatibility.md); released 0.5.1 still has the BiDi size-getter incompatibility on Selenium 4.41.0+.
