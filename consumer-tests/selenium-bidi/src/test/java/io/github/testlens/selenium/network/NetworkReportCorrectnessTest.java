@@ -214,8 +214,9 @@ class NetworkReportCorrectnessTest {
             // The documented report/log preview uses a sanitized path; the network export retains the full URL.
             Map<String, Long> expectedRows = multiset(journal.stream()
                     .map(item -> item.method + " " + item.path + " \u2192 " + item.status).toList());
-            // Each response appears exactly once in each view: the step waterfall and the detailed timeline.
-            for (String view : List.of("tr.tl-row", "tr.timeline-event-row")) {
+            // Each response appears exactly once in each view: as a row label in the step waterfall (every redirect
+            // hop has its own row) and as a row of the detailed timeline. Expandable attribute lists are not labels.
+            for (String view : List.of("tr.tl-row .tl-op-name", "tr.timeline-event-row")) {
                 @SuppressWarnings("unchecked")
                 List<String> rows = (List<String>) ((JavascriptExecutor) driver).executeScript(
                         "return Array.from(document.querySelectorAll(arguments[0]), row => row.textContent)", view);

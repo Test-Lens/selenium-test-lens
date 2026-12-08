@@ -448,9 +448,12 @@ final class StepTimelineModel {
         return type == null ? "" : type;
     }
 
+    /** One row per request hop: BiDi keeps the request ID across redirects and counts the hops separately. */
     private static String networkKey(TraceEvent event) {
         String requestId = event.attributes().get("metadata.requestId");
-        return requestId == null || requestId.isBlank() ? "" : "net:" + requestId;
+        if (requestId == null || requestId.isBlank()) return "";
+        String hop = event.attributes().get("metadata.redirectCount");
+        return "net:" + requestId + (hop == null || hop.isBlank() ? "" : "#" + hop);
     }
 
     private static String pairKey(Kind kind, TraceEvent event) {

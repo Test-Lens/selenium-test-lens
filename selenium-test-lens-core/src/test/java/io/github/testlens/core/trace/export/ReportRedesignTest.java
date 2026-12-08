@@ -295,6 +295,33 @@ class ReportRedesignTest {
         }
     }
 
+    @Test
+    void everyRedirectHopKeepsItsOwnWaterfallRow() {
+        UiTestLensSession session = UiTestLensSession.start("Redirects");
+        Instant start = session.metadata().startedAt();
+        String[][] hops = {{"0", "/case/redirect", ""}, {"0", "/case/redirect", "302"}, {"1", "/case/final", ""}, {"1", "/case/final", "200"}};
+        int offset = 0;
+        for (String[] hop : hops) {
+            TraceEvent.Builder builder = TraceEvent.builder(TraceEventType.NETWORK_EVENT, TraceStatus.INFO, "GET " + hop[1])
+                    .timestamp(start.plusMillis(10 + offset++)).attribute("metadata.requestId", "10024.5")
+                    .attribute("metadata.redirectCount", hop[0]).attribute("metadata.method", "GET")
+                    .attribute("metadata.url", hop[1])
+                    .attribute("uiEventType", hop[2].isEmpty() ? "NETWORK_REQUEST_RECORDED" : "NETWORK_RESPONSE_RECORDED");
+            if (!hop[2].isEmpty()) builder.attribute("metadata.status", hop[2]);
+            session.addEvent(builder.build());
+        }
+        session.finishPassed();
+        String html = new TraceHtmlExporter().export(session);
+        assertEquals(1, count(html, "<span class=\"tl-op-name\">GET /case/redirect → 302</span>"), "the redirect hop has its own row");
+        assertEquals(1, count(html, "<span class=\"tl-op-name\">GET /case/final → 200</span>"), "the final hop has its own row");
+    }
+
+    private static int count(String text, String needle) {
+        int count = 0;
+        for (int index = text.indexOf(needle); index >= 0; index = text.indexOf(needle, index + needle.length())) count++;
+        return count;
+    }
+
     private static UiTestLensSession failedCheckout() {
         UiTestLensSession session = UiTestLensSession.start("CheckoutTest.placesOrder");
         Instant start = session.metadata().startedAt();
