@@ -134,6 +134,15 @@ class SensorFailureBrowserIT {
             Files.writeString(report, html, StandardCharsets.UTF_8);
             driver.manage().window().setSize(new Dimension(1400, 1000));
             driver.get(baseUrl + "/report");
+            // Since 0.7.0 the final failure is summarized in "Why it failed" and detailed under Technical details.
+            var why = driver.findElement(By.cssSelector(".tl-why"));
+            assertTrue(why.isDisplayed());
+            assertEquals(String.join(" › ", failure.stepPath().stream().map(SensorFailure.StepExecution::name).toList()),
+                    why.findElement(By.xpath(".//dt[normalize-space(.)='Failed step']/following-sibling::dd[1]")).getText(),
+                    "Why it failed shows the confirmed step path from the final failure model");
+            assertEquals("Confirmed: the thrown failure matches this assertion",
+                    why.findElement(By.xpath(".//dt[normalize-space(.)='Final failure']/following-sibling::dd[1]")).getText());
+            driver.findElement(By.cssSelector("#technical-details > summary")).click();
             var sections = driver.findElements(By.id("sensor-final-failure"));
             assertEquals(1, sections.size());
             assertTrue(sections.get(0).isDisplayed());

@@ -42,7 +42,7 @@ final class ReportBranding {
 
     private ReportBranding() {}
 
-    /** Logo and wordmark; a link to {@code href} when one is given (the suite report in a bundle). */
+    /** Inline SVG logo with the "Test Lens" wordmark, used at the start of the top bar. */
     static String brand() {
         return "<span class=\"tl-brand\">" + LOGO_SVG
                 + "<span class=\"tl-wordmark\"><span class=\"tl-word-test\">Test</span> <span class=\"tl-word-lens\">Lens</span></span></span>";

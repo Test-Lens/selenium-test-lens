@@ -54,6 +54,9 @@ class ReportSamplesIT {
 
     @BeforeAll
     static void startShop() throws IOException {
+        // Screenshots, script-free rendering and the BiDi retry fixture rely on Chrome DevTools and Chrome BiDi.
+        org.junit.jupiter.api.Assumptions.assumeTrue(BrowserTestHarness.browserName().equals("chrome"),
+                "report samples are generated with Chrome");
         Files.createDirectories(ROOT);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", ReportSamplesIT::serve);
