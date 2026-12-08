@@ -17,7 +17,7 @@ final class ReportStyles {
             + "--chip-on-bg:#18202e;--chip-on-text:#ffffff;--shadow:0 1px 2px rgba(24,32,46,.04);"
             + "--logo-navy:#18202e;--logo-blue:#1a6bf5;--logo-ring:#d5dae1;--logo-iris:#2b3445;--logo-pupil:#0b1018;--logo-glint:#ffffff;"
             + "--bg:#f4f5f7;--panel:#ffffff;--panel-muted:#f8f9fa;--accent:#1a6bf5;--success:#3a9d5d;--warning:#e0a030;"
-            + "--danger:#d64545;--info:#1a6bf5;--code-muted:#5b6472;--code-link:#1a6bf5;--code-border:#e3e6ea;--heading:#18202e;"
+            + "--danger:#d64545;--info:#1a6bf5;--code-muted:#5b6472;--code-link:#1662e8;--code-border:#e3e6ea;--heading:#18202e;"
             + "--success-bg:#e8f5ec;--success-border:#b7dec3;--success-text:#1f7a3d;--danger-bg:#fdecea;--danger-border:#f4c2bc;"
             + "--danger-text:#b42318;--warning-bg:#fff4e0;--warning-border:#f2d29b;--warning-text:#9a5b00;--info-bg-legacy:#e8f0fe;"
             + "--info-border:#b9cff8;--badge-bg:#eef0f3;--badge-text:#3a4350;--type-bg:#eef0f3;--type-text:#3a4350;"
@@ -140,7 +140,7 @@ final class ReportStyles {
             .tl-counts{margin:12px 0 0;font-size:14px;font-weight:500}.tl-counts .failed{color:var(--fail-text)}.tl-counts .flaky{color:var(--retry-text)}.tl-counts .passed{color:var(--pass-text)}.tl-counts .other{color:var(--muted)}
             .tl-stack-bar{display:flex;height:10px;margin:10px 0 0;border-radius:5px;overflow:hidden;background:var(--bar-track);max-width:640px}.tl-stack-bar span{display:block;height:100%}
             .tl-stack-bar .seg-passed{background:var(--bar-pass)}.tl-stack-bar .seg-flaky{background:var(--bar-retry)}.tl-stack-bar .seg-failed{background:var(--bar-fail)}.tl-stack-bar .seg-other{background:var(--bar-skip)}
-            .tl-list{list-style:none;margin:0;padding:0}.tl-list>li{padding:12px 20px;border-top:1px solid var(--border-soft);display:grid;gap:3px;min-width:0}
+            .tl-list{list-style:none;margin:0;padding:0}.tl-list>li{padding:12px 20px;border-top:1px solid var(--border-soft);display:grid;gap:3px;min-width:0;grid-template-columns:minmax(0,1fr)}.tl-list-title>*,.tl-list .tl-sub,.tl-sentence,.tl-facts dd,.tl-crumbs>*,.tl-slow a,.tl-op-name,.tl-name span,.tl-gallery figcaption *{min-width:0;overflow-wrap:anywhere}
             .tl-list-title{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-weight:600}.tl-list-title a{text-decoration:none}.tl-list-title a:hover{text-decoration:underline}.tl-list .tl-sub{color:var(--muted);font-size:13px}
             .tl-table-scroll{position:relative;overflow-x:auto;padding:0 20px 14px}.tl-table{width:100%;min-width:560px;border-collapse:collapse}
             .tl-table th{padding:10px 8px;border-bottom:1px solid var(--border);color:var(--muted);font-size:12px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;text-align:left;white-space:nowrap}
@@ -172,7 +172,7 @@ final class ReportStyles {
             .report-enhanced .event-details-row.is-collapsed{display:none}.event-details-row>td{padding:0;background:var(--panel)}
             .event-details-panel{position:sticky;left:0;width:calc(var(--timeline-visible-width,100vw) - 20px);max-width:calc(100vw - 52px);padding:14px 16px;background:var(--panel);border-left:4px solid var(--accent)}
             .event-attributes{min-width:0}.event-list{display:grid;gap:10px}.event-card,.artifact-card{min-width:0;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--panel);overflow-wrap:anywhere}
-            .event-card.failure{border-color:var(--danger-border);background:var(--danger-bg)}.event-title{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+            .event-card.failure{border-color:var(--danger-border);background:var(--danger-bg)}.event-card.failure a{color:var(--code-link)}.event-title{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
             .artifact-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
             .failure-box{min-width:0;margin-top:10px;padding:12px;border-left:4px solid var(--danger);border-radius:6px;background:var(--code-bg);color:var(--code-text)}.failure-box .muted{color:var(--code-muted)}
             .failure-box .details summary,.failure-box details>summary,.failure-box a{color:var(--code-link)}.failure-box pre{border-color:var(--code-border)}
