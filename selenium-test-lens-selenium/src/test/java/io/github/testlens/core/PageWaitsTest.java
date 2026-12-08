@@ -115,6 +115,8 @@ class PageWaitsTest {
 
         assertEquals(20, fixture.clock.elapsedMillis());
         assertEquals("20", fixture.sink.entries().get(1).metadata().get("elapsedMs"));
+        assertEquals("20000000", fixture.sink.entries().get(1).metadata().get("durationNanos"),
+                "terminal wait events carry the measured duration the trace and both HTML reports use");
         assertEquals(2, fixture.sink.entries().size());
     }
 

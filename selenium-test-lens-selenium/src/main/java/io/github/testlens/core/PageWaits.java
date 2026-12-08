@@ -324,6 +324,10 @@ public class PageWaits {
         metadata.put("timeoutMs", String.valueOf(timeout.toMillis()));
         metadata.put("pollIntervalMs", String.valueOf(pollInterval.toMillis()));
         metadata.put("elapsedMs", String.valueOf(elapsed.toMillis()));
+        if (status == UiTestLensStatus.PASSED || status == UiTestLensStatus.FAILED) {
+            // Terminal page waits carry the measured duration used by traces and reports.
+            metadata.put("durationNanos", String.valueOf(Math.max(0L, elapsed.toNanos())));
+        }
         metadata.put("attempts", String.valueOf(attempts));
         if (idleDuration != null) metadata.put("idleDurationMs", String.valueOf(idleDuration.toMillis()));
         if (reason != null) metadata.put("reason", reason);

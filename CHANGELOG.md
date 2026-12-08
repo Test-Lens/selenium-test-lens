@@ -4,6 +4,10 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Page waits (`waitForDocumentReady`, `waitForNetworkIdle`, React waits) now record their measured duration in the trace, the HTML report and the JSON export. The HTML report generated from log entries (`HtmlLogExporter`) uses the same duration rules as the trace, so a measured wait no longer shows 0 ms there, and an operation that was never measured is no longer shown with a 0 ms duration.
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
