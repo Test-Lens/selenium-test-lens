@@ -98,7 +98,7 @@
     <meta name="test-lens-docs-public-root" content="https://test-lens.github.io/selenium-test-lens/">
     <meta name="test-lens-docs-source-kind" content="development">
     <meta name="test-lens-docs-release-status" content="published">
-    <meta name="test-lens-docs-source-revision" content="69f6c40771ca83a88315ed224b29a8fd2b1e1a82">
+    <meta name="test-lens-docs-source-revision" content="e16a6c675d525b7c37460cd201cf7c47a12e2b27">
   
 
   </head>
@@ -3653,6 +3653,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#post-release-consumer-smoke-2026-12-08" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-release consumer smoke (2026-12-08)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4478,6 +4489,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#post-release-consumer-smoke-2026-12-08" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-release consumer smoke (2026-12-08)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4511,9 +4533,8 @@
 <h1 id="test-lens-060-production-release">Test Lens 0.6.0 production release<a class="headerlink" href="#test-lens-060-production-release" title="Permanent link">&para;</a></h1>
 <p>This document records the release process and the pre-publication evidence for <strong>Selenium Test Lens 0.6.0 — Runtime
 Reliability &amp; Automatic Page Health Guard</strong>. 0.6.0 follows 0.5.2 directly; there is no 0.5.3.</p>
-<p><strong>Status: release candidate, not published.</strong> This document does not claim a Maven Central publication, a <code>v0.6.0</code>
-tag, a GitHub Release or an update of the <code>/latest/</code> documentation alias. Each of these requires the owner's
-approval of the exact candidate commit and is recorded here only after it has actually happened.</p>
+<p><strong>Status: published on 2026-12-08.</strong> The owner approved the release source <code>69f6c407</code>. The publication receipts are
+listed at the end of this document.</p>
 <h2 id="scope">Scope<a class="headerlink" href="#scope" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -4749,8 +4770,104 @@ passed on <code>b94d7eb8</code>.</p>
 </span></code></pre></div>
 <p><strong>All 61 signatures across the 16 publishable coordinates verified against the expected fingerprint</strong> (parent POM; 15 module POMs, main JARs, sources and Javadoc), the same inventory as 0.5.2. No key was generated or exported, and no passphrase was written to any file, log, setting or environment variable. This is local signing evidence, not a Central deployment. The final signed artifacts for Central are built again from the exact merged release commit.</p>
 <h3 id="publication-receipts">Publication receipts<a class="headerlink" href="#publication-receipts" title="Permanent link">&para;</a></h3>
-<p>None. Maven Central publication, the <code>v0.6.0</code> tag, the GitHub Release and the <code>/latest/</code> alias are pending owner
-approval of the exact candidate commit.</p>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Receipt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Release source</td>
+<td><code>69f6c40771ca83a88315ed224b29a8fd2b1e1a82</code>, the merge of <a href="https://github.com/Test-Lens/selenium-test-lens/pull/5">PR #5</a></td>
+</tr>
+<tr>
+<td>Hosted checks on the release source</td>
+<td>CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/48049772279">48049772279</a>, Documentation <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/48049772146">48049772146</a> and Release Check <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/48049810257">48049810257</a>: success. Only the non-blocking local Chrome 158 canary failed (the upstream defect described above).</td>
+</tr>
+<tr>
+<td>Signing</td>
+<td>Built with JDK 17 and the <code>central-release</code> profile from a clean worktree at the release source, with key <code>7C21B14451B2C876E87796C2723272178ED7A876</code> (gpg-agent and pinentry; no passphrase stored)</td>
+</tr>
+<tr>
+<td>Central deployment</td>
+<td><code>9e2fcc02-0227-49b1-a1c7-b12102791fba</code>: VALIDATED with <code>autoPublish=false</code>, then published by the owner in the Central Portal; the final status is <code>PUBLISHED</code></td>
+</tr>
+<tr>
+<td>Uploaded bundle</td>
+<td>SHA-256 <code>a009137316b72849fd32494b98a951b5b912ec17beeae4aa9162846fd24a86d6</code></td>
+</tr>
+<tr>
+<td>Public artifacts</td>
+<td>16 coordinates under <code>io.github.test-lens</code>, the same set as 0.5.2, with no internal modules. All 366 files downloaded from <code>repo1.maven.org</code> are byte-identical with the uploaded bundle. See the next row for the checks.</td>
+</tr>
+<tr>
+<td>Artifact checks</td>
+<td>61/61 signatures valid against the full fingerprint; 244/244 checksums valid; POM, JAR, sources and Javadoc present for every module (the parent has a POM only); 15 JARs with maximum class-file major 61 (Java 17); <code>maven-metadata.xml</code> reports <code>release</code> 0.6.0</td>
+</tr>
+<tr>
+<td>Tag</td>
+<td>Signed annotated tag <a href="https://github.com/Test-Lens/selenium-test-lens/tree/v0.6.0"><code>v0.6.0</code></a> on the release source. Its signature is valid for the full fingerprint above.</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td>Mike published <code>/0.6.0/</code> with the <code>latest</code> alias in Documentation run <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/48071637033">48071637033</a>. <code>/0.5.2/</code> and older versions are unchanged. See the next row for the Pages deployment.</td>
+</tr>
+<tr>
+<td>Pages deployment</td>
+<td>The tag run's Pages deployment reused build version <code>69f6c407</code>, which had already been deployed from <code>main</code>, so Pages kept serving the earlier tree. The next deployment from <code>main</code> serves the complete <code>gh-pages</code> tree.</td>
+</tr>
+<tr>
+<td>GitHub Release</td>
+<td><a href="https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.6.0">Selenium Test Lens 0.6.0 — Runtime Reliability &amp; Automatic Page Health Guard</a></td>
+</tr>
+<tr>
+<td>Post-release consumer smoke</td>
+<td>See the next section</td>
+</tr>
+</tbody>
+</table>
+<h3 id="post-release-consumer-smoke-2026-12-08">Post-release consumer smoke (2026-12-08)<a class="headerlink" href="#post-release-consumer-smoke-2026-12-08" title="Permanent link">&para;</a></h3>
+<p>Three new consumer projects resolved 0.6.0 from Maven Central only. The Maven projects used an empty local repository and settings without mirrors. The Gradle project used an empty <code>GRADLE_USER_HOME</code> and <code>mavenCentral()</code> only. All resolved Test Lens files matched the published inventory. Tests ran against local headless Chrome.</p>
+<table>
+<thead>
+<tr>
+<th>Consumer</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Maven, JUnit 5 extension and Allure</td>
+<td>7/7 PASS</td>
+</tr>
+<tr>
+<td>Maven, TestNG listener and factory</td>
+<td>2/2 PASS</td>
+</tr>
+<tr>
+<td>Gradle 8.10.2, JUnit 5 and Allure</td>
+<td>7/7 PASS</td>
+</tr>
+</tbody>
+</table>
+<p>The tests covered:</p>
+<ul>
+<li>a locator click on a healthy page;</li>
+<li>JSON and HTML reports;</li>
+<li>an Allure attachment;</li>
+<li>a step duration of at least the real work;</li>
+<li><code>OverlayWait</code> terminal events: <code>DONE</code>/PASSED and <code>TIMEOUT</code>/FAILED, with real durations.</li>
+</ul>
+<p>Page Health Guard results:</p>
+<ul>
+<li>A Chrome "site can't be reached" page without BiDi gave <code>CONNECTION_ERROR</code> in 64–67 ms, or 295 ms through TestNG, with a 15 s timeout. The query value was not leaked.</li>
+<li>An HTTP 503 page with BiDi gave <code>SERVICE_UNAVAILABLE</code>, status 503, in 44–53 ms.</li>
+<li>An expected 404 inside <code>expectHttpStatus(404)</code> gave an ordinary locator failure.</li>
+<li>With <code>PageHealthOptions.disabled()</code>, the locator failure came after the full 2 s timeout.</li>
+</ul>
+<p>The first smoke attempt failed in the harness: Chrome reports <code>ERR_CONNECTION_REFUSED</code> from <code>driver.get(...)</code>, which Test Lens does not intercept, as documented. The harness then tolerated that navigation error in the same way as <code>PageHealthGridIT</code>.</p>
 
 
 
