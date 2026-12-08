@@ -9,7 +9,8 @@ import org.openqa.selenium.WebElement;
 import java.util.*;
 
 final class PageScanner {
-    private static final String DISCOVER="""
+    private static final String DISCOVER =
+            """
         const max=arguments[0],maxRegions=arguments[1],maxShadowDepth=arguments[2],testAttrs=arguments[3];
         const selector='button,input:not([type="hidden"]),textarea,select,a[href],form,table,[role="button"],[role="checkbox"],[role="radio"],[role="link"],[role="tab"],[role="menu"],[role="menuitem"],[role="dialog"],[role="combobox"],[role="listbox"],[role="option"],[role="navigation"],[role="search"],[data-component]';
         const regionSelector='header,nav,main,aside,footer,form,[role="region"],[role="navigation"],[role="main"],[role="dialog"],[data-component]';
@@ -29,22 +30,147 @@ final class PageScanner {
         }
         return {elements:out,regions:Array.from(regions.values()),discovered:discovered,truncated:truncated,closedShadowPossible:closedPossible,shadowRoots:shadowRoots,shadowDepthReached:depthReached};
         """;
-    Snapshot scan(WebDriver driver,ApplicationMapperOptions options){
-        if(!(driver instanceof JavascriptExecutor js))throw new MappingException(MappingException.Code.BROWSER_SCRIPT_FAILED,"JavascriptExecutor unavailable");
-        long started=System.nanoTime();Object raw;
-        try{raw=js.executeScript(DISCOVER,options.maxDiscoveredNodes(),options.maxRegions(),options.maxShadowDepth(),options.preferredTestAttributes());}
-        catch(WebDriverException failure){throw new MappingException(MappingException.Code.BROWSER_SCRIPT_FAILED,"Page discovery failed",failure);}
-        if(!(raw instanceof Map<?,?>map))throw new MappingException(MappingException.Code.BROWSER_SCRIPT_FAILED,"Unexpected discovery response");
-        List<DiscoveredElement>elements=new ArrayList<>();if(map.get("elements")instanceof List<?>list)for(Object value:list){if(!(value instanceof Map<?,?>e)||!(e.get("element")instanceof WebElement target))continue;SearchContext context=e.get("context")instanceof SearchContext supplied?supplied:driver;elements.add(new DiscoveredElement(target,context,Boolean.TRUE.equals(e.get("shadow")),s(e.get("tag")),s(e.get("type")),s(e.get("role")),s(e.get("label")),s(e.get("accessibleName")),s(e.get("text")),s(e.get("targetUrl")),Boolean.TRUE.equals(e.get("disabled")),s(e.get("regionKey")),s(e.get("structuralHint")),stringMap(e.get("testAttributes"))));}
-        List<DiscoveredRegion>regions=new ArrayList<>();if(map.get("regions")instanceof List<?>list)for(Object value:list)if(value instanceof Map<?,?>r)regions.add(new DiscoveredRegion(s(r.get("key")),s(r.get("role")),s(r.get("name")),s(r.get("tag"))));
-        return new Snapshot(List.copyOf(elements),List.copyOf(regions),n(map.get("discovered")),Boolean.TRUE.equals(map.get("truncated")),n(map.get("closedShadowPossible")),n(map.get("shadowRoots")),n(map.get("shadowDepthReached")),System.nanoTime()-started);
+
+    Snapshot scan(WebDriver driver, ApplicationMapperOptions options) {
+        if (!(driver instanceof JavascriptExecutor js))
+            throw new MappingException(
+                    MappingException.Code.BROWSER_SCRIPT_FAILED, "JavascriptExecutor unavailable");
+        long started = System.nanoTime();
+        Object raw;
+        try {
+            raw =
+                    js.executeScript(
+                            DISCOVER,
+                            options.maxDiscoveredNodes(),
+                            options.maxRegions(),
+                            options.maxShadowDepth(),
+                            options.preferredTestAttributes());
+        } catch (WebDriverException failure) {
+            throw new MappingException(
+                    MappingException.Code.BROWSER_SCRIPT_FAILED, "Page discovery failed", failure);
+        }
+        if (!(raw instanceof Map<?, ?> map))
+            throw new MappingException(
+                    MappingException.Code.BROWSER_SCRIPT_FAILED, "Unexpected discovery response");
+        List<DiscoveredElement> elements = new ArrayList<>();
+        if (map.get("elements") instanceof List<?> list)
+            for (Object value : list) {
+                if (!(value instanceof Map<?, ?> e)
+                        || !(e.get("element") instanceof WebElement target)) continue;
+                SearchContext context =
+                        e.get("context") instanceof SearchContext supplied ? supplied : driver;
+                elements.add(
+                        new DiscoveredElement(
+                                target,
+                                context,
+                                Boolean.TRUE.equals(e.get("shadow")),
+                                s(e.get("tag")),
+                                s(e.get("type")),
+                                s(e.get("role")),
+                                s(e.get("label")),
+                                s(e.get("accessibleName")),
+                                s(e.get("text")),
+                                s(e.get("targetUrl")),
+                                Boolean.TRUE.equals(e.get("disabled")),
+                                s(e.get("regionKey")),
+                                s(e.get("structuralHint")),
+                                stringMap(e.get("testAttributes"))));
+            }
+        List<DiscoveredRegion> regions = new ArrayList<>();
+        if (map.get("regions") instanceof List<?> list)
+            for (Object value : list)
+                if (value instanceof Map<?, ?> r)
+                    regions.add(
+                            new DiscoveredRegion(
+                                    s(r.get("key")),
+                                    s(r.get("role")),
+                                    s(r.get("name")),
+                                    s(r.get("tag"))));
+        return new Snapshot(
+                List.copyOf(elements),
+                List.copyOf(regions),
+                n(map.get("discovered")),
+                Boolean.TRUE.equals(map.get("truncated")),
+                n(map.get("closedShadowPossible")),
+                n(map.get("shadowRoots")),
+                n(map.get("shadowDepthReached")),
+                System.nanoTime() - started);
     }
-    private static String s(Object value){return value==null?null:String.valueOf(value);}
-    private static int n(Object value){return value instanceof Number number?number.intValue():0;}
-    private static Map<String,String>stringMap(Object raw){if(!(raw instanceof Map<?,?>map))return Map.of();Map<String,String>out=new TreeMap<>();map.forEach((k,v)->{if(k!=null&&v!=null)out.put(String.valueOf(k),String.valueOf(v));});return Map.copyOf(out);}
-    record Snapshot(List<DiscoveredElement>elements,List<DiscoveredRegion>regions,int discoveredNodes,boolean truncated,int closedShadowPossible,int shadowRoots,int shadowDepthReached,long discoveryNanos){}
-    record DiscoveredElement(WebElement target,SearchContext context,boolean shadow,String tag,String inputType,String role,String label,String accessibleName,String text,String targetUrl,boolean disabled,String regionKey,String structuralHint,Map<String,String>testAttributes){
-        DiscoveredElement(WebElement target,SearchContext context,boolean shadow,String tag,String inputType,String role,String label,String accessibleName,String text,String targetUrl,boolean disabled,String regionKey,Map<String,String>testAttributes){this(target,context,shadow,tag,inputType,role,label,accessibleName,text,targetUrl,disabled,regionKey,null,testAttributes);}
+
+    private static String s(Object value) {
+        return value == null ? null : String.valueOf(value);
     }
-    record DiscoveredRegion(String key,String role,String name,String tag){}
+
+    private static int n(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
+    }
+
+    private static Map<String, String> stringMap(Object raw) {
+        if (!(raw instanceof Map<?, ?> map)) return Map.of();
+        Map<String, String> out = new TreeMap<>();
+        map.forEach(
+                (k, v) -> {
+                    if (k != null && v != null) out.put(String.valueOf(k), String.valueOf(v));
+                });
+        return Map.copyOf(out);
+    }
+
+    record Snapshot(
+            List<DiscoveredElement> elements,
+            List<DiscoveredRegion> regions,
+            int discoveredNodes,
+            boolean truncated,
+            int closedShadowPossible,
+            int shadowRoots,
+            int shadowDepthReached,
+            long discoveryNanos) {}
+
+    record DiscoveredElement(
+            WebElement target,
+            SearchContext context,
+            boolean shadow,
+            String tag,
+            String inputType,
+            String role,
+            String label,
+            String accessibleName,
+            String text,
+            String targetUrl,
+            boolean disabled,
+            String regionKey,
+            String structuralHint,
+            Map<String, String> testAttributes) {
+        DiscoveredElement(
+                WebElement target,
+                SearchContext context,
+                boolean shadow,
+                String tag,
+                String inputType,
+                String role,
+                String label,
+                String accessibleName,
+                String text,
+                String targetUrl,
+                boolean disabled,
+                String regionKey,
+                Map<String, String> testAttributes) {
+            this(
+                    target,
+                    context,
+                    shadow,
+                    tag,
+                    inputType,
+                    role,
+                    label,
+                    accessibleName,
+                    text,
+                    targetUrl,
+                    disabled,
+                    regionKey,
+                    null,
+                    testAttributes);
+        }
+    }
+
+    record DiscoveredRegion(String key, String role, String name, String tag) {}
 }

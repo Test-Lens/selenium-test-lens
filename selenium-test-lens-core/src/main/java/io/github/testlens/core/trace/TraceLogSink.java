@@ -144,7 +144,9 @@ public final class TraceLogSink implements UiTestLensLogSink {
         }
         boolean measured = !entry.metadata().getOrDefault("operationId", "").isBlank()
                 || entry.eventType() == UiTestLensEventType.SCREENSHOT_CAPTURE_PASSED
-                || entry.eventType() == UiTestLensEventType.SCREENSHOT_CAPTURE_FAILED;
+                || entry.eventType() == UiTestLensEventType.SCREENSHOT_CAPTURE_FAILED
+                || (entry.eventType() == UiTestLensEventType.WAIT
+                        && entry.metadata().containsKey("durationNanos"));
         if (!measured) return Duration.ZERO;
         String nanos = entry.metadata().get("durationNanos");
         if (nanos != null) return duration(nanos);

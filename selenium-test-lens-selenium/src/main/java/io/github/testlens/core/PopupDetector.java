@@ -223,13 +223,13 @@ public boolean highlightPopupIfPresent(String label) {
      * @return {@code true} if a close control was clicked; otherwise {@code false}
      */
     public boolean closePopupIfPresent(String overlayLabel, String closeButtonLabel) {
-        // 1) najpierw próba globalnego selektora (np. #acceptCookies)
+        // 1) First try the global selector (for example #acceptCookies).
         BlockingOverlayHelper.requireNotInterrupted();
         WebElement button = findGlobalCloseButtonIfVisible();
         WebElement overlayRoot = null;
 
         if (button == null) {
-            // 2) próbujemy heurystycznie znaleźć overlay na środku ekranu
+            // 2) Try to find an overlay in the middle of the screen heuristically.
             overlayRoot = findOverlayAtViewportCenter();
             if (overlayRoot != null) {
                 button = findCloseButtonInside(overlayRoot);
@@ -243,11 +243,11 @@ public boolean highlightPopupIfPresent(String label) {
         try {
             if (config.isEnabled() && highlightActions != null) {
                 rootManager.ensureRootExists();
-                // opcjonalnie podświetlamy cały popup
+                // Optionally highlight the whole popup.
                 if (overlayRoot != null && overlayLabel != null && !overlayLabel.isBlank()) {
                     highlightActions.automaticAction(overlayRoot, overlayLabel);
                 }
-                // i sam przycisk zamknięcia
+                // And the close button itself.
                 highlightActions.automaticAction(
                         button,
                         (closeButtonLabel != null && !closeButtonLabel.isBlank()) ? closeButtonLabel : "CLOSE"
@@ -261,7 +261,7 @@ public boolean highlightPopupIfPresent(String label) {
             return true;
         } catch (Exception e) {
             BlockingOverlayHelper.requireNotInterrupted();
-            // jeżeli coś poszło nie tak – nie zabijamy testu, tylko mówimy, że się nie udało
+            // If something went wrong, do not fail the test; only report that closing did not succeed.
             return false;
         }
     }

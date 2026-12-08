@@ -1,4 +1,23 @@
-# Selenium compatibility (0.5.2)
+# Selenium compatibility (0.6.0)
+
+This policy applies to **Test Lens 0.6.0**.
+
+- **Baselines.** Java 17 and Selenium 4.39.0 remain the compile and minimum tested baselines, and no dependency
+  version changed.
+- **Network code.** The WebDriver BiDi network package (`io.github.testlens.selenium.network`) has no source changes
+  since 0.5.2, so the 0.5.2 browser qualification below still describes network capture.
+- **Same-JAR binary matrix.** The 0.6.0 Lens JAR was built once against Selenium 4.39.0 and passed the binary
+  compatibility matrix with the same SHA-256 on **4.39.0, 4.40.0, 4.41.0, 4.45.0, 4.46.0, 4.47.0, 4.51.0, 4.52.0 and
+  4.53.0**. The matrix ran with Java 21 on Windows, using `scripts/test-selenium-bidi-compatibility.ps1`.
+- **Page Health Guard.** The guard uses only standard WebDriver JavaScript execution and does not depend on BiDi or
+  CDP. Its browser suite passed in headless Chrome 158 and Firefox 161 on Windows, with and without a BiDi-enabled
+  session.
+- **Release evidence.** Release-specific results are recorded in the
+  [0.6.0 release evidence](maintainers/production-release-0.6.0.md).
+
+## Inherited 0.5.2 BiDi qualification
+
+The following qualification was established for 0.5.2 and applies to the unchanged network code in 0.6.0.
 
 This policy applies to **Test Lens 0.5.2**. Maven Central Test Lens 0.5.1 was compiled with Selenium 4.39.0 and still contains the incompatible size calls. Replacing Selenium alone does not patch that JAR. Keep Lens's diagnostic network trace disabled in an affected 0.5.1 consumer until upgrading to the corrected 0.5.2 artifact; other application BiDi features can remain enabled.
 

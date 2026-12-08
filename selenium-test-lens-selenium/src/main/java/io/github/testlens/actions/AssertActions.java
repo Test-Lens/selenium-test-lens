@@ -126,7 +126,7 @@ public class AssertActions {
         try {
             return modifier.apply(s);
         } catch (Exception e) {
-            // Nie wysadzamy testu wyjątkiem z normalizatora — pokażmy to jako FAIL z czytelnym actual.
+            // Do not break the test with a normalizer exception; report it as FAIL with a readable actual value.
             return s;
         }
     }
@@ -578,14 +578,14 @@ public class AssertActions {
 
     private static String normalizeColor(String color) {
         if (color == null) return "";
-        String c = color.trim().toLowerCase();
+        String c = color.trim().toLowerCase(java.util.Locale.ROOT);
 
         // hex: #rrggbb
         if (c.matches("#[0-9a-f]{6}")) {
             return c;
         }
 
-        // rgb(...) lub rgba(...)
+        // rgb(...) or rgba(...)
         if (c.startsWith("rgb")) {
             int left = c.indexOf('(');
             int right = c.indexOf(')');
@@ -604,7 +604,7 @@ public class AssertActions {
             }
         }
 
-        // fallback – zwróć jak jest (np. "red")
+        // Fallback: return the value unchanged (for example "red").
         return c.replace(" ", "");
     }
 

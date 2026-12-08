@@ -126,6 +126,12 @@ Each attempt performs one current observation: one complete collection snapshot 
 
 Assertion polling may emit `ASSERTION_RETRY`, but never the recovery `RETRY` trace event, never increments `RetrySummary`, and never marks the session flaky. New timeout reasons are `COUNT_MISMATCH`, `ATTRIBUTE_MISMATCH`, `CLASS_MISMATCH`, `CSS_MISMATCH`, `ELEMENT_NOT_SELECTED`, `ELEMENT_NOT_CHECKED`, `ELEMENT_STILL_CHECKED`, `ELEMENT_NOT_ATTACHED`, and `ELEMENT_STILL_ATTACHED`; invalid state uses `UNSUPPORTED_ELEMENT_STATE`.
 
+Since 0.6.0, an assertion that keeps failing because the page did not load ends early with `PageHealthException`.
+Typical causes are a DNS or connection error, an HTTP 5xx main document or a custom error signature. The assertion
+then records one failed result, "Assertion ended by Page Health Guard", and never a passed one. To verify error pages
+on purpose, use `lens.pageHealth().assertHttpStatus(404)` or an `expect...` scope. See
+[Automatic Page Health Guard](../features/page-health-guard.md).
+
 ## Result and failure
 
 Successful assertions return a `UiAssertionResult`. Its consumer accessors are:

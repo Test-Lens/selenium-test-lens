@@ -29,7 +29,7 @@ final class GitProcessRunner {
         join(out);join(err);
         return new Result(command,directory,stdout.bytes(),stderr.bytes(),exit,timedOut,interrupted,stdout.truncated||stderr.truncated,Duration.ofNanos(System.nanoTime()-started));
     }
-    private static java.io.File nullDevice(){return new java.io.File(System.getProperty("os.name","").toLowerCase().contains("win")?"NUL":"/dev/null");}
+    private static java.io.File nullDevice(){return new java.io.File(System.getProperty("os.name","").toLowerCase(java.util.Locale.ROOT).contains("win")?"NUL":"/dev/null");}
     private static void terminate(Process process){process.descendants().forEach(ProcessHandle::destroy);process.destroy();try{if(!process.waitFor(2,TimeUnit.SECONDS)){process.descendants().forEach(ProcessHandle::destroyForcibly);process.destroyForcibly();}}catch(InterruptedException e){Thread.currentThread().interrupt();process.destroyForcibly();}}
     private static void join(Thread thread){try{thread.join(3000);}catch(InterruptedException e){Thread.currentThread().interrupt();}}
     private static final class Bounded implements Runnable{

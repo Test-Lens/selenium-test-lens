@@ -1083,7 +1083,7 @@ public final class HudOptions {
 
         private static String color(String value, String name) {
             if (value == null || !COLOR.matcher(value).matches()) throw new IllegalArgumentException(name + " must be a six-digit hexadecimal color such as #39ff88");
-            return value.toLowerCase();
+            return value.toLowerCase(java.util.Locale.ROOT);
         }
     }
 }

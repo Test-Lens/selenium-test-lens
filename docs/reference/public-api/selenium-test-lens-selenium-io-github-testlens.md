@@ -107,6 +107,7 @@ public io.github.testlens.selenium.assertions.UiExpect expect(io.github.testlens
 public io.github.testlens.selenium.assertions.UiExpect expect(io.github.testlens.selenium.locator.UiLocator, io.github.testlens.selenium.assertions.UiAssertionOptions)
 public io.github.testlens.selenium.assertions.UiPageExpect expectPage()
 public io.github.testlens.selenium.assertions.UiPageExpect expectPage(io.github.testlens.selenium.assertions.UiAssertionOptions)
+public io.github.testlens.selenium.health.PageHealth pageHealth()
 public io.github.testlens.selenium.business.BusinessAssertions business(java.lang.String)
 public io.github.testlens.selenium.business.BusinessAssertions business(java.lang.String, io.github.testlens.selenium.business.BusinessAssertionOptions)
 public synchronized io.github.testlens.selenium.auth.AuthStateManager auth()
@@ -304,6 +305,7 @@ public static io.github.testlens.TestLens attach(org.openqa.selenium.WebDriver)
 public static io.github.testlens.TestLens attach(org.openqa.selenium.WebDriver, io.github.testlens.OverlayConfig)
 public static io.github.testlens.TestLens attach(org.openqa.selenium.WebDriver, io.github.testlens.TestLensOptions)
 public org.openqa.selenium.WebDriver driver()
+public io.github.testlens.selenium.health.PageHealth pageHealth()
 public org.openqa.selenium.WebDriver observeDriver()
 public org.openqa.selenium.WebElement observe(org.openqa.selenium.WebElement)
 public org.openqa.selenium.WebElement observe(org.openqa.selenium.WebElement, java.lang.String)
@@ -429,6 +431,7 @@ public io.github.testlens.TestLensOptions$Builder hud(io.github.testlens.hud.Hud
 public io.github.testlens.TestLensOptions$Builder highlights(io.github.testlens.HighlightOptions)
 public io.github.testlens.TestLensOptions$Builder highlight(io.github.testlens.HighlightOptions)
 public io.github.testlens.TestLensOptions$Builder visualRedaction(io.github.testlens.selenium.evidence.VisualRedactionOptions)
+public io.github.testlens.TestLensOptions$Builder pageHealth(io.github.testlens.selenium.health.PageHealthOptions)
 public io.github.testlens.TestLensOptions build()
 ```
 
@@ -458,6 +461,7 @@ public io.github.testlens.hud.HudOptions hud()
 public io.github.testlens.HighlightOptions highlights()
 public io.github.testlens.HighlightOptions highlight()
 public io.github.testlens.selenium.evidence.VisualRedactionOptions visualRedaction()
+public io.github.testlens.selenium.health.PageHealthOptions pageHealth()
 ```
 
 ## `io.github.testlens.TestRunScope` {#io-github-testlens-testrunscope}

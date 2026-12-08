@@ -2,6 +2,8 @@ package io.github.testlens.react;
 
 import org.openqa.selenium.*;
 
+import java.util.concurrent.TimeUnit;
+
 /** Provides JavaScript-based helpers for components that follow React Select DOM conventions. */
 public class ReactSelectHelper {
 
@@ -73,9 +75,10 @@ public class ReactSelectHelper {
         By comboBy = By.xpath(xpathPrefix + "//div[@role='group' and not(ancestor-or-self::*[@hidden]) and .//label[contains(normalize-space(.), " + xpathLiteral(labelContains) + ")]]//input[@role='combobox']");
         By hiddenBy = By.xpath(xpathPrefix + "//div[@role='group' and not(ancestor-or-self::*[@hidden]) and .//label[contains(normalize-space(.), " + xpathLiteral(labelContains) + ")]]//input[@type='hidden' and @name=" + xpathLiteral(hiddenName) + "]");
 
-        long end = System.currentTimeMillis() + timeoutMs;
+        // One monotonic deadline is shared by the option-selection and confirmation polling phases.
+        final long deadlineNanos = deadlineAfter(timeoutMs);
 
-        // 1) wpisz do comboboxa + pobudź listę
+        // 1) Type into the combobox and trigger the option list.
         reactSafe.doWithRetry(comboBy, "TYPE_COMBO: " + labelContains, combo -> {
             ((JavascriptExecutor) driver).executeScript(
                     "arguments[0].scrollIntoView({block:'center',inline:'nearest'});" +
@@ -104,27 +107,61 @@ public class ReactSelectHelper {
             return true;
         });
 
-        // 3) wybierz opcję przez JS
+        // 3) Select the option through JavaScript.
         boolean clicked = false;
-        while (System.currentTimeMillis() < end) {
+        while (!deadlineReached(deadlineNanos)) {
+            ensureNotInterrupted("option selection");
             if (jsClickReactSelectOptionContaining(baseIdHolder[0], needle)) {
                 clicked = true;
                 break;
             }
-            try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+            pauseBeforeNextPoll(OPTION_POLL_INTERVAL_MS, "option selection");
         }
         if (!clicked) throw new NoSuchElementException("No option containing: " + needle + " for " + labelContains);
 
-        // 4) potwierdź po hidden
+        // 4) Confirm the selection through the hidden input. The confirmation uses the remaining shared budget
+        // and evaluates the hidden value at least once, even when the option was clicked at the deadline.
         reactSafe.doWithRetry(hiddenBy, "CONFIRM: " + labelContains, h -> {
-            long confirmEnd = System.currentTimeMillis() + 8000;
-            while (System.currentTimeMillis() < confirmEnd) {
+            do {
+                ensureNotInterrupted("selection confirmation");
                 String v = h.getAttribute("value");
                 if (v != null && v.trim().contains(needle)) return true;
-                try { Thread.sleep(120); } catch (InterruptedException ignored) {}
-            }
+                if (deadlineReached(deadlineNanos)) break;
+                pauseBeforeNextPoll(CONFIRM_POLL_INTERVAL_MS, "selection confirmation");
+            } while (!deadlineReached(deadlineNanos));
             throw new NoSuchElementException("Hidden not updated for " + labelContains + ", current=" + h.getAttribute("value"));
         });
+    }
+
+    private static final long OPTION_POLL_INTERVAL_MS = 150;
+    private static final long CONFIRM_POLL_INTERVAL_MS = 120;
+
+    private static long deadlineAfter(long timeoutMs) {
+        long now = System.nanoTime();
+        long timeoutNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMs));
+        return timeoutNanos > Long.MAX_VALUE - Math.max(0L, now) ? Long.MAX_VALUE : now + timeoutNanos;
+    }
+
+    private static boolean deadlineReached(long deadlineNanos) {
+        return System.nanoTime() - deadlineNanos >= 0;
+    }
+
+    /** Stops before another browser command once the calling test has been canceled. */
+    private static void ensureNotInterrupted(String phase) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new WebDriverException("React Select " + phase + " interrupted",
+                    new InterruptedException("React Select cancellation"));
+        }
+    }
+
+    /** Waits between polls; cancellation restores the interrupt flag and ends the operation immediately. */
+    private static void pauseBeforeNextPoll(long millis, String phase) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new WebDriverException("React Select " + phase + " interrupted", interrupted);
+        }
     }
 
     public String textContent(WebElement el) {

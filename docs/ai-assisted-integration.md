@@ -10,7 +10,7 @@ Use the **AI Integration Prompt Builder** to prepare one complete prompt for an 
 !!! tip "Start new integrations from latest"
     This page follows the current [`latest` documentation](https://test-lens.github.io/selenium-test-lens/latest/), which is the recommended starting point for a new integration. Older Test Lens versions and their documentation remain available and may still work correctly. They can produce a less complete or less effective integration because later releases may include fixes, improved APIs and lifecycle adapters, newer diagnostics and observability, or corrected integration patterns.
 
-The builder's selectable surface is the prepared 0.5.2 runtime consumer boundary. **0.5.2 is not published**: use a locally installed prepared build until publication and retain the selected release's compatibility limits:
+The builder's selectable surface is the 0.6.0 runtime consumer boundary. Retain the selected release's compatibility limits. The [Automatic Page Health Guard](features/page-health-guard.md) is enabled by default in 0.6.0 and needs no builder choice; a generated integration can configure it through `TestLensOptions.Builder.pageHealth(...)`:
 
 | Choice | Public artifact/API |
 |---|---|

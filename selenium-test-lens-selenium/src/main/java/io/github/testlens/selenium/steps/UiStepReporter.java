@@ -14,11 +14,24 @@ final class UiStepReporter {
     }
 
     public void started(String name, UiStepOptions options) {
+        started(name, options, "");
+    }
+
+    /** Reports a started step; the operation id correlates it with its terminal event. */
+    void started(String name, UiStepOptions options, String operationId) {
         emit(UiTestLensEventType.STEP_STARTED, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO,
-                "Step started: " + name, name, UiStepStatus.RUNNING, 0, "", options);
+                "Step started: " + name, name, UiStepStatus.RUNNING, 0, "", options, operationId, -1L);
     }
 
     public void finished(UiStepResult result, UiStepOptions options) {
+        finished(result, options, "");
+    }
+
+    /**
+     * Reports a finished step with its measured duration. With an operation id the trace records the duration
+     * of the step event instead of zero.
+     */
+    void finished(UiStepResult result, UiStepOptions options, String operationId) {
         UiTestLensEventType eventType = switch (result.status()) {
             case PASSED -> UiTestLensEventType.STEP_PASSED;
             case SKIPPED -> UiTestLensEventType.STEP_SKIPPED;
@@ -34,7 +47,8 @@ final class UiStepReporter {
         UiTestLensLogLevel level = result.status() == UiStepStatus.FAILED ? UiTestLensLogLevel.ERROR : UiTestLensLogLevel.INFO;
         String failure = result.failure() == null ? "" : result.failure().message();
         emit(eventType, status, level, "Step " + result.status() + ": " + result.name(),
-                result.name(), result.status(), result.elapsed().toMillis(), failure, options);
+                result.name(), result.status(), result.elapsed().toMillis(), failure, options, operationId,
+                Math.max(0L, result.elapsed().toNanos()));
     }
 
     public static String formatFailure(UiStepResult result) {
@@ -58,9 +72,11 @@ final class UiStepReporter {
                       UiStepStatus stepStatus,
                       long elapsedMs,
                       String failure,
-                      UiStepOptions options) {
+                      UiStepOptions options,
+                      String operationId,
+                      long durationNanos) {
         try {
-            logger.emit(UiTestLensLogEntry.builder()
+            UiTestLensLogEntry.Builder builder = UiTestLensLogEntry.builder()
                     .level(level)
                     .eventType(eventType)
                     .status(status)
@@ -71,8 +87,13 @@ final class UiStepReporter {
                     .metadata("stepStatus", stepStatus == null ? "" : stepStatus.name())
                     .metadata("elapsedMs", String.valueOf(elapsedMs))
                     .metadata("failure", safe(failure))
-                    .metadata("captureNestedEvents", String.valueOf(options == null || options.captureNestedEvents()))
-                    .build());
+                    .metadata("captureNestedEvents", String.valueOf(options == null || options.captureNestedEvents()));
+            if (operationId != null && !operationId.isBlank()) builder.metadata("operationId", operationId);
+            if (durationNanos >= 0) {
+                builder.metadata("durationNanos", String.valueOf(durationNanos))
+                        .metadata("durationMs", String.valueOf(durationNanos / 1_000_000L));
+            }
+            logger.emit(builder.build());
         } catch (Exception ignored) {
         }
     }

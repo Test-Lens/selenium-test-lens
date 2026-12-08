@@ -89,7 +89,7 @@ public class ScrollActions {
         emitScroll(UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO, null, durationMs, elementEdge, viewportEdge, config.isEnabled());
         try {
 
-        // jeśli overlay wyłączony – prosty scroll z wyrównaniem, ale nadal blokujący
+        // If the overlay is disabled, perform a plain aligned scroll that still blocks until it completes.
         if (!config.isEnabled()) {
             js.executeAsyncScript(
                     "var el = arguments[0];" +

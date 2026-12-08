@@ -53,7 +53,7 @@ public class BlockingOverlayHelper {
                     overlayLabel != null ? overlayLabel : "OVERLAY");
         }
 
-        // kliknięcie przycisku zamknięcia
+        // Click the close button.
         if (config.isEnabled() && highlightActions != null) {
             highlightActions.automaticAction(btn,
                     closeButtonLabel != null ? closeButtonLabel : "CLOSE");

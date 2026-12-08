@@ -170,7 +170,7 @@ public class TargetResolverActions {
         if (tag == null || tag.isBlank()) {
             tag = "*";
         }
-        StringBuilder sb = new StringBuilder(tag.toLowerCase());
+        StringBuilder sb = new StringBuilder(tag.toLowerCase(java.util.Locale.ROOT));
 
         String id = el.getAttribute("id");
         if (id != null && !id.isBlank()) {

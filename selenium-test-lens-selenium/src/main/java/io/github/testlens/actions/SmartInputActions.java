@@ -50,15 +50,15 @@ public class SmartInputActions {
         this.typingActions = typingActions;
         this.blockingHelper = new BlockingOverlayHelper(driver, config, rootManager, null);
         this.logger = logger != null ? logger : OverlayLogger.noop();
-        // Uwaga: tu możesz pominąć highlightActions w helperze,
-        // jeśli nie chcesz highlightować overlaya przy wpisywaniu.
+        // Note: highlightActions can be omitted from this helper
+        // when the overlay should not be highlighted while typing.
     }
 
     public void smartTypeWithHint(WebElement element, String value, String labelForOverlay) {
         if (element == null) return;
         emitSmartInput(labelForOverlay, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO, null, value, false);
 
-        // ✨ najpierw spróbuj globalnie zamknąć overlay (cookies itp.)
+        // ✨ First try to close a global overlay (cookie banners and similar).
         blockingHelper.handleGlobalOverlayIfPresent(
                 labelForOverlay != null ? labelForOverlay : "OVERLAY",
                 "CLOSE"
@@ -75,14 +75,14 @@ public class SmartInputActions {
             }
         }
 
-        // fallback: coś blokuje konkretny input – próbujemy zamknąć overlay nad nim
+        // Fallback: something blocks this input; try to close the overlay above it.
         boolean handled = blockingHelper.handleBlockingOverlayFor(
                 element,
                 labelForOverlay != null ? labelForOverlay : "OVERLAY",
                 "CLOSE"
         );
 
-        // w obu przypadkach ponów wpisanie
+        // In both cases retry typing.
         try {
             typingActions.typeWithHint(element, value);
             emitSmartInput(labelForOverlay, UiTestLensStatus.PASSED, UiTestLensLogLevel.INFO, null, value, handled);

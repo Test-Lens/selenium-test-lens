@@ -10,9 +10,9 @@ hide:
 
 <img class="lens-home-logo" src="assets/brand/test-lens-logo-horizontal.png" alt="Test Lens" width="720" height="184">
 
-<span class="lens-release-badge">Current stable release: 0.5.2</span>
+<span class="lens-release-badge">Current stable release: 0.6.0</span>
 
-Version 0.5.2 includes the BiDi compatibility correction; 0.5.1 remains affected.
+Version 0.6.0 adds the Automatic Page Health Guard: tests stop within milliseconds when a page never loaded, instead of waiting for an element timeout.
 
 # Test Lens — Selenium observability and diagnostic evidence
 
@@ -26,7 +26,7 @@ Adopt it gradually: keep your runner, WebDriver factory, Page Objects, raw Selen
 [AI Integration Prompt Builder](ai-assisted-integration.md){ .md-button }
 [Explore capabilities](#product-capabilities){ .md-button }
 
-<small>This source targets versioned release 0.5.2; the production `latest` alias is changed only by the separate documentation publication step. [Read what changes in 0.5.2](whats-new-0.5.2.md) or [browse exact public signatures](reference/public-api-catalog.md).</small>
+<small>This source targets versioned release 0.6.0; the production `latest` alias is changed only by the separate documentation publication step. [Read what changes in 0.6.0](whats-new-0.6.0.md) or [browse exact public signatures](reference/public-api-catalog.md).</small>
 
 </div>
 
@@ -120,6 +120,16 @@ lens.expectPage().toContainUrl("/profile");
 ```
 
 [Compare element and page waits](elements/waiting.md) and [polling assertions](elements/assertions.md).
+
+### Automatic Page Health Guard
+
+When a lookup, wait or assertion misses, Lens checks whether the page itself failed. Examples are "This site can't
+be reached", a DNS, TLS or certificate error, an HTTP 5xx main document or a lost session. The operation then ends
+within milliseconds with a `PageHealthException` that names the cause, instead of an element timeout. The guard is
+enabled by default and adds no WebDriver command when the page is fine. It never refreshes or retries, and it supports
+report-only mode, per-status policies and scopes for expected errors.
+
+[Learn how the Page Health Guard works](features/page-health-guard.md).
 
 ### Existing Selenium observation and Lens-native semantics
 
@@ -247,7 +257,7 @@ The [AI Integration Builder](ai-assisted-integration.md) creates a version-bound
 
 | Surface | Requirement and boundary |
 |---|---|
-| Base library | Java 17+, the `io.github.test-lens:selenium-test-lens:0.5.2` artifact, and Selenium kept as an explicit consumer dependency. Lens attaches to a caller-owned driver. |
+| Base library | Java 17+, the `io.github.test-lens:selenium-test-lens:0.6.0` artifact, and Selenium kept as an explicit consumer dependency. Lens attaches to a caller-owned driver. |
 | JUnit 5 / TestNG | Optional published adapter artifacts. Use them only when the adapter should own the configured driver/session lifecycle. |
 | Allure | Optional `selenium-test-lens-allure` artifact and an active Allure lifecycle. It publishes finalized evidence; it is not the evidence collector. |
 | React/SPA | Optional `selenium-test-lens-react` artifact. Detection is based on observable DOM states and known markup conventions. |
@@ -257,10 +267,15 @@ The [AI Integration Builder](ai-assisted-integration.md) creates a version-bound
 
 Selector/application tooling artifacts are separately published implementation dependencies in 0.5.1; their technical Java surfaces are not all stable USER API. Compatibility tooling, migration tooling, Selector Lab, examples, and browser-test modules remain unpublished. [See the maintained product capability inventory](maintainers/product-capability-map.md) for the release boundary and evidence behind this overview.
 
-## What's new in 0.5.2
+## What's new in 0.6.0
 
-Release 0.5.2 repairs Selenium BiDi size-getter and listener-ID binary changes, initializes lazy remote connections and preserves foreign listeners. Failed callbacks and health checks invalidate capture before successful network assertions. Java 17 and Selenium 4.39.0 remain the baseline; the historical nine-version same-JAR matrix reaches Selenium 4.53.0. The current mapper configuration requires complete verification independently of those earlier results. BrowserStack is NOT RUN.
+Release 0.6.0 adds the [Automatic Page Health Guard](features/page-health-guard.md). When a lookup, wait or assertion
+misses on a page that never loaded, Test Lens ends the operation within milliseconds with the real cause instead of
+waiting for the full timeout. Examples are "This site can't be reached", a refused connection, a certificate error,
+an HTTP 5xx or a lost session.
 
-**Release-gating browser configuration: Windows stock Chrome/ChromeDriver 157.0.8103.78.** Stock Chrome/ChromeDriver **157.0.8103.78 on Windows** passed the unchanged nine-version Selenium matrix, local/Grid report checks and 50 standalone redirects through each transport. Required CI builds the frozen JAR once on Linux and verifies that same artifact on Windows. Linux stock 157/158 network failures remain known; this Windows result does not certify them. No custom mapper is used in the release gate. No Lens API or response-expectation change is required. See the [compatibility policy](selenium-compatibility.md) and [production release evidence](maintainers/production-release-0.5.2.md).
+The guard is on by default and adds no WebDriver command when the page is fine. The release also reports failed waits,
+step durations and cancellations accurately, uses a monotonic clock for timeouts, and is independent of the JVM
+locale. Java 17 and Selenium 4.39.0 remain the baseline, and existing public signatures are unchanged.
 
-[Read the 0.5.2 changes and upgrade instructions](whats-new-0.5.2.md) | [Read the changelog](https://github.com/Test-Lens/selenium-test-lens/blob/main/CHANGELOG.md)
+[Read the 0.6.0 changes and upgrade guide](whats-new-0.6.0.md) | [Read the changelog](https://github.com/Test-Lens/selenium-test-lens/blob/main/CHANGELOG.md)

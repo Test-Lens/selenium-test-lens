@@ -4,6 +4,9 @@ import io.github.testlens.HighlightState;
 import io.github.testlens.core.OverlayLogger;
 import io.github.testlens.core.redaction.RedactionPolicy;
 import io.github.testlens.selenium.locator.UiLocator;
+import io.github.testlens.selenium.health.PageHealth;
+import io.github.testlens.selenium.health.PageHealthException;
+import io.github.testlens.selenium.health.PageHealthGuard;
 import io.github.testlens.selenium.locator.UiLocatorException;
 import org.openqa.selenium.NoSuchElementException;
 import org.openqa.selenium.StaleElementReferenceException;
@@ -12,7 +15,6 @@ import org.openqa.selenium.WebDriverException;
 import org.openqa.selenium.WebElement;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -35,6 +37,7 @@ public final class UiExpect {
     private final RedactionPolicy redactionPolicy;
     private final Consumer<HighlightState> decoration;
     private final boolean sourceNavigationEnabled;
+    private final PageHealthGuard pageHealth;
 
     public UiExpect(UiLocator locator, UiAssertionOptions options, OverlayLogger logger) {
         this(locator, options, logger, null, null, null, false);
@@ -59,6 +62,28 @@ public final class UiExpect {
     public UiExpect(UiLocator locator, UiAssertionOptions options, OverlayLogger logger,
                     VisibilityProbe visibilityProbe, ElementProbe elementProbe,
                     Consumer<HighlightState> decoration, boolean sourceNavigationEnabled) {
+        this(locator, options, logger, visibilityProbe, elementProbe, decoration, sourceNavigationEnabled, null);
+    }
+
+    /**
+     * Internal integration constructor used by locator assertions with the Page Health Guard.
+     *
+     * @param locator asserted locator
+     * @param options assertion options
+     * @param logger Lens logger
+     * @param visibilityProbe visibility probe
+     * @param elementProbe element probe
+     * @param decoration visual decoration
+     * @param sourceNavigationEnabled whether source navigation metadata is recorded
+     * @param pageHealth Page Health facade of the session (for example {@code lens.pageHealth()}), or {@code null} to
+     *     disable page health checks for these assertions
+     * @since 0.6.0
+     */
+    public UiExpect(UiLocator locator, UiAssertionOptions options, OverlayLogger logger,
+                    VisibilityProbe visibilityProbe, ElementProbe elementProbe,
+                    Consumer<HighlightState> decoration, boolean sourceNavigationEnabled,
+                    PageHealth pageHealth) {
+        this.pageHealth = PageHealthGuard.of(pageHealth);
         this.locator = Objects.requireNonNull(locator, "locator must not be null");
         this.options = options != null ? options : UiAssertionOptions.defaults();
         this.reporter = new UiAssertionReporter(logger, sourceNavigationEnabled);
@@ -418,14 +443,17 @@ public final class UiExpect {
                                           String expectedPreview,
                                           boolean valueAssertion,
                                           Supplier<Evaluation> evaluationSupplier) {
-        Instant started = Instant.now();
-        Instant deadline = started.plus(options.timeout());
+        final long started = System.nanoTime();
+        final long deadline = deadlineAfter(started, options.timeout());
         reporter.started(assertionName, locator.description());
         int attempts = 0;
         Evaluation lastEvaluation = Evaluation.notReady(UiAssertionFailureReason.UNKNOWN, "", "Assertion has not run yet");
+        PageHealthGuard.Checkpoint health = pageHealth == null ? null
+                : pageHealth.checkpoint("expect." + assertionName, locator.description(), deadline);
         RuntimeException lastException = null;
 
         while (true) {
+            ensureNotCanceled(assertionName, expectedPreview, lastEvaluation, attempts, started);
             attempts++;
             try {
                 Evaluation evaluation = evaluationSupplier.get();
@@ -433,33 +461,40 @@ public final class UiExpect {
                 lastEvaluation = evaluation;
                 if (evaluation.passed()) {
                     UiAssertionResult result = safe(UiAssertionResult.passed(assertionName, locator.description(), expectedPreview,
-                            evaluation.actualPreview(), attempts, Duration.between(started, Instant.now()), evaluation.message()));
+                            evaluation.actualPreview(), attempts, elapsedSince(started), evaluation.message()));
                     reporter.passed(result);
                     decorate(HighlightState.SUCCESS);
                     return result;
                 }
                 if (options.failFastOnMissingElement() && evaluation.missingElement()) {
+                    throwIfUnhealthy(health, null, assertionName, expectedPreview, evaluation, attempts, started);
                     throw failedAssertion(assertionName, expectedPreview, evaluation, attempts, started, null);
                 }
             } catch (RuntimeException e) {
+                if (e instanceof PageHealthException unhealthy) {
+                    throw reportUnhealthy(unhealthy, assertionName, expectedPreview, lastEvaluation, attempts, started);
+                }
                 lastException = e;
                 lastEvaluation = Evaluation.notReady(reasonFor(e, assertionName), "", messageFor(e));
                 if (!isRetryableAssertionMiss(e)) {
+                    throwIfUnhealthy(health, e, assertionName, expectedPreview, lastEvaluation, attempts, started);
                     throw failedAssertion(assertionName, expectedPreview, lastEvaluation, attempts, started, e);
                 }
                 if (options.failFastOnMissingElement() && isMissingElement(e)) {
+                    throwIfUnhealthy(health, e, assertionName, expectedPreview, lastEvaluation, attempts, started);
                     throw failedAssertion(assertionName, expectedPreview, lastEvaluation, attempts, started, e);
                 }
             }
 
             decorate(HighlightState.WAITING);
-            if (!Instant.now().plus(options.pollInterval()).isBefore(deadline)) {
+            if (System.nanoTime() + options.pollInterval().toNanos() - deadline >= 0) {
+                throwIfUnhealthy(health, lastException, assertionName, expectedPreview, lastEvaluation, attempts, started);
                 UiAssertionResult result = safe(UiAssertionResult.timedOut(assertionName,
                         lastEvaluation.failureReason() == UiAssertionFailureReason.UNKNOWN
                                 ? UiAssertionFailureReason.TIMEOUT
                                 : lastEvaluation.failureReason(),
                         locator.description(), expectedPreview, lastEvaluation.actualPreview(), attempts,
-                        Duration.between(started, Instant.now()), timeoutMessage(lastEvaluation, lastException, valueAssertion)));
+                        elapsedSince(started), timeoutMessage(lastEvaluation, lastException, valueAssertion)));
                 reporter.failed(result);
                 decorate(HighlightState.FAILURE);
                 UiAssertionError error = new UiAssertionError(result);
@@ -468,25 +503,88 @@ public final class UiExpect {
                 throw error;
             }
 
+            afterMiss(health, assertionName, expectedPreview, lastEvaluation, attempts, started);
             reporter.retry(assertionName, locator.description(), attempts, expectedPreview, lastEvaluation.actualPreview());
             LockSupport.parkNanos(options.pollInterval().toNanos());
         }
+    }
+
+    private void afterMiss(PageHealthGuard.Checkpoint health, String assertionName, String expectedPreview,
+                           Evaluation lastEvaluation, int attempts, long started) {
+        if (health == null) return;
+        try {
+            health.afterMiss();
+        } catch (PageHealthException unhealthy) {
+            throw reportUnhealthy(unhealthy, assertionName, expectedPreview, lastEvaluation, attempts, started);
+        }
+    }
+
+    private void throwIfUnhealthy(PageHealthGuard.Checkpoint health, RuntimeException cause, String assertionName,
+                                  String expectedPreview, Evaluation lastEvaluation, int attempts, long started) {
+        if (health == null) return;
+        RuntimeException translated = health.beforeFailure(cause);
+        if (translated instanceof PageHealthException unhealthy) {
+            throw reportUnhealthy(unhealthy, assertionName, expectedPreview, lastEvaluation, attempts, started);
+        }
+    }
+
+    /** Reports one failed assertion that was ended by the Page Health Guard and returns the page health exception. */
+    private PageHealthException reportUnhealthy(PageHealthException unhealthy, String assertionName, String expectedPreview,
+                                                Evaluation lastEvaluation, int attempts, long started) {
+        UiAssertionResult result = safe(UiAssertionResult.failed(assertionName, UiAssertionFailureReason.UNKNOWN,
+                locator.description(), expectedPreview, lastEvaluation.actualPreview(), attempts,
+                elapsedSince(started), "Assertion ended by Page Health Guard: " + unhealthy.getMessage().lines().findFirst().orElse("")));
+        try {
+            reporter.failed(result);
+        } catch (RuntimeException ignored) {
+            // Reporting cannot replace the page health failure.
+        }
+        return unhealthy;
     }
 
     private UiAssertionError failedAssertion(String assertionName,
                                                String expectedPreview,
                                                Evaluation evaluation,
                                                int attempts,
-                                               Instant started,
+                                               long started,
                                                RuntimeException cause) {
         UiAssertionResult result = safe(UiAssertionResult.failed(assertionName, evaluation.failureReason(),
                 locator.description(), expectedPreview, evaluation.actualPreview(), attempts,
-                Duration.between(started, Instant.now()), evaluation.message()));
+                elapsedSince(started), evaluation.message()));
         reporter.failed(result);
         decorate(HighlightState.FAILURE);
         UiAssertionError error = new UiAssertionError(result);
         if (cause != null) error.initCause(cause);
         return error;
+    }
+
+    /**
+     * Ends a canceled assertion before another browser read. {@link LockSupport#parkNanos(long)} returns
+     * immediately while the interrupt flag is set, so without this checkpoint a canceled assertion would keep
+     * polling the browser until its deadline. The flag is preserved and no visual decoration is issued.
+     */
+    private void ensureNotCanceled(String assertionName, String expectedPreview, Evaluation lastEvaluation,
+                                   int attempts, long started) {
+        if (!Thread.currentThread().isInterrupted()) return;
+        UiAssertionResult result = safe(UiAssertionResult.failed(assertionName, UiAssertionFailureReason.UNKNOWN,
+                locator.description(), expectedPreview, lastEvaluation.actualPreview(), attempts,
+                elapsedSince(started), "Assertion canceled by thread interruption"));
+        try {
+            reporter.failed(result);
+        } catch (RuntimeException ignored) {
+            // Reporting cannot replace the cancellation.
+        }
+        throw new WebDriverException("Assertion interrupted: " + assertionName,
+                new InterruptedException("Assertion cancellation"));
+    }
+
+    private static long deadlineAfter(long startedNanos, Duration timeout) {
+        long timeoutNanos = timeout == null ? 0L : Math.max(0L, timeout.toNanos());
+        return startedNanos + timeoutNanos < startedNanos ? Long.MAX_VALUE : startedNanos + timeoutNanos;
+    }
+
+    private static Duration elapsedSince(long startedNanos) {
+        return Duration.ofNanos(Math.max(0L, System.nanoTime() - startedNanos));
     }
 
     private void decorate(HighlightState state) {

@@ -98,6 +98,23 @@ Accessor methods have the same names without arguments; `build()` returns option
 
 Runner adapters consume the same immutable options per invocation. JUnit 5 configures them with `TestLensExtension.Builder.lensOptions(...)`. TestNG factories override `TestLensTestNgFactory.lensOptions()` and may override `sessionName(ITestResult)`; the factory type must have a public no-argument constructor and is instantiated afresh for each physical invocation. See [TestNG integration](../integrations/testng.md).
 
+## PageHealthOptions
+
+Set with `TestLensOptions.builder().pageHealth(...)`. Available since 0.6.0. The guard is enabled by default.
+
+| Option | Default |
+| --- | --- |
+| `mode` | `FAIL_FAST` (`REPORT_ONLY`, `DISABLED`) |
+| `policy(category, policy)` | Category default; 4xx and 429 are `REPORT_ONLY` |
+| `httpStatusPolicy(status, policy)` | None (400-599) |
+| `failFastConfidence` | `HIGH` |
+| `probeInterval` | 1 second (minimum 50 ms) |
+| `maxProbesPerOperation` | 8 |
+| `ignoreUrl`, `signature`, `detector`, `disableDetector` | None |
+| `applicationErrorSignatures` | `false` |
+
+`PageHealthOptions.disabled()` turns the guard off. See [Automatic Page Health Guard](../features/page-health-guard.md).
+
 ## UiLocatorOptions
 
 | Builder method | Type | Default | Effect / validation |
