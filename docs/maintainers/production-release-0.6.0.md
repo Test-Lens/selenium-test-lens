@@ -42,7 +42,7 @@ Results are recorded below as each check completes.
 ### Local certification (Windows 11, 2026-12-08)
 
 All runs used the candidate source on branch `feat/page-health-guard` with reactor version `0.6.0`, offline Maven,
-and no hosted CI. Hosted CI and Release Check run only after the source is pushed, which requires owner approval.
+and no hosted CI. Hosted results are listed in the next section.
 
 | Check | Environment | Result |
 | --- | --- | --- |
@@ -81,6 +81,32 @@ Pre-existing timing race: `RealBrowserContractsIT.automaticHighlightStatesReceiv
 - **Not altered for this release.** The test was not modified, and no timeout was raised. A fix belongs to a separate
   change, for example sampling the recorded highlight timeline instead of polling the live DOM.
 
+### Hosted CI and Release Check ([PR #5](https://github.com/Test-Lens/selenium-test-lens/pull/5))
+
+| Source | CI | Documentation | Release Check |
+| --- | --- | --- | --- |
+| `9dcd73fb` | [48041964221](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48041964221): failure | [48041964230](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48041964230): success | [48041978921](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48041978921): failure |
+| `b94d7eb8` | [48044081509](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48044081509): success, all jobs including both non-blocking Chrome 158 canaries | [48044081532](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48044081532): success | [48044071128](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48044071128): success |
+
+#### The `9dcd73fb` failure
+
+- **What failed.** `StepDurationTimelineRegressionTest.failedStepKeepsMeasuredDurationAndClosesTheScope`, a 0.6.0
+  regression test, failed in three Linux jobs: a 40 ms step body measured about 0.6 ms.
+- **Cause.** `LockSupport.parkNanos` returns at once when the thread holds a park permit left by an earlier test in
+  the same fork. The first test of the class consumed the permit, and the second measured 43 ms. Product timing was
+  correct.
+- **Reproduction.** Unparking the thread before the test reproduced the failure deterministically on Windows.
+- **Fix.** `b94d7eb8` spends the work against a `System.nanoTime()` deadline, and both tests now pre-arm a permit.
+  The assertion of at least 40 ms is unchanged.
+
+#### The non-blocking local canary on `9dcd73fb`
+
+The local Chrome 158 protocol canary (`ProtocolRedirectIntegrityTest`, raw BiDi without Test Lens) reported a
+missing redirect response at stimulus 42. This is the upstream stock Linux Chrome 158 `chromium-bidi` redirect
+mapping defect recorded for [0.5.2](production-release-0.5.2.md). The same canary family also failed on `main`
+`4ad79ccc` (grid variant), and its code is unchanged since `v0.5.2`. No change was made for it, and both canaries
+passed on `b94d7eb8`.
+
 ### Signing preflight
 
 The owner entered the passphrase through local pinentry; a detached proof signature verified with key `7C21B14451B2C876E87796C2723272178ED7A876`. The existing `central-release` profile then completed signed `verify` (no deploy; `autoPublish=false`, `waitUntil=validated` unchanged) on JDK 17 for commit `e7b79298` with:
@@ -92,7 +118,7 @@ mvn -B -o -Pcentral-release -DskipTests `
   '-Dgpg.useagent=true' verify
 ```
 
-**All 61 signatures across the 16 publishable coordinates verified against the expected fingerprint** (parent POM; 15 module POMs, main JARs, sources and Javadoc), the same inventory as 0.5.2. No key was generated or exported, and no passphrase was written to any file, log, setting or environment variable. This is local signing evidence, not a Central deployment.
+**All 61 signatures across the 16 publishable coordinates verified against the expected fingerprint** (parent POM; 15 module POMs, main JARs, sources and Javadoc), the same inventory as 0.5.2. No key was generated or exported, and no passphrase was written to any file, log, setting or environment variable. This is local signing evidence, not a Central deployment. The final signed artifacts for Central are built again from the exact merged release commit.
 
 ### Publication receipts
 
