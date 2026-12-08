@@ -2,7 +2,7 @@
 
 All notable changes to Test Lens for Selenium will be documented in this file.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-08
 
 ### Added
 
@@ -10,6 +10,12 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 - `PageHealthOptions` (`TestLensOptions.Builder.pageHealth(...)`) with the modes `FAIL_FAST`, `REPORT_ONLY` and `DISABLED`, per-category and per-HTTP-status policies, a confidence threshold, ignored URLs, custom `PageHealthSignature`s and `PageHealthDetector`s. HTTP 4xx and 429 pages are report-only by default.
 - `lens.pageHealth()` with `inspect()`, `check()`, `isHealthy()`, `assertHealthy()`, `assertUnhealthy(category)`, `assertHttpStatus(status)` and `AutoCloseable` scopes for expected errors and temporary overrides (`expect`, `expectHttpStatus`, `withMode`, `withPolicy`, `withoutDetector`).
 - Page health events (`PAGE HEALTH FAILURE`, `WARNING`, `EXPECTED`) in the trace, HUD and HTML/JSON reports with category, confidence, detection source, HTTP status, browser error code and a sanitized URL. Query strings, fragments and user information are removed; visible page text is never reported.
+
+### Changed
+
+- The Page Health Guard is enabled by default (`PageHealthMode.FAIL_FAST`). A Lens operation on a page that failed to load (for example DNS or connection errors, certificate errors or an HTTP 5xx main document) now fails early with `PageHealthException` instead of a later locator or assertion timeout. HTTP 4xx and 429 pages are report-only by default. Use `PageHealthMode.REPORT_ONLY` or `PageHealthOptions.disabled()` to keep the 0.5.2 timing for a suite.
+- 105 production source files with lines longer than 400 characters were reformatted with google-java-format (AOSP style) in a separate formatting-only commit. A token-level verifier, a bytecode comparison of 1215 classes and the full test suite show no behavior change.
+- Remaining Polish source comments were translated to English. User-visible strings, such as cookie banner keywords, are unchanged.
 
 ### Fixed
 
@@ -21,6 +27,23 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 - A canceled `OverlayWait` no longer issues browser commands to start, stop or hide the wait HUD, and the HUD no longer renders events in the browser from an interrupted thread. Trace events are still recorded.
 - Durations and deadlines of `OverlayWait`, `ReactSelectHelper`, `expect(...)`, `expectPage()`, locator waits, step results and the API modal timing use a monotonic clock. Wall-clock adjustments can no longer shorten or extend these timeouts or produce negative or inflated durations. Event timestamps still use the wall clock.
 - Technical identifiers no longer depend on the JVM default locale. Under a Turkish locale, HTML report CSS classes (for example `category-session`), image detection for upper-case extensions such as `.GIF`, HUD level names such as `FAILED` and `WARNING`, React `css=`/`xpath=` locator prefixes, colors, page wait messages and migration tooling OS/Git checks previously used locale-sensitive case conversion.
+
+### Performance
+
+- A successful locator lookup and click issues the same 15 WebDriver commands in 0.5.2, with the Page Health Guard disabled and with it enabled, in Chrome and Firefox. Median and p95 time differences are within measurement noise.
+- A "This site can't be reached" page is detected in about 45 ms (median, Chrome and Firefox) instead of after the 10-second locator timeout. While an element is missing on a healthy page, the guard runs at most one probe per second (about 10 to 12 ms each).
+
+### Compatibility
+
+- Java 17 and Selenium 4.39.0 remain the compile and minimum baselines. No dependency versions changed.
+- The public API manifest changed by additions only: 18 public types and 135 public callables, all `@since 0.6.0`. No existing public signature was changed or removed.
+- WebDriver exceptions are never replaced by the Page Health Guard. Their classification is recorded and attached as a suppressed `PageHealthException`.
+
+### Documentation
+
+- New [Automatic Page Health Guard](docs/features/page-health-guard.md) guide and [What's new in 0.6.0](docs/whats-new-0.6.0.md) with an upgrade guide and known limitations.
+- Waiting, assertions, configuration, network diagnostics, getting started and the landing page link to the guard.
+- Maintainer records: [runtime reliability audit](docs/maintainers/runtime-reliability-audit-0.6.0.md), [source formatting](docs/maintainers/code-formatting-0.6.0.md) and [Page Health Guard performance campaign](docs/maintainers/page-health-guard-performance-0.6.0.md).
 
 ## [0.5.2] - 2026-11-20
 

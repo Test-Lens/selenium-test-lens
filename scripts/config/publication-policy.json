@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "latestReleasedVersion": "0.5.2",
+  "latestReleasedVersion": "0.6.0",
   "nonReactorPomPaths": [
     "consumer-tests/selenium-bidi/pom.xml",
     "consumer-tests/selenium-bidi/legacy/pom.xml",
