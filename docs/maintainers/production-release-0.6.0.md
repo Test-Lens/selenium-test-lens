@@ -3,9 +3,8 @@
 This document records the release process and the pre-publication evidence for **Selenium Test Lens 0.6.0 — Runtime
 Reliability & Automatic Page Health Guard**. 0.6.0 follows 0.5.2 directly; there is no 0.5.3.
 
-**Status: release candidate, not published.** This document does not claim a Maven Central publication, a `v0.6.0`
-tag, a GitHub Release or an update of the `/latest/` documentation alias. Each of these requires the owner's
-approval of the exact candidate commit and is recorded here only after it has actually happened.
+**Status: published on 2026-12-08.** The owner approved the release source `69f6c407`. The publication receipts are
+listed at the end of this document.
 
 ## Scope
 
@@ -122,5 +121,44 @@ mvn -B -o -Pcentral-release -DskipTests `
 
 ### Publication receipts
 
-None. Maven Central publication, the `v0.6.0` tag, the GitHub Release and the `/latest/` alias are pending owner
-approval of the exact candidate commit.
+| Item | Receipt |
+| --- | --- |
+| Release source | `69f6c40771ca83a88315ed224b29a8fd2b1e1a82`, the merge of [PR #5](https://github.com/Test-Lens/selenium-test-lens/pull/5) |
+| Hosted checks on the release source | CI [48049772279](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48049772279), Documentation [48049772146](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48049772146) and Release Check [48049810257](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48049810257): success. Only the non-blocking local Chrome 158 canary failed (the upstream defect described above). |
+| Signing | Built with JDK 17 and the `central-release` profile from a clean worktree at the release source, with key `7C21B14451B2C876E87796C2723272178ED7A876` (gpg-agent and pinentry; no passphrase stored) |
+| Central deployment | `9e2fcc02-0227-49b1-a1c7-b12102791fba`: VALIDATED with `autoPublish=false`, then published by the owner in the Central Portal; the final status is `PUBLISHED` |
+| Uploaded bundle | SHA-256 `a009137316b72849fd32494b98a951b5b912ec17beeae4aa9162846fd24a86d6` |
+| Public artifacts | 16 coordinates under `io.github.test-lens`, the same set as 0.5.2, with no internal modules. All 366 files downloaded from `repo1.maven.org` are byte-identical with the uploaded bundle. See the next row for the checks. |
+| Artifact checks | 61/61 signatures valid against the full fingerprint; 244/244 checksums valid; POM, JAR, sources and Javadoc present for every module (the parent has a POM only); 15 JARs with maximum class-file major 61 (Java 17); `maven-metadata.xml` reports `release` 0.6.0 |
+| Tag | Signed annotated tag [`v0.6.0`](https://github.com/Test-Lens/selenium-test-lens/tree/v0.6.0) on the release source. Its signature is valid for the full fingerprint above. |
+| Documentation | Mike published `/0.6.0/` with the `latest` alias in Documentation run [48071637033](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48071637033). `/0.5.2/` and older versions are unchanged. See the next row for the Pages deployment. |
+| Pages deployment | The tag run's Pages deployment reused build version `69f6c407`, which had already been deployed from `main`, so Pages kept serving the earlier tree. The next deployment from `main` serves the complete `gh-pages` tree. |
+| GitHub Release | [Selenium Test Lens 0.6.0 — Runtime Reliability & Automatic Page Health Guard](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.6.0) |
+| Post-release consumer smoke | See the next section |
+
+### Post-release consumer smoke (2026-12-08)
+
+Three new consumer projects resolved 0.6.0 from Maven Central only. The Maven projects used an empty local repository and settings without mirrors. The Gradle project used an empty `GRADLE_USER_HOME` and `mavenCentral()` only. All resolved Test Lens files matched the published inventory. Tests ran against local headless Chrome.
+
+| Consumer | Result |
+| --- | --- |
+| Maven, JUnit 5 extension and Allure | 7/7 PASS |
+| Maven, TestNG listener and factory | 2/2 PASS |
+| Gradle 8.10.2, JUnit 5 and Allure | 7/7 PASS |
+
+The tests covered:
+
+- a locator click on a healthy page;
+- JSON and HTML reports;
+- an Allure attachment;
+- a step duration of at least the real work;
+- `OverlayWait` terminal events: `DONE`/PASSED and `TIMEOUT`/FAILED, with real durations.
+
+Page Health Guard results:
+
+- A Chrome "site can't be reached" page without BiDi gave `CONNECTION_ERROR` in 64–67 ms, or 295 ms through TestNG, with a 15 s timeout. The query value was not leaked.
+- An HTTP 503 page with BiDi gave `SERVICE_UNAVAILABLE`, status 503, in 44–53 ms.
+- An expected 404 inside `expectHttpStatus(404)` gave an ordinary locator failure.
+- With `PageHealthOptions.disabled()`, the locator failure came after the full 2 s timeout.
+
+The first smoke attempt failed in the harness: Chrome reports `ERR_CONNECTION_REFUSED` from `driver.get(...)`, which Test Lens does not intercept, as documented. The harness then tolerated that navigation error in the same way as `PageHealthGridIT`.

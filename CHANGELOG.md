@@ -38,7 +38,7 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 ### Compatibility
 
 - Java 17 and Selenium 4.39.0 remain the compile and minimum baselines. No dependency versions changed.
-- The public API manifest changed by additions only: 18 public types and 135 public callables, all `@since 0.6.0`. No existing public signature was changed or removed.
+- The public API manifest changed by additions only: 18 public types and 134 public callables, all `@since 0.6.0`. No existing public signature was changed or removed.
 - WebDriver exceptions are never replaced by the Page Health Guard. Their classification is recorded and attached as a suppressed `PageHealthException`.
 
 ### Documentation
