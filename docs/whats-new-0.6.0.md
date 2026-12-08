@@ -23,11 +23,14 @@ State: UNHEALTHY
 Category: CONNECTION_ERROR
 Confidence: CONFIRMED
 Browser error code: ERR_CONNECTION_REFUSED
+Detected signature: chrome-error://chromewebdata/ ERR_CONNECTION_REFUSED
 Detection source: BROWSER_ERROR_CODE
-URL: http://127.0.0.1:8080/checkout
+URL: http://127.0.0.1:52453/checkout
+Page title: 127.0.0.1
+Summary: The browser displays its internal error page (ERR_CONNECTION_REFUSED)
 Operation: locator.resolve
-Locator: Submit button
-Elapsed time: 41 ms
+Locator: Submit button (By.id: submit)
+Elapsed time: 48 ms
 ```
 
 - **Enabled by default with no configuration.** Network, DNS, TLS, certificate, proxy, gateway and HTTP 5xx failures

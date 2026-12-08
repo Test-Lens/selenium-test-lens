@@ -27,11 +27,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the HTML report of the same session. Output goes to {@code target/page-health-guard/media}.
  */
 class PageHealthMediaCaptureIT {
+    /** Documentation is written in English; the browser UI language follows that, not the machine locale. */
+    private static WebDriver createEnglishDriver() {
+        if (!"chrome".equals(BrowserTestHarness.browserName())) return BrowserTestHarness.createDriver();
+        org.openqa.selenium.chrome.ChromeOptions options = new org.openqa.selenium.chrome.ChromeOptions();
+        String binary = System.getProperty("test.chrome.binary", "").trim();
+        if (!binary.isEmpty()) options.setBinary(binary);
+        options.addArguments("--headless=new", "--window-size=1280,900", "--lang=en-US", "--no-sandbox");
+        options.setExperimentalOption("prefs", java.util.Map.of("intl.accept_languages", "en-US,en"));
+        return new org.openqa.selenium.chrome.ChromeDriver(options);
+    }
+
     @Test
     void captureConnectionRefusedEvidence() throws Exception {
         Path media = Path.of("target", "page-health-guard", "media", BrowserTestHarness.browserName());
         Files.createDirectories(media);
-        WebDriver driver = BrowserTestHarness.createDriver();
+        WebDriver driver = createEnglishDriver();
         try {
             String url = PageHealthFixtureServer.refusedUrl();
             try {
@@ -56,6 +67,8 @@ class PageHealthMediaCaptureIT {
 
             Path report = session.exportHtml(media.resolve("report.html")).toAbsolutePath();
             driver.get(report.toUri().toString());
+            org.openqa.selenium.WebElement event = driver.findElements(By.xpath("//*[contains(normalize-space(.), 'PAGE HEALTH FAILURE') and not(*[contains(normalize-space(.), 'PAGE HEALTH FAILURE')])]")).stream().findFirst().orElseThrow();
+            ((org.openqa.selenium.JavascriptExecutor) driver).executeScript("arguments[0].scrollIntoView({block: 'center'});", event);
             Files.write(media.resolve("html-report.png"), ((TakesScreenshot) driver).getScreenshotAs(OutputType.BYTES));
             String html = Files.readString(report, StandardCharsets.UTF_8);
             assertTrue(html.contains("PAGE HEALTH FAILURE"), "the report shows the page health failure");

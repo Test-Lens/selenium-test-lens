@@ -38,3 +38,41 @@ The process is unchanged from [0.5.2](production-release-0.5.2.md) and
 ## Pre-publication evidence
 
 Results are recorded below as each check completes.
+
+### Local certification (Windows 11, 2026-12-08)
+
+All runs used the candidate source on branch `feat/page-health-guard` with reactor version `0.6.0`, offline Maven,
+and no hosted CI. Hosted CI and Release Check run only after the source is pushed, which requires owner approval.
+
+| Check | Environment | Result |
+| --- | --- | --- |
+| Full reactor tests (`mvn verify`) | JDK 21.0.10 | 1933 tests, 0 failures, 0 errors, 39 skipped (the same 39 skips as 0.5.2) |
+| Full reactor tests (`mvn test`) | JDK 17.0.20 | 1933 tests, 0 failures, 0 errors, 39 skipped |
+| `browser-it`, all suites | JDK 21, headless Chrome 158.0.8127.108 | 2092 tests, 0 failures, 0 errors, 50 skipped (158 browser ITs, 11 opt-in skips as in 0.5.2) |
+| `browser-it`, all suites | JDK 21, headless Firefox 161.0.1 | 2092 tests, 0 failures, 0 errors, 55 skipped (additionally the 5 Chrome-only `BrowserProfileCleanupIT` methods) |
+| `PageHealthGuardBrowserIT` scenarios | Chrome and Firefox | 24 of 24 passed in each browser; renderer crash NOT VERIFIED in Firefox (no deterministic trigger) |
+| `PageHealthPerformanceIT` (P1-P7) | Chrome and Firefox | All hard criteria passed; see the [performance campaign](page-health-guard-performance-0.6.0.md) |
+| Selenium binary matrix (`test-selenium-bidi-compatibility.ps1`) | JDK 21 | PASS on 4.39.0, 4.40.0, 4.41.0, 4.45.0, 4.46.0, 4.47.0, 4.51.0, 4.52.0, 4.53.0 with one frozen Lens JAR |
+| Reactor versions (`check-reactor-versions.ps1 -IncludeBrowserIt`) | - | 22 projects use 0.6.0 |
+| Public API (`check-public-api.ps1`, `check-public-api-since.ps1`) | - | 811 types, 5844 callables; additions only; 18 types and 135 callables `@since 0.6.0` against `v0.5.2` |
+| Central profile without signing (`-Pcentral-release -Dgpg.skip=true verify`) | JDK 17 | BUILD SUCCESS |
+| Release packaging (`validate-release-packaging.ps1`) | - | PASS; 61 files, the same 16 coordinates and classifiers as 0.5.2 |
+| Published bytecode (`validate-published-bytecode.ps1`) | - | PASS; 15 JARs, maximum class-file major 61 (Java 17) |
+| Clean-room consumers (`validate-consumer-compatibility.ps1`) | JDK 17, empty local repository | PASS; Maven, Gradle and optional Allure consumers |
+| Stable documentation examples, Gradle wrapper, prepared-release policy, Javadoc language, release doc repair | - | PASS |
+| Documentation: links, signatures, product overview, AI Integration Builder, version boundary | - | PASS |
+| `mkdocs build --strict` | MkDocs 1.6.1, Material 9.7.7 | PASS |
+| `validate-versioned-docs.ps1`, `test-release-tooling.ps1` | Windows PowerShell 5.1 | NOT RUN in a qualified shell: both require PowerShell 7 (`pwsh`), which is not installed locally. `test-release-tooling.ps1` fails identically on `v0.5.2` under PowerShell 5.1 (non-ASCII fixture path). `validate-versioned-docs.ps1` runs in the hosted Documentation workflow; `test-release-tooling.ps1` is not part of a workflow and remains a local PowerShell 7 check. |
+| `check-patch-release.ps1` | - | Not applicable: it accepts patch releases only (`0.x.y`, `y >= 1`). Its individual checks are listed above. |
+
+Known flaky test: `RealBrowserContractsIT.automaticHighlightStatesReceiveFullDurationsAndIgnoreStaleTransitions`
+failed once on the unchanged `v0.5.2` baseline in Chrome (a timeout) and passed in both 0.6.0 candidate runs.
+
+### Signing preflight
+
+Pending: requires the owner's passphrase through local pinentry. Recorded after completion.
+
+### Publication receipts
+
+None. Maven Central publication, the `v0.6.0` tag, the GitHub Release and the `/latest/` alias are pending owner
+approval of the exact candidate commit.

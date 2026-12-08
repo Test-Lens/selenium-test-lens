@@ -32,12 +32,25 @@ State: UNHEALTHY
 Category: CONNECTION_ERROR
 Confidence: CONFIRMED
 Browser error code: ERR_CONNECTION_REFUSED
+Detected signature: chrome-error://chromewebdata/ ERR_CONNECTION_REFUSED
 Detection source: BROWSER_ERROR_CODE
-URL: http://127.0.0.1:8080/checkout
+URL: http://127.0.0.1:52453/checkout
+Page title: 127.0.0.1
+Summary: The browser displays its internal error page (ERR_CONNECTION_REFUSED)
 Operation: locator.resolve
-Locator: Submit button
-Elapsed time: 41 ms
+Locator: Submit button (By.id: submit)
+Elapsed time: 48 ms
 ```
+
+![Chrome showing "This site can't be reached" with ERR_CONNECTION_REFUSED](../assets/media/page-health-guard/chrome-site-cannot-be-reached.png)
+
+The HTML report of the same session records one `PAGE HEALTH FAILURE` event, followed by the terminal failure that
+carries the exception message:
+
+![HTML report with the PAGE HEALTH FAILURE event and the terminal failure](../assets/media/page-health-guard/html-report-page-health-failure.png)
+
+The screenshots and the exception message above come from a real headless Chrome 158 run of
+`PageHealthMediaCaptureIT` against a closed local port. They are not mock-ups.
 
 The browser integration test suite verifies this scenario in Chrome and Firefox against a local server. The measured
 detection times are listed in [Verified scenarios](#verified-scenarios).

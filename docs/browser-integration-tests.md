@@ -34,6 +34,22 @@ The suite starts a JDK `HttpServer` on a random loopback port and serves all HTM
 
 Each test invocation creates its own `WebDriver` and closes it in teardown. Conditions use `WebDriverWait`; the tests contain no timing sleeps. Page state and driver state are not shared, so Maven/JUnit may schedule tests in parallel safely. The server is always stopped after the suite.
 
+## Page Health Guard suites (0.6.0)
+
+`PageHealthGuardBrowserIT` runs the [Automatic Page Health Guard](features/page-health-guard.md) scenarios against
+`PageHealthFixtureServer`, a local fixture that serves HTTP status pages, redirects, refused and silent ports, an
+untrusted self-signed HTTPS endpoint and false-positive pages. It also uses the reserved `.invalid` domain for DNS
+failures, so no public host is contacted. Each run writes a scenario table to
+`target/page-health-guard/scenarios-<browser>.tsv`.
+
+`PageHealthPerformanceIT` checks the acceptance criteria of the
+[performance campaign](maintainers/page-health-guard-performance-0.6.0.md). `PageHealthMediaCaptureIT` captures
+documentation screenshots from a real run.
+
+```powershell
+mvn -Pbrowser-it -pl selenium-test-lens-browser-tests -am verify -Dit.test=PageHealthGuardBrowserIT -Dbrowser=chrome
+```
+
 ## Contract coverage
 
 The browser gate verifies:
