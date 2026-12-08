@@ -521,13 +521,14 @@ final class FailureBundleCapture {
                         "FAILED".equals(status) ? TraceStatus.WARNING : TraceStatus.INFO,
                         "Failure bundle: " + name)
                 .message(component.message)
+                // Component details first: attributes(Map) replaces the map, so the fixed keys must follow it.
+                .attributes(details)
                 .attribute("component", name)
                 .attribute("componentStatus", status)
                 .attribute("path", safe(path))
                 .attribute("sizeBytes", size < 0 ? "" : String.valueOf(size))
                 .attribute("mediaType", safe(mediaType))
                 .attribute("archive", "failure-bundle.zip")
-                .attributes(details)
                 .build());
     }
 
