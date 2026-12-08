@@ -46,10 +46,10 @@ and no hosted CI. Hosted CI and Release Check run only after the source is pushe
 
 | Check | Environment | Result |
 | --- | --- | --- |
-| Full reactor tests (`mvn verify`) | JDK 21.0.10 | 1933 tests, 0 failures, 0 errors, 39 skipped (the same 39 skips as 0.5.2) |
-| Full reactor tests (`mvn test`) | JDK 17.0.20 | 1933 tests, 0 failures, 0 errors, 39 skipped |
-| `browser-it`, all suites | JDK 21, headless Chrome 158.0.8127.108 | 2092 tests, 0 failures, 0 errors, 50 skipped (158 browser ITs, 11 opt-in skips as in 0.5.2) |
-| `browser-it`, all suites | JDK 21, headless Firefox 161.0.1 | 2092 tests, 0 failures, 0 errors, 55 skipped (additionally the 5 Chrome-only `BrowserProfileCleanupIT` methods) |
+| Full reactor (`mvn verify`), commit `6e26b422` | JDK 17.0.20, isolated Maven repository | 1939 tests, 0 failures, 0 errors, 39 skipped (the same 39 skips as 0.5.2) |
+| Full reactor and all `browser-it` suites, commit `6e26b422` | JDK 21.0.10, headless Firefox 161.0.1 | 2105 tests, 0 failures, 0 errors, 62 skipped (55 as before, plus the 7 `PageHealthGridIT` methods without `-Dtest.grid.url`) |
+| Full reactor and all `browser-it` suites, commit `6e26b422` | JDK 21.0.10, headless Chrome 158.0.8127.108 | 2105 tests, 1 failure, 0 errors, 57 skipped. The failure is the pre-existing timing race described below. |
+| Earlier runs, commit `b9860e61` | JDK 21 / JDK 17 / Chrome / Firefox | 1933 / 1933 / 2092 / 2092 tests, 0 failures |
 | `PageHealthGuardBrowserIT` scenarios | Chrome and Firefox | 24 of 24 passed in each browser; renderer crash NOT VERIFIED in Firefox (no deterministic trigger) |
 | `PageHealthPerformanceIT` (P1-P7) | Chrome and Firefox | All hard criteria passed; see the [performance campaign](page-health-guard-performance-0.6.0.md) |
 | `PageHealthGridIT` (Selenium Grid 4.53.0 standalone, `RemoteWebDriver`) | JDK 21, Chrome 158 and Firefox 161 | 7 of 7 in each browser: no BiDi/CDP error page, BiDi HTTP 503, command parity on a healthy page (150 = 150), missing element, expected 404, parallel isolation, session deleted on the Grid. See the [guide](../features/page-health-guard.md#selenium-grid). |
@@ -68,8 +68,18 @@ and no hosted CI. Hosted CI and Release Check run only after the source is pushe
 | `test-release-tooling.ps1` | PowerShell 7.7.0 | PASS. Under Windows PowerShell 5.1 or a Git Bash parent shell it fails on the non-ASCII fixture path because of console encoding, identically on `v0.5.2`. |
 | `check-patch-release.ps1` | - | Not applicable: it accepts patch releases only (`0.x.y`, `y >= 1`). Its individual checks are listed above. |
 
-Known flaky test: `RealBrowserContractsIT.automaticHighlightStatesReceiveFullDurationsAndIgnoreStaleTransitions`
-failed once on the unchanged `v0.5.2` baseline in Chrome (a timeout) and passed in both 0.6.0 candidate runs.
+Pre-existing timing race: `RealBrowserContractsIT.automaticHighlightStatesReceiveFullDurationsAndIgnoreStaleTransitions`.
+
+- **Mechanism.** The test samples fixed-duration highlight states (ACTION 350 ms, SUCCESS 650 ms) through
+  `WebDriverWait` with its default 500 ms polling interval, then checks SUCCESS once more after five further
+  WebDriver commands. Whether a sample falls inside a state depends on the polling phase.
+- **On the unchanged `v0.5.2` baseline.** The sampling skipped ACTION, and the test timed out at line 991.
+- **On commit `6e26b422`.** SUCCESS was observed late and had expired at the single check on line 1025 ("late
+  transitional feedback cannot repaint a terminal state").
+- **Other runs.** The test passed in the full Chrome run of commit `b9860e61`.
+- **Unchanged code.** Neither the test nor the highlight runtime changed since `v0.5.2`.
+- **Not altered for this release.** The test was not modified, and no timeout was raised. A fix belongs to a separate
+  change, for example sampling the recorded highlight timeline instead of polling the live DOM.
 
 ### Signing preflight
 
