@@ -1,7 +1,7 @@
 # Selenium Test Lens 0.6.0 — Runtime Reliability & Automatic Page Health Guard
 
-The [production release record](production-release-0.6.0.md) contains the pre-publication evidence. Release-specific
-publication receipts are added only after actual publication.
+The [production release record](production-release-0.6.0.md) contains the certification evidence and the publication
+receipts.
 
 ## Overview
 
