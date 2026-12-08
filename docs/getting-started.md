@@ -16,11 +16,11 @@ This guide shows the shortest path from the Maven dependency to a working Lens s
 - Maven 3.x or Gradle
 - A Selenium `WebDriver` created by your test project
 
-This guide targets **Test Lens 0.6.0**. See the [0.6.0 upgrade guide](whats-new-0.6.0.md) when upgrading from an earlier version. The [Automatic Page Health Guard](features/page-health-guard.md) is enabled by default: when a page never loaded, Lens operations fail early with `PageHealthException` instead of an element timeout.
+This guide targets **Test Lens 0.7.0**. See the [0.7.0 upgrade guide](whats-new-0.7.0.md) when upgrading from an earlier version. The [Automatic Page Health Guard](features/page-health-guard.md) is enabled by default: when a page never loaded, Lens operations fail early with `PageHealthException` instead of an element timeout.
 
 Since 0.5.2, Lens handles the BiDi binary changes introduced after Selenium 4.39.0. Consult the [compatibility matrix and browser limits](selenium-compatibility.md), and keep all Selenium modules on one version, preferably through `selenium-bom`. The minimum tested BiDi baseline remains 4.39.0; these results do not retroactively certify the 0.5.1 JAR.
 
-For Test Lens 0.6.0, Selenium **4.53.0** is the newest verified stable runtime (same-JAR binary matrix on Java 21; the Chrome/Grid network qualification of 0.5.2 applies to the unchanged network code); retain the verified 4.39.0 baseline when that meets the application's needs. BrowserStack still requires separate provider validation.
+For Test Lens 0.7.0, Selenium **4.53.0** is the newest verified stable runtime (same-JAR binary matrix on Java 21; the Chrome/Grid network qualification of 0.5.2 applies to the unchanged network code); retain the verified 4.39.0 baseline when that meets the application's needs. BrowserStack still requires separate provider validation.
 
 Looking to assess selectors across an existing project? The 0.4.0 source includes browser-free Selector Audit,
 stability-policy, Find Similar, and read-only Lab foundations. They are not yet exposed by a supported public 0.4.x
@@ -35,7 +35,7 @@ Add the main Test Lens for Selenium runtime to your Maven project:
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens</artifactId>
-    <version>0.6.0</version>
+    <version>0.7.0</version>
 </dependency>
 ```
 
@@ -45,7 +45,7 @@ The same version can be used by Gradle.
 
     ```kotlin
     dependencies {
-        testImplementation("io.github.test-lens:selenium-test-lens:0.6.0")
+        testImplementation("io.github.test-lens:selenium-test-lens:0.7.0")
     }
     ```
 
@@ -53,7 +53,7 @@ The same version can be used by Gradle.
 
     ```groovy
     dependencies {
-        testImplementation 'io.github.test-lens:selenium-test-lens:0.6.0'
+        testImplementation 'io.github.test-lens:selenium-test-lens:0.7.0'
     }
     ```
 
@@ -77,7 +77,7 @@ Add the optional JUnit 5 integration as a test dependency. It brings the lifecyc
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-junit5</artifactId>
-    <version>0.6.0</version>
+    <version>0.7.0</version>
     <scope>test</scope>
 </dependency>
 ```
@@ -235,7 +235,7 @@ The HUD is only a diagnostic aid and does not change test execution or assertion
 - [Use the JUnit 5 lifecycle extension](integrations/junit5.md)
 - [Use locators, actions, waits, and assertions](elements/index.md)
 - [Configure Test Lens](configuration.md)
-- [Review the 0.6.0 changes](whats-new-0.6.0.md)
+- [Review the 0.7.0 changes](whats-new-0.7.0.md)
 - [Migrate from 0.2.x](migrating-0.2-to-0.3.md)
 - [Migrate incrementally from raw Selenium](migration.md)
 - [Add the optional React/SPA helpers module](framework-integration.md#optional-reactspa-helpers-module)

@@ -4,6 +4,8 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-08
+
 ### Added
 
 - Sensor final-failure model. A session marked with `UiTestLensSession.markSensor(SensorMetadata)` exposes `sensorFailure()`, a passive `SensorFailure` snapshot with the failed assertion, its outcome and author label, the configured timeout, the step path and whether the final exception is `CONFIRMED` to belong to that assertion or `UNKNOWN` with a reason. `sensorDiagnostics()` summarizes the retained evidence per kind. Neither copies raw exceptions, selectors or expected and actual values. Cancelled and Page Health Guard-ended assertions stay `UNKNOWN`.
@@ -16,7 +18,6 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 ### Fixed
 
 - Failure bundle events no longer lose their `component`, `componentStatus`, `path`, `sizeBytes`, `mediaType` and `archive` attributes when the component reports details such as screenshot dimensions. Previously the details replaced these attributes in the trace and in the JSON report.
-
 - Page waits (`waitForDocumentReady`, `waitForNetworkIdle`, React waits) now record their measured duration in the trace, the HTML report and the JSON export. The HTML report generated from log entries (`HtmlLogExporter`) uses the same duration rules as the trace, so a measured wait no longer shows 0 ms there, and an operation that was never measured is no longer shown with a 0 ms duration.
 
 ## [0.6.0] - 2026-12-08
@@ -397,7 +398,8 @@ Test Engineering Studio remains experimental and has been temporarily withdrawn 
 - Central Publisher Portal publication remains a manual, reviewed operation.
 - Legacy browser runtime aliases are still maintained for compatibility.
 
-[Unreleased]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.5.0...v0.5.1

@@ -8,7 +8,8 @@
 
 | Version | Status | Maven Central | Documentation | GitHub Release |
 |---|---|---|---|---|
-| `0.6.0` | Current release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.6.0) | [Documentation - 0.6.0](https://test-lens.github.io/selenium-test-lens/0.6.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.6.0) |
+| `0.7.0` | Current release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.0) | [Documentation - 0.7.0](https://test-lens.github.io/selenium-test-lens/0.7.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.0) |
+| `0.6.0` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.6.0) | [Documentation - 0.6.0](https://test-lens.github.io/selenium-test-lens/0.6.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.6.0) |
 | `0.5.2` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.5.2) | [Documentation - 0.5.2](https://test-lens.github.io/selenium-test-lens/0.5.2/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.5.2) |
 | `0.5.1` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.5.1) | [Documentation — 0.5.1](https://test-lens.github.io/selenium-test-lens/0.5.1/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.5.1) |
 | `0.5.0` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.5.0) | [Documentation — 0.5.0](https://test-lens.github.io/selenium-test-lens/0.5.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.5.0) |
@@ -18,15 +19,15 @@
 | `0.2.0` | Historical release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.2.0) | [Documentation — 0.2.0](https://test-lens.github.io/selenium-test-lens/0.2.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.2.0) |
 | `0.1.0` | Historical release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.1.0) | [Documentation — 0.1.0](https://test-lens.github.io/selenium-test-lens/0.1.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.1.0) |
 
-**Test Lens 0.6.0 adds the Automatic Page Health Guard.** When a locator lookup, wait or assertion misses on a page that never loaded, Lens ends the operation within milliseconds with a `PageHealthException` that names the real cause, instead of waiting for an element timeout. Examples are "This site can't be reached", a DNS, TLS or certificate error, an HTTP 5xx main document or a lost session. The guard is enabled by default and adds no WebDriver command when the page is fine. The release also reports failed waits, step durations and cancellations accurately, uses a monotonic clock for timeouts and is independent of the JVM locale. Java 17 and Selenium 4.39.0 remain the baseline, and existing public signatures are unchanged. See [0.6.0 changes and upgrade guide](docs/whats-new-0.6.0.md), [Automatic Page Health Guard](docs/features/page-health-guard.md) and the [tested Selenium matrix](docs/selenium-compatibility.md).
+**Test Lens 0.7.0 redesigns the HTML report so that a failed test explains itself on the first screen.** A "Why it failed" panel names the failed assertion, action or wait with its timeout, the failed step, the last passed action and the failure screenshot. Automatic Page Health Guard and sensor final-failure data extend the same panel, and a failed request from the same step is shown as a time correlation, not as the cause. A step waterfall, Flakiness and Evidence cards and a suite overview with failed, flaky and slowest tests follow. Reports stay single self-contained files with light, dark and automatic themes. Java 17 and Selenium 4.39.0 remain the baseline, and existing public signatures are unchanged; the new sensor final-failure API and JSON fields are additions. See [0.7.0 changes and upgrade guide](docs/whats-new-0.7.0.md), [Reports](docs/observability/reports.md) and the [tested Selenium matrix](docs/selenium-compatibility.md).
 
-Install release 0.6.0 (Java 17 or newer):
+Install release 0.7.0 (Java 17 or newer):
 
 ```xml
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens</artifactId>
-    <version>0.6.0</version>
+    <version>0.7.0</version>
 </dependency>
 ```
 
@@ -49,7 +50,7 @@ try {
 }
 ```
 
-[Product overview](https://test-lens.github.io/selenium-test-lens/0.6.0/) · [Getting started](https://test-lens.github.io/selenium-test-lens/0.6.0/getting-started/) · [What's new in 0.6.0](https://test-lens.github.io/selenium-test-lens/0.6.0/whats-new-0.6.0/) · [Page Health Guard](https://test-lens.github.io/selenium-test-lens/0.6.0/features/page-health-guard/) · [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.6.0) · [Development documentation](https://test-lens.github.io/selenium-test-lens/dev/)
+[Product overview](https://test-lens.github.io/selenium-test-lens/0.7.0/) · [Getting started](https://test-lens.github.io/selenium-test-lens/0.7.0/getting-started/) · [What's new in 0.7.0](https://test-lens.github.io/selenium-test-lens/0.7.0/whats-new-0.7.0/) · [Reports](https://test-lens.github.io/selenium-test-lens/0.7.0/observability/reports/) · [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.0) · [Development documentation](https://test-lens.github.io/selenium-test-lens/dev/)
 
 ![Test Lens 0.4.0 semantic action and assertion lifecycle](docs/assets/media/hud-action-assertion-lifecycle.webp)
 
@@ -149,7 +150,7 @@ Gradle Kotlin DSL:
 
 ```kotlin
 dependencies {
-    testImplementation("io.github.test-lens:selenium-test-lens:0.6.0")
+    testImplementation("io.github.test-lens:selenium-test-lens:0.7.0")
 }
 ```
 
@@ -157,7 +158,7 @@ Gradle Groovy DSL:
 
 ```groovy
 dependencies {
-    testImplementation 'io.github.test-lens:selenium-test-lens:0.6.0'
+    testImplementation 'io.github.test-lens:selenium-test-lens:0.7.0'
 }
 ```
 
@@ -176,7 +177,7 @@ mvn -Pbrowser-it -Dbrowser=chrome -Dheaded=false verify
 mvn -Pbrowser-it -Dbrowser=firefox -Dheaded=false verify
 ```
 
-See [browser integration tests](docs/browser-integration-tests.md), the [changelog](CHANGELOG.md), [Maven Central 0.6.0](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.6.0), [GitHub Releases](https://github.com/Test-Lens/selenium-test-lens/releases), and the [published Javadoc for 0.6.0](https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.6.0/).
+See [browser integration tests](docs/browser-integration-tests.md), the [changelog](CHANGELOG.md), [Maven Central 0.7.0](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.0), [GitHub Releases](https://github.com/Test-Lens/selenium-test-lens/releases), and the [published Javadoc for 0.7.0](https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.7.0/).
 
 ## License
 
