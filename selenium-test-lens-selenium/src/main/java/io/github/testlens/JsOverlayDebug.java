@@ -759,7 +759,7 @@ public final class JsOverlayDebug {
     }
 
     private static UiTestLensLogLevel toLogLevel(String level) {
-        String normalized = safeString(level).toLowerCase();
+        String normalized = safeString(level).toLowerCase(java.util.Locale.ROOT);
         return switch (normalized) {
             case "trace" -> UiTestLensLogLevel.TRACE;
             case "debug" -> UiTestLensLogLevel.DEBUG;
@@ -770,7 +770,7 @@ public final class JsOverlayDebug {
     }
 
     private static UiTestLensStatus toStatus(String level) {
-        String normalized = safeString(level).toLowerCase();
+        String normalized = safeString(level).toLowerCase(java.util.Locale.ROOT);
         return switch (normalized) {
             case "success", "done", "passed", "pass" -> UiTestLensStatus.PASSED;
             case "warn", "warning" -> UiTestLensStatus.WARN;
@@ -875,6 +875,9 @@ public final class JsOverlayDebug {
         public void accept(UiTestLensLogEntry entry) {
             HudPanel current = hud;
             if (current == null || entry == null || !renderingEnabled) return;
+            // HUD rendering issues browser commands. A canceled thread must not issue further browser commands
+            // for presentation only; the trace still receives the entry through its own sink.
+            if (Thread.currentThread().isInterrupted()) return;
             HudEventSemantics semantics = HudEventSemantics.from(entry);
             if (!semanticVisible(options, entry, semantics)) return;
             if (!eventVisible(options, entry.eventType())) return;
@@ -1050,9 +1053,9 @@ public final class JsOverlayDebug {
             for (SemanticHudPanel.SemanticEntry item : prepared) {
                 UiTestLensLogEntry entry = item.entry();
                 if (item.sourceLabel() == null && item.navigationTarget() == null) {
-                    hud.appendLog(entry.level().name().toLowerCase(), item.message(), entry.timestamp().toString());
+                    hud.appendLog(entry.level().name().toLowerCase(java.util.Locale.ROOT), item.message(), entry.timestamp().toString());
                 } else {
-                    hud.appendLog(entry.level().name().toLowerCase(), item.message(), entry.timestamp().toString(),
+                    hud.appendLog(entry.level().name().toLowerCase(java.util.Locale.ROOT), item.message(), entry.timestamp().toString(),
                             entry.eventType().name(), item.sourceLabel(), item.navigationTarget());
                 }
             }
@@ -1529,7 +1532,7 @@ public final class JsOverlayDebug {
         showLastWaitInHud();
     }
 
-    // 1) wstrzyknięcie dwóch plików JS (raz na sesję/stronę)
+    // 1) Inject the wait HUD scripts once per session/page.
 
     public void ensureWaitHudInjected() {
         try {
@@ -1547,6 +1550,14 @@ public final class JsOverlayDebug {
 
 
     public void waitHudStart(String label) {
+        waitHudStart(label, "");
+    }
+
+    /**
+     * Starts the wait HUD for one {@link OverlayWait} execution. The wait identifier correlates the start and
+     * terminal events of the same execution without turning the wait into an HUD operation batch.
+     */
+    void waitHudStart(String label, String waitId) {
         try {
             ensureWaitHudInjected();
             ((JavascriptExecutor) driver).executeScript(
@@ -1555,17 +1566,70 @@ public final class JsOverlayDebug {
                     label
             );
         } catch (Exception ignored) {}
-        emit(UiTestLensLogEntry.builder()
+        UiTestLensLogEntry.Builder entry = UiTestLensLogEntry.builder()
                 .level(UiTestLensLogLevel.INFO)
                 .eventType(UiTestLensEventType.WAIT)
                 .status(UiTestLensStatus.STARTED)
                 .message("Wait HUD started: " + safeString(label))
                 .action("waitHud.start")
-                .metadata("label", safeString(label))
+                .metadata("label", safeString(label));
+        if (waitId != null && !waitId.isBlank()) entry.metadata("waitId", waitId);
+        emit(entry.build());
+    }
+
+    /**
+     * Stops the wait HUD and records a successful stop.
+     *
+     * <p>This method does not know the outcome of the wait. It keeps its historical behavior and always records
+     * {@code PASSED}; {@link OverlayWait} uses an internal outcome-aware path instead.
+     */
+    public void waitHudStop(String prefix, long elapsedMs) {
+        stopWaitHudInBrowser(prefix, elapsedMs);
+        emit(UiTestLensLogEntry.builder()
+                .level(UiTestLensLogLevel.INFO)
+                .eventType(UiTestLensEventType.WAIT)
+                .status(UiTestLensStatus.PASSED)
+                .message("Wait HUD stopped: " + safeString(prefix))
+                .action("waitHud.stop")
+                .metadata("prefix", safeString(prefix))
+                .metadata("elapsedMs", String.valueOf(elapsedMs))
                 .build());
     }
 
-    public void waitHudStop(String prefix, long elapsedMs) {
+    /**
+     * Stops the wait HUD for one {@link OverlayWait} execution and records its real outcome as the single
+     * terminal wait event of the presentation channel.
+     *
+     * @param prefix HUD label shown by the browser indicator
+     * @param message complete terminal message shown in the HUD log and trace
+     * @param outcome real wait outcome; {@code DONE} maps to PASSED/INFO, {@code TIMEOUT} to FAILED/WARN and
+     *                {@code ERROR} to FAILED/ERROR
+     * @param waitId identifier shared by all events of the same wait execution
+     * @param elapsedNanos monotonic duration of the wait
+     * @param browserUpdate whether the browser indicator may still be updated; false after cancellation
+     */
+    void waitHudStop(String prefix, String message, WaitHudOutcome outcome, String waitId, long elapsedNanos,
+                     boolean browserUpdate) {
+        WaitHudOutcome effective = outcome == null ? WaitHudOutcome.ERROR : outcome;
+        long durationNanos = Math.max(0L, elapsedNanos);
+        long elapsedMs = durationNanos / 1_000_000L;
+        if (browserUpdate) stopWaitHudInBrowser(prefix, elapsedMs);
+        emit(UiTestLensLogEntry.builder()
+                .level(effective.level())
+                .eventType(UiTestLensEventType.WAIT)
+                .status(effective.status())
+                .message(message == null || message.isBlank() ? "Wait HUD stopped: " + safeString(prefix) : message)
+                .action("waitHud.stop")
+                .metadata("prefix", safeString(prefix))
+                .metadata("outcome", effective.name())
+                .metadata("waitId", safeString(waitId))
+                .metadata("elapsedMs", String.valueOf(elapsedMs))
+                .metadata("durationNanos", String.valueOf(durationNanos))
+                .metadata("browserIndicatorUpdated", String.valueOf(browserUpdate))
+                .build());
+    }
+
+    private void stopWaitHudInBrowser(String prefix, long elapsedMs) {
         try {
             ensureWaitHudInjected();
             ((JavascriptExecutor) driver).executeScript(
@@ -1576,15 +1640,6 @@ public final class JsOverlayDebug {
                     prefix, elapsedMs
             );
         } catch (Exception ignored) {}
-        emit(UiTestLensLogEntry.builder()
-                .level(UiTestLensLogLevel.INFO)
-                .eventType(UiTestLensEventType.WAIT)
-                .status(UiTestLensStatus.PASSED)
-                .message("Wait HUD stopped: " + safeString(prefix))
-                .action("waitHud.stop")
-                .metadata("prefix", safeString(prefix))
-                .metadata("elapsedMs", String.valueOf(elapsedMs))
-                .build());
     }
 
     public void forceHideWaitHud() {
@@ -1599,7 +1654,7 @@ public final class JsOverlayDebug {
 
 
     // ======================================================================
-    //  WAIT INDICATOR (klepsydra)
+    //  WAIT INDICATOR (hourglass)
     // ======================================================================
 
     /** Shows a decorative wait indicator in the overlay. */
@@ -1612,7 +1667,7 @@ public final class JsOverlayDebug {
                     label
             );
         } catch (Exception ignored) {
-            // HUD nie powinien wysadzac testow
+            // HUD failures must not break the test.
         }
         emit(UiTestLensLogEntry.builder()
                 .level(UiTestLensLogLevel.INFO)
@@ -1633,7 +1688,7 @@ public final class JsOverlayDebug {
                             "if (waitHud && waitHud.hideIndicator) { waitHud.hideIndicator(); }"
             );
         } catch (Exception ignored) {
-            // HUD nie powinien wysadzac testow
+            // HUD failures must not break the test.
         }
         emit(UiTestLensLogEntry.builder()
                 .level(UiTestLensLogLevel.INFO)
@@ -1696,7 +1751,7 @@ public final class JsOverlayDebug {
 
     /** Copies the last {@link PageWaits} diagnostic message to the HUD. */
     public void showLastWaitInHud() {
-        // 1) HUD – best effort (nie może wysadzić testu)
+        // 1) HUD – best effort (must not break the test)
         try {
             ((JavascriptExecutor) driver).executeScript(
                     UiTestLensRuntimeNames.ensureNamespaceScript() +
@@ -1714,7 +1769,7 @@ public final class JsOverlayDebug {
                             "step.appendChild(document.createTextNode(' ' + (msg || '-')));"
             );
         } catch (Exception ignored) {
-            // HUD ma być “best effort”
+            // The HUD is best effort only.
         }
 
     }
@@ -2296,15 +2351,15 @@ public final class JsOverlayDebug {
         }
         apiPanel.setPending(requestId, timeoutMs);
 
-        long started = System.currentTimeMillis();
+        long startedNanos = System.nanoTime();
         try {
             T result = call.call();
-            long elapsed = System.currentTimeMillis() - started;
+            long elapsed = (System.nanoTime() - startedNanos) / 1_000_000L;
             String body = responsePreview != null ? responsePreview.apply(result) : String.valueOf(result);
             apiPanel.setResponse(requestId, 200, elapsed, "", redact(trimApiPreview(body)));
             return result;
         } catch (Exception failure) {
-            long elapsed = System.currentTimeMillis() - started;
+            long elapsed = (System.nanoTime() - startedNanos) / 1_000_000L;
             apiPanel.setError(requestId,
                     failure.getClass().getSimpleName() + " after " + elapsed + "ms",
                     redact(trimApiPreview(stackTrace(failure))));
@@ -2408,7 +2463,7 @@ public final class JsOverlayDebug {
                     paths.stream().map(this::redact).toList(), delayMs
             );
         } catch (Exception ignored) {
-            // overlay nie może wysadzać testów
+            // Overlay failures must not break the test.
         }
     }
 }

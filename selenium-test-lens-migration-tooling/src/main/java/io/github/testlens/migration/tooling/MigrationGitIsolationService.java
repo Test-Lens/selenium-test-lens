@@ -36,7 +36,7 @@ public final class MigrationGitIsolationService {
     private static Result stop(Operation op,MigrationCheckpoint cp,Reason reason,long start){Status status=reason==Reason.APPROVAL_REQUIRED||reason==Reason.REPOSITORY_HELPER_APPROVAL_REQUIRED?Status.SAFE_STOP:Status.PRECONDITION_FAILED;return new Result(op,status,List.of(reason),cp.checkpointId(),null,null,null,null,null,elapsed(start),List.of());}
     private static boolean success(GitProcessRunner.Result r){return !r.timedOut()&&!r.interrupted()&&!r.outputTruncated()&&r.exitCode()==0;}
     private static Reason reason(GitProcessRunner.Result r){return r.timedOut()?Reason.GIT_TIMEOUT:r.outputTruncated()?Reason.GIT_OUTPUT_LIMIT:Reason.GIT_COMMAND_FAILED;}
-    private static String optionalOid(GitProcessRunner.Result r){if(!success(r))return null;String v=new String(r.stdout(),StandardCharsets.UTF_8).strip().toLowerCase();return v.matches("[0-9a-f]{40}|[0-9a-f]{64}")?v:null;}
+    private static String optionalOid(GitProcessRunner.Result r){if(!success(r))return null;String v=new String(r.stdout(),StandardCharsets.UTF_8).strip().toLowerCase(java.util.Locale.ROOT);return v.matches("[0-9a-f]{40}|[0-9a-f]{64}")?v:null;}
     private static String branch(String value){if(value==null||value.isBlank()||value.length()>512||value.startsWith("-")||value.indexOf('\0')>=0)throw new IllegalArgumentException("branch");return value;}
     private static String trustedExecutable(String value){if(value==null||value.isBlank()||"git".equals(value))return"git";Path p=Path.of(value);if(!p.isAbsolute()||!Files.isRegularFile(p))throw new IllegalArgumentException("trusted Git executable");return p.normalize().toString();}
     private static Duration elapsed(long start){return Duration.ofNanos(System.nanoTime()-start);}

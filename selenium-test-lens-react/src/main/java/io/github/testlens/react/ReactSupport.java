@@ -213,11 +213,11 @@ public final class ReactSupport {
 
     private static By toBy(String selectorRaw) {
         String s = selectorRaw == null ? "" : selectorRaw.trim();
-        if (s.toLowerCase().startsWith("xpath=") || s.toLowerCase().startsWith("xpath:")) {
+        if (s.toLowerCase(java.util.Locale.ROOT).startsWith("xpath=") || s.toLowerCase(java.util.Locale.ROOT).startsWith("xpath:")) {
             s = s.replaceFirst("(?i)^xpath\\s*[:=]\\s*", "");
             return By.xpath(s);
         }
-        if (s.toLowerCase().startsWith("css=") || s.toLowerCase().startsWith("css:")) {
+        if (s.toLowerCase(java.util.Locale.ROOT).startsWith("css=") || s.toLowerCase(java.util.Locale.ROOT).startsWith("css:")) {
             s = s.replaceFirst("(?i)^css\\s*[:=]\\s*", "");
             return By.cssSelector(s);
         }

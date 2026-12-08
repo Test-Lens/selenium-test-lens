@@ -496,7 +496,7 @@ public final class UiLocator {
     }
 
     private UiLocator waitUntil(String conditionName, ExpectedCondition<?> condition) {
-        Instant started = Instant.now();
+        long startedNanos = System.nanoTime();
         lastWaitElement = null;
         emit(UiTestLensEventType.WAIT, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO,
                 "Waiting until " + conditionName, "wait", 0, null, null);
@@ -528,7 +528,7 @@ public final class UiLocator {
                     "Wait failed: " + conditionName, "wait", attempts.get(), null, failure);
             overlay.automaticHighlight(lastWaitElement, description.displayName(), HighlightState.FAILURE);
             throw locatorException("waitUntil(" + conditionName + ")", failure,
-                    "elapsed=" + Duration.between(started, Instant.now()).toMillis() + "ms");
+                    "elapsed=" + (systemElapsedNanos(startedNanos) / 1_000_000L) + "ms");
         }
     }
 
@@ -557,7 +557,7 @@ public final class UiLocator {
 
     private UiLocator waitUntilCount(String operator, int expected, java.util.function.IntPredicate condition) {
         if (expected < 0) throw new IllegalArgumentException("expected count must be >= 0");
-        Instant started = Instant.now();
+        long startedNanos = System.nanoTime();
         AtomicInteger attempts = new AtomicInteger();
         AtomicInteger lastCount = new AtomicInteger();
         String conditionDescription = operator + " " + expected;
@@ -578,7 +578,7 @@ public final class UiLocator {
                     "waitCount", attempts.get(), null, null);
             return this;
         } catch (RuntimeException failure) {
-            long elapsed = Duration.between(started, Instant.now()).toMillis();
+            long elapsed = systemElapsedNanos(startedNanos) / 1_000_000L;
             emit(UiTestLensEventType.WAIT, UiTestLensStatus.FAILED, UiTestLensLogLevel.ERROR,
                     "Count wait failed: " + conditionDescription + ", lastCount=" + lastCount.get(),
                     "waitCount", attempts.get(), null, failure);

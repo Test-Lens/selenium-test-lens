@@ -334,7 +334,7 @@ public class PageWaits {
                     .status(status)
                     .message(status == UiTestLensStatus.STARTED
                             ? "Page wait started: " + waitKind
-                            : "Page wait " + status.name().toLowerCase() + ": " + waitKind)
+                            : "Page wait " + status.name().toLowerCase(java.util.Locale.ROOT) + ": " + waitKind)
                     .action("page.wait")
                     .metadata(metadata)
                     .throwable(throwable)

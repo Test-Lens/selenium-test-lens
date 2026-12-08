@@ -21,7 +21,7 @@ public class Guards {
 
     private int bodySampleLimit = intProp("guard.bodySampleLimit", 1200);
 
-    // “abstrakcyjne i zabawne” nie tu – tu są twarde tripwire’y na awarie
+    // Nothing “abstract and playful” here: these are hard tripwires for failures.
     private final List<String> needles = new ArrayList<>(List.of(
             "503 service unavailable",
             "502 bad gateway",
@@ -114,7 +114,7 @@ public class Guards {
 
     /** Runs a checkpoint as an assertion-oriented scenario step. */
     public void assertOk(String label) {
-        checkpoint(label); // checkpoint już rzuca AssertionError, jeśli failFast=true
+        checkpoint(label); // checkpoint already throws AssertionError when failFast=true
     }
 
     // =========================
@@ -147,7 +147,7 @@ public class Guards {
 
     private static String normalizeWhitespace(String s) {
         if (s == null) return "";
-        // nie rób z tego “prettifiera” – tylko redukcja chaosu
+        // Do not turn this into a “prettifier”; it only reduces noise.
         return s.replace('\u00A0', ' ')
                 .replaceAll("[\\t\\r\\f]+", " ")
                 .replaceAll(" +", " ")

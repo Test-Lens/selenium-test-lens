@@ -35,7 +35,7 @@ final class SafeGit {
         if(result.timedOut())throw new GitFailure("GIT_TIMEOUT",operation);if(result.interrupted())throw new GitFailure("GIT_INTERRUPTED",operation);if(result.outputTruncated())throw new GitFailure("GIT_OUTPUT_LIMIT",operation);if(result.exitCode()!=0)throw new GitFailure("GIT_COMMAND_FAILED",operation);
     }
     private static String trustedExecutable(String value){if(value==null||value.isBlank()||"git".equals(value))return"git";Path path=Path.of(value);if(!path.isAbsolute()||!Files.isRegularFile(path))throw new IllegalArgumentException("Explicit Git executable must be an absolute regular file");return path.normalize().toString();}
-    private static String oid(String v){if(v==null||!v.matches("[0-9a-fA-F]{40}|[0-9a-fA-F]{64}"))throw new IllegalArgumentException("Invalid Git object id");return v.toLowerCase();}
+    private static String oid(String v){if(v==null||!v.matches("[0-9a-fA-F]{40}|[0-9a-fA-F]{64}"))throw new IllegalArgumentException("Invalid Git object id");return v.toLowerCase(java.util.Locale.ROOT);}
     private static String marker(String v){if(!MARKERS.contains(v))throw new IllegalArgumentException("Unsupported Git marker");return v;}
     private static String safeBranch(String v){if(v==null||v.isBlank()||v.length()>512||v.indexOf('\0')>=0)throw new IllegalArgumentException("Invalid branch candidate");return v;}
     private static String safePath(String v){if(v==null||v.isBlank()||v.indexOf('\0')>=0)throw new IllegalArgumentException("Invalid path");return v;}

@@ -4,6 +4,17 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- A timed-out or failing `OverlayWait.until(...)` is no longer reported as passed. The wait HUD stop event now carries the real outcome (`DONE` as PASSED, `TIMEOUT` as FAILED with WARN level, `ERROR` as FAILED with ERROR level) and is the single terminal wait event of the HUD channel, so traces, HTML and JSON reports no longer show the same wait as both failed and passed or count it twice. The public `JsOverlayDebug.waitHudStop(String, long)` keeps its historical behavior.
+- Wait and step durations are now recorded in traces and reports. `lens.step(...)` with a real body and `OverlayWait` previously appeared with a duration of 0 ms in the timeline, HTML and JSON reports.
+- `ReactSelectHelper.pickByLabel(...)` now stops immediately when the test thread is interrupted, preserves the interrupt flag and does not start another recovery attempt. Previously both of its polling loops swallowed the interruption and kept polling until their deadlines.
+- `ReactSelectHelper.pickByLabel(...)` now confirms the selection within the remaining `timeoutMs` budget instead of an additional fixed 8-second window per attempt. The hidden value is still evaluated at least once.
+- Canceled `expect(...)` and `expectPage()` assertions now stop before the next browser read, report one failed assertion and preserve the interrupt flag. Previously an interrupted assertion polled the browser without pausing until its deadline.
+- A canceled `OverlayWait` no longer issues browser commands to start, stop or hide the wait HUD, and the HUD no longer renders events in the browser from an interrupted thread. Trace events are still recorded.
+- Durations and deadlines of `OverlayWait`, `ReactSelectHelper`, `expect(...)`, `expectPage()`, locator waits, step results and the API modal timing use a monotonic clock. Wall-clock adjustments can no longer shorten or extend these timeouts or produce negative or inflated durations. Event timestamps still use the wall clock.
+- Technical identifiers no longer depend on the JVM default locale. Under a Turkish locale, HTML report CSS classes (for example `category-session`), image detection for upper-case extensions such as `.GIF`, HUD level names such as `FAILED` and `WARNING`, React `css=`/`xpath=` locator prefixes, colors, page wait messages and migration tooling OS/Git checks previously used locale-sensitive case conversion.
+
 ## [0.5.2] - 2026-11-20
 
 ### Fixed

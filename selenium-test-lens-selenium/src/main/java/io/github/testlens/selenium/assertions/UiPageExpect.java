@@ -8,7 +8,6 @@ import org.openqa.selenium.WebDriver;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Objects;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Supplier;
@@ -83,20 +82,25 @@ public final class UiPageExpect {
                                           UiAssertionFailureReason mismatchReason,
                                           String expectedPreview,
                                           Supplier<Evaluation> observation) {
-        Instant started = Instant.now();
-        Instant deadline = started.plus(options.timeout());
+        final long started = System.nanoTime();
+        final long timeoutNanos = Math.max(0L, options.timeout().toNanos());
+        final long deadline = started + timeoutNanos < started ? Long.MAX_VALUE : started + timeoutNanos;
         reporter.started(assertionName, PAGE_DESCRIPTION);
         int attempts = 0;
         Evaluation last = Evaluation.notReady("", "Page assertion has not run yet");
 
         while (true) {
+            if (Thread.currentThread().isInterrupted()) {
+                // parkNanos returns immediately while interrupted; stop before another browser read.
+                reportCanceled(assertionName, expectedPreview, last, attempts, started);
+            }
             attempts++;
             try {
                 last = observation.get();
             } catch (RuntimeException failure) {
                 UiAssertionResult result = safe(UiAssertionResult.failed(assertionName,
                         UiAssertionFailureReason.UNKNOWN, PAGE_DESCRIPTION, expectedPreview, "", attempts,
-                        Duration.between(started, Instant.now()), "Page state could not be read"));
+                        elapsedSince(started), "Page state could not be read"));
                 reporter.failed(result);
                 UiAssertionError error = new UiAssertionError(result);
                 error.initCause(failure);
@@ -105,16 +109,16 @@ public final class UiPageExpect {
 
             if (last.passed()) {
                 UiAssertionResult result = safe(UiAssertionResult.passed(assertionName, PAGE_DESCRIPTION,
-                        expectedPreview, last.actualPreview(), attempts, Duration.between(started, Instant.now()),
+                        expectedPreview, last.actualPreview(), attempts, elapsedSince(started),
                         last.message()));
                 reporter.passed(result);
                 return result;
             }
 
-            if (!Instant.now().plus(options.pollInterval()).isBefore(deadline)) {
+            if (System.nanoTime() + options.pollInterval().toNanos() - deadline >= 0) {
                 UiAssertionResult result = safe(UiAssertionResult.timedOut(assertionName, mismatchReason,
                         PAGE_DESCRIPTION, expectedPreview, last.actualPreview(), attempts,
-                        Duration.between(started, Instant.now()), last.message()));
+                        elapsedSince(started), last.message()));
                 reporter.failed(result);
                 UiAssertionError error = new UiAssertionError(result);
                 error.initCause(new TimeoutException(last.message()));
@@ -124,6 +128,24 @@ public final class UiPageExpect {
             reporter.retry(assertionName, PAGE_DESCRIPTION, attempts, expectedPreview, last.actualPreview());
             LockSupport.parkNanos(options.pollInterval().toNanos());
         }
+    }
+
+    private void reportCanceled(String assertionName, String expectedPreview, Evaluation last, int attempts,
+                                long started) {
+        UiAssertionResult result = safe(UiAssertionResult.failed(assertionName, UiAssertionFailureReason.UNKNOWN,
+                PAGE_DESCRIPTION, expectedPreview, last.actualPreview(), attempts, elapsedSince(started),
+                "Page assertion canceled by thread interruption"));
+        try {
+            reporter.failed(result);
+        } catch (RuntimeException ignored) {
+            // Reporting cannot replace the cancellation.
+        }
+        throw new org.openqa.selenium.WebDriverException("Page assertion interrupted: " + assertionName,
+                new InterruptedException("Page assertion cancellation"));
+    }
+
+    private static Duration elapsedSince(long startedNanos) {
+        return Duration.ofNanos(Math.max(0L, System.nanoTime() - startedNanos));
     }
 
     private UiAssertionResult safe(UiAssertionResult result) {

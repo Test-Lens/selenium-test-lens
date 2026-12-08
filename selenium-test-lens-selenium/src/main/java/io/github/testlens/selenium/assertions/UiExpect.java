@@ -12,7 +12,6 @@ import org.openqa.selenium.WebDriverException;
 import org.openqa.selenium.WebElement;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -418,14 +417,15 @@ public final class UiExpect {
                                           String expectedPreview,
                                           boolean valueAssertion,
                                           Supplier<Evaluation> evaluationSupplier) {
-        Instant started = Instant.now();
-        Instant deadline = started.plus(options.timeout());
+        final long started = System.nanoTime();
+        final long deadline = deadlineAfter(started, options.timeout());
         reporter.started(assertionName, locator.description());
         int attempts = 0;
         Evaluation lastEvaluation = Evaluation.notReady(UiAssertionFailureReason.UNKNOWN, "", "Assertion has not run yet");
         RuntimeException lastException = null;
 
         while (true) {
+            ensureNotCanceled(assertionName, expectedPreview, lastEvaluation, attempts, started);
             attempts++;
             try {
                 Evaluation evaluation = evaluationSupplier.get();
@@ -433,7 +433,7 @@ public final class UiExpect {
                 lastEvaluation = evaluation;
                 if (evaluation.passed()) {
                     UiAssertionResult result = safe(UiAssertionResult.passed(assertionName, locator.description(), expectedPreview,
-                            evaluation.actualPreview(), attempts, Duration.between(started, Instant.now()), evaluation.message()));
+                            evaluation.actualPreview(), attempts, elapsedSince(started), evaluation.message()));
                     reporter.passed(result);
                     decorate(HighlightState.SUCCESS);
                     return result;
@@ -453,13 +453,13 @@ public final class UiExpect {
             }
 
             decorate(HighlightState.WAITING);
-            if (!Instant.now().plus(options.pollInterval()).isBefore(deadline)) {
+            if (System.nanoTime() + options.pollInterval().toNanos() - deadline >= 0) {
                 UiAssertionResult result = safe(UiAssertionResult.timedOut(assertionName,
                         lastEvaluation.failureReason() == UiAssertionFailureReason.UNKNOWN
                                 ? UiAssertionFailureReason.TIMEOUT
                                 : lastEvaluation.failureReason(),
                         locator.description(), expectedPreview, lastEvaluation.actualPreview(), attempts,
-                        Duration.between(started, Instant.now()), timeoutMessage(lastEvaluation, lastException, valueAssertion)));
+                        elapsedSince(started), timeoutMessage(lastEvaluation, lastException, valueAssertion)));
                 reporter.failed(result);
                 decorate(HighlightState.FAILURE);
                 UiAssertionError error = new UiAssertionError(result);
@@ -477,16 +477,45 @@ public final class UiExpect {
                                                String expectedPreview,
                                                Evaluation evaluation,
                                                int attempts,
-                                               Instant started,
+                                               long started,
                                                RuntimeException cause) {
         UiAssertionResult result = safe(UiAssertionResult.failed(assertionName, evaluation.failureReason(),
                 locator.description(), expectedPreview, evaluation.actualPreview(), attempts,
-                Duration.between(started, Instant.now()), evaluation.message()));
+                elapsedSince(started), evaluation.message()));
         reporter.failed(result);
         decorate(HighlightState.FAILURE);
         UiAssertionError error = new UiAssertionError(result);
         if (cause != null) error.initCause(cause);
         return error;
+    }
+
+    /**
+     * Ends a canceled assertion before another browser read. {@link LockSupport#parkNanos(long)} returns
+     * immediately while the interrupt flag is set, so without this checkpoint a canceled assertion would keep
+     * polling the browser until its deadline. The flag is preserved and no visual decoration is issued.
+     */
+    private void ensureNotCanceled(String assertionName, String expectedPreview, Evaluation lastEvaluation,
+                                   int attempts, long started) {
+        if (!Thread.currentThread().isInterrupted()) return;
+        UiAssertionResult result = safe(UiAssertionResult.failed(assertionName, UiAssertionFailureReason.UNKNOWN,
+                locator.description(), expectedPreview, lastEvaluation.actualPreview(), attempts,
+                elapsedSince(started), "Assertion canceled by thread interruption"));
+        try {
+            reporter.failed(result);
+        } catch (RuntimeException ignored) {
+            // Reporting cannot replace the cancellation.
+        }
+        throw new WebDriverException("Assertion interrupted: " + assertionName,
+                new InterruptedException("Assertion cancellation"));
+    }
+
+    private static long deadlineAfter(long startedNanos, Duration timeout) {
+        long timeoutNanos = timeout == null ? 0L : Math.max(0L, timeout.toNanos());
+        return startedNanos + timeoutNanos < startedNanos ? Long.MAX_VALUE : startedNanos + timeoutNanos;
+    }
+
+    private static Duration elapsedSince(long startedNanos) {
+        return Duration.ofNanos(Math.max(0L, System.nanoTime() - startedNanos));
     }
 
     private void decorate(HighlightState state) {

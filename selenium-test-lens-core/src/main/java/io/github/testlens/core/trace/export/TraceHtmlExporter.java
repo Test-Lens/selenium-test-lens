@@ -995,14 +995,14 @@ public final class TraceHtmlExporter {
 
     private String categoryBadge(EventCategory category) {
         EventCategory effectiveCategory = category == null ? EventCategory.OTHER : category;
-        return "<span class=\"badge category category-" + effectiveCategory.name().toLowerCase() + "\">"
+        return "<span class=\"badge category category-" + effectiveCategory.name().toLowerCase(java.util.Locale.ROOT) + "\">"
                 + escape(effectiveCategory.label)
                 + "</span>";
     }
 
     private String artifactBadge(TraceArtifactType type) {
         TraceArtifactType effectiveType = type == null ? TraceArtifactType.CUSTOM_FILE : type;
-        return "<span class=\"badge artifact artifact-" + effectiveType.name().toLowerCase() + "\">"
+        return "<span class=\"badge artifact artifact-" + effectiveType.name().toLowerCase(java.util.Locale.ROOT) + "\">"
                 + escape(effectiveType.name())
                 + "</span>";
     }
@@ -1203,7 +1203,7 @@ public final class TraceHtmlExporter {
     }
 
     private boolean isImagePath(String value) {
-        String lower = value == null ? "" : value.toLowerCase();
+        String lower = value == null ? "" : value.toLowerCase(java.util.Locale.ROOT);
         return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg")
                 || lower.endsWith(".gif") || lower.endsWith(".webp");
     }

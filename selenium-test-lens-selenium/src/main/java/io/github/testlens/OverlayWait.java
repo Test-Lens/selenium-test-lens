@@ -11,7 +11,11 @@ import io.github.testlens.core.logging.UiTestLensStatus;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 
 public class OverlayWait {
 
@@ -20,6 +24,9 @@ public class OverlayWait {
     private final JsOverlayDebug overlay;
     private final OverlayLogger logger;
     private final Clock clock;
+    private final LongSupplier nanoTicker;
+    private final String waitSession = UUID.randomUUID().toString();
+    private final AtomicLong waitSequence = new AtomicLong();
 
     public OverlayWait(WebDriver driver,
                        Duration timeout,
@@ -39,27 +46,41 @@ public class OverlayWait {
                 JsOverlayDebug overlay,
                 OverlayLogger logger,
                 Clock clock) {
+        this(driver, timeout, overlay, logger, clock, System::nanoTime);
+    }
+
+    /**
+     * @param clock wall clock used only for event timestamps
+     * @param nanoTicker monotonic time source used for durations
+     */
+    OverlayWait(WebDriver driver,
+                Duration timeout,
+                JsOverlayDebug overlay,
+                OverlayLogger logger,
+                Clock clock,
+                LongSupplier nanoTicker) {
         this.driver = driver;
         this.wait = new WebDriverWait(driver, timeout);
         this.overlay = overlay;
         this.logger = logger != null ? logger : OverlayLogger.noop();
         this.clock = clock != null ? clock : Clock.systemDefaultZone();
+        this.nanoTicker = nanoTicker != null ? nanoTicker : System::nanoTime;
     }
 
 
     private WebElement waitInteractable(By by, long timeoutMs, String what) {
-        long end = System.currentTimeMillis() + timeoutMs;
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0L, timeoutMs));
 
-        while (System.currentTimeMillis() < end) {
+        while (System.nanoTime() - deadlineNanos < 0) {
             try {
                 WebElement el = driver.findElement(by);
 
                 if (!el.isDisplayed() || !el.isEnabled()) {
-                    sleepQuiet(120);
+                    pauseBeforeNextPoll(120);
                     continue;
                 }
 
-                // real-world interactivity: pointer-events/visibility/opacity + elementFromPoint
+                // Real-world interactivity: pointer-events/visibility/opacity + elementFromPoint.
                 Boolean ok = (Boolean) ((JavascriptExecutor) driver).executeScript(
                         "var e=arguments[0];" +
                                 "if(!e) return false;" +
@@ -75,33 +96,35 @@ public class OverlayWait {
                 );
 
                 if (Boolean.TRUE.equals(ok)) {
-                    return el; // zwracamy świeży element
+                    return el; // Return the freshly resolved element.
                 }
 
-                sleepQuiet(120);
+                pauseBeforeNextPoll(120);
             } catch (NoSuchElementException e) {
-                sleepQuiet(120);
+                pauseBeforeNextPoll(120);
             } catch (StaleElementReferenceException e) {
-                // normalne w React – czekamy dalej i łapiemy świeży element w kolejnej iteracji
-                sleepQuiet(120);
+                // Expected with React re-renders: keep waiting and resolve a fresh element on the next poll.
+                pauseBeforeNextPoll(120);
             }
         }
 
         throw new NoSuchElementException("Not interactable within timeout: " + what + " | locator=" + by);
     }
 
-    private void sleepQuiet(long ms) {
+    private void pauseBeforeNextPoll(long ms) {
         try {
             Thread.sleep(ms);
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
+            throw new WebDriverException("Wait interrupted", ie);
         }
     }
 
 
     public <T> T until(Function<? super WebDriver, T> condition, String description) {
         final String desc = (description == null || description.isBlank()) ? "waiting..." : description;
-        final long startedMs = System.currentTimeMillis();
+        final String waitId = waitSession + ":" + waitSequence.incrementAndGet();
+        final long startedNanos = nanoTicker.getAsLong();
 
         safeLog(UiTestLensLogEntry.builder()
                 .level(UiTestLensLogLevel.INFO)
@@ -111,15 +134,19 @@ public class OverlayWait {
                 .step("WAIT: " + desc)
                 .action("wait")
                 .metadata("description", desc)
+                .metadata("waitId", waitId)
                 .build());
 
-        safeOverlay(() -> {
-            overlay.ensureWaitHudInjected();
-            overlay.setStep("WAIT: " + desc);
-            overlay.waitHudStart(desc);
-        });
+        if (!Thread.currentThread().isInterrupted()) {
+            // A canceled wait ends below without evaluating the condition; do not start the HUD in the browser.
+            safeOverlay(() -> {
+                overlay.ensureWaitHudInjected();
+                overlay.setStep("WAIT: " + desc);
+                overlay.waitHudStart(desc, waitId);
+            });
+        }
 
-        Status status = Status.ERROR;
+        WaitHudOutcome outcome = WaitHudOutcome.ERROR;
         try {
             T result = wait.until(currentDriver -> {
                 if (Thread.currentThread().isInterrupted()) {
@@ -127,36 +154,34 @@ public class OverlayWait {
                 }
                 return condition.apply(currentDriver);
             });
-            status = Status.DONE;
+            outcome = WaitHudOutcome.DONE;
             return result;
 
         } catch (TimeoutException e) {
-            status = Status.TIMEOUT;
+            outcome = WaitHudOutcome.TIMEOUT;
             throw e;
 
         } finally {
-            long elapsedMs = System.currentTimeMillis() - startedMs;
+            long elapsedNanos = Math.max(0L, nanoTicker.getAsLong() - startedNanos);
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(elapsedNanos);
             Instant completedAt = clock.instant();
+            boolean canceled = Thread.currentThread().isInterrupted();
 
-            // ===== TAGS / FORMAT =====
             String duration = formatDuration(elapsedMs); // mm:ss.SSS
-            String tag = "[WAIT][" + status.prefix + "]"; // np. [WAIT][DONE]
+            String tag = "[WAIT][" + outcome.name() + "]"; // for example [WAIT][DONE]
             String msg = tag + " " + desc + " | duration=" + duration + " | elapsedMs=" + elapsedMs;
 
-            // HUD step (stop indykatora + ewentualny step w HUD)
-            Status finalStatus = status;
-            safeOverlay(() -> overlay.waitHudStop(finalStatus.prefix + ": " + desc, elapsedMs));
-            safeOverlay(() -> overlay.forceHideWaitHud());
+            // The HUD stop event is the single terminal wait event of the presentation channel. It carries the
+            // real outcome and the formatted message that previously required a separate HUD log entry.
+            WaitHudOutcome finalOutcome = outcome;
+            safeOverlay(() -> overlay.waitHudStop(finalOutcome.name() + ": " + desc, msg, finalOutcome, waitId,
+                    elapsedNanos, !canceled));
+            if (!canceled) {
+                // A canceled scenario must not issue further browser commands for presentation only.
+                safeOverlay(() -> overlay.forceHideWaitHud());
+            }
 
-            // HUD logs
-            safeOverlay(() -> overlay.hudLog(
-                    finalStatus.hudLevel,
-                    msg,
-                    completedAt.toString()
-            ));
-
-            safeLog(finalStatus, desc, duration, elapsedMs, completedAt);
-
+            safeLog(finalOutcome, desc, duration, elapsedMs, elapsedNanos, completedAt, waitId, canceled);
         }
 
     }
@@ -176,32 +201,28 @@ public class OverlayWait {
         try { r.run(); } catch (Exception ignored) {}
     }
 
-    private void safeLog(Status status, String desc, String duration, long elapsedMs, Instant timestamp) {
-        String msg = "WAIT " + status.prefix + " | " + desc + " | duration=" + duration + " | elapsedMs=" + elapsedMs;
-        UiTestLensLogLevel level = switch (status) {
-            case DONE -> UiTestLensLogLevel.INFO;
-            case TIMEOUT -> UiTestLensLogLevel.WARN;
-            case ERROR -> UiTestLensLogLevel.ERROR;
-        };
-        UiTestLensEventType eventType = status == Status.ERROR
+    private void safeLog(WaitHudOutcome outcome, String desc, String duration, long elapsedMs, long elapsedNanos,
+                         Instant timestamp, String waitId, boolean canceled) {
+        String msg = "WAIT " + outcome.name() + " | " + desc + " | duration=" + duration + " | elapsedMs=" + elapsedMs;
+        UiTestLensEventType eventType = outcome == WaitHudOutcome.ERROR
                 ? UiTestLensEventType.ERROR
                 : UiTestLensEventType.WAIT;
-        UiTestLensStatus lensStatus = status == Status.DONE
-                ? UiTestLensStatus.PASSED
-                : UiTestLensStatus.FAILED;
 
         safeLog(UiTestLensLogEntry.builder()
                 .timestamp(timestamp)
-                .level(level)
+                .level(outcome.level())
                 .eventType(eventType)
-                .status(lensStatus)
+                .status(outcome.status())
                 .message(msg)
                 .step("WAIT: " + desc)
                 .action("wait")
                 .metadata("description", desc)
                 .metadata("duration", duration)
                 .metadata("elapsedMs", String.valueOf(elapsedMs))
-                .metadata("status", status.prefix)
+                .metadata("durationNanos", String.valueOf(elapsedNanos))
+                .metadata("status", outcome.name())
+                .metadata("waitId", waitId)
+                .metadata("canceled", String.valueOf(canceled))
                 .build());
     }
 
@@ -209,19 +230,6 @@ public class OverlayWait {
         try {
             logger.emit(entry);
         } catch (Exception ignored) {}
-    }
-
-    private enum Status {
-        DONE("DONE", "success"),
-        TIMEOUT("TIMEOUT", "warn"),
-        ERROR("ERROR", "error");
-
-        final String prefix;
-        final String hudLevel;
-        Status(String prefix, String hudLevel) {
-            this.prefix = prefix;
-            this.hudLevel = hudLevel;
-        }
     }
 
     private static String fmtMs(long ms) {
@@ -234,4 +242,3 @@ public class OverlayWait {
     }
 
 }
-
