@@ -52,6 +52,8 @@ and no hosted CI. Hosted CI and Release Check run only after the source is pushe
 | `browser-it`, all suites | JDK 21, headless Firefox 161.0.1 | 2092 tests, 0 failures, 0 errors, 55 skipped (additionally the 5 Chrome-only `BrowserProfileCleanupIT` methods) |
 | `PageHealthGuardBrowserIT` scenarios | Chrome and Firefox | 24 of 24 passed in each browser; renderer crash NOT VERIFIED in Firefox (no deterministic trigger) |
 | `PageHealthPerformanceIT` (P1-P7) | Chrome and Firefox | All hard criteria passed; see the [performance campaign](page-health-guard-performance-0.6.0.md) |
+| `PageHealthGridIT` (Selenium Grid 4.53.0 standalone, `RemoteWebDriver`) | JDK 21, Chrome 158 and Firefox 161 | 7 of 7 in each browser: no BiDi/CDP error page, BiDi HTTP 503, command parity on a healthy page (150 = 150), missing element, expected 404, parallel isolation, session deleted on the Grid. See the [guide](../features/page-health-guard.md#selenium-grid). |
+| BrowserStack | - | NOT VERIFIED: no BrowserStack credentials or configuration exist in this environment, and no paid service was configured. |
 | Selenium binary matrix (`test-selenium-bidi-compatibility.ps1`) | JDK 21 | PASS on 4.39.0, 4.40.0, 4.41.0, 4.45.0, 4.46.0, 4.47.0, 4.51.0, 4.52.0, 4.53.0 with one frozen Lens JAR |
 | Reactor versions (`check-reactor-versions.ps1 -IncludeBrowserIt`) | - | 22 projects use 0.6.0 |
 | Public API (`check-public-api.ps1`, `check-public-api-since.ps1`) | - | 811 types, 5843 callables; additions only; 18 types and 134 callables `@since 0.6.0` against `v0.5.2`; see the [API review](page-health-guard-api-review-0.6.0.md) |
@@ -62,7 +64,8 @@ and no hosted CI. Hosted CI and Release Check run only after the source is pushe
 | Stable documentation examples, Gradle wrapper, prepared-release policy, Javadoc language, release doc repair | - | PASS |
 | Documentation: links, signatures, product overview, AI Integration Builder, version boundary | - | PASS |
 | `mkdocs build --strict` | MkDocs 1.6.1, Material 9.7.7 | PASS |
-| `validate-versioned-docs.ps1`, `test-release-tooling.ps1` | Windows PowerShell 5.1 | NOT RUN in a qualified shell: both require PowerShell 7 (`pwsh`), which is not installed locally. `test-release-tooling.ps1` fails identically on `v0.5.2` under PowerShell 5.1 (non-ASCII fixture path). `validate-versioned-docs.ps1` runs in the hosted Documentation workflow; `test-release-tooling.ps1` is not part of a workflow and remains a local PowerShell 7 check. |
+| `validate-versioned-docs.ps1` | PowerShell 7.7.0 (portable, Microsoft-signed, SHA-256 verified) | PASS: dev=0.6.0 source, latest=0.6.0, history preserved, SEO contract PASS. The first run revealed that the CHANGELOG `[Unreleased]` section and compare link still targeted `v0.5.2`; fixed in `3e6735ec`. One of three runs failed in the local Python HTTP probe of `check-doc-seo.ps1` (`Error while copying content to a stream`), before any content assertion; the rerun with unchanged input passed. |
+| `test-release-tooling.ps1` | PowerShell 7.7.0 | PASS. Under Windows PowerShell 5.1 or a Git Bash parent shell it fails on the non-ASCII fixture path because of console encoding, identically on `v0.5.2`. |
 | `check-patch-release.ps1` | - | Not applicable: it accepts patch releases only (`0.x.y`, `y >= 1`). Its individual checks are listed above. |
 
 Known flaky test: `RealBrowserContractsIT.automaticHighlightStatesReceiveFullDurationsAndIgnoreStaleTransitions`

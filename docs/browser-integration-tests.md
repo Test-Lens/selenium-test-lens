@@ -50,6 +50,23 @@ documentation screenshots from a real run.
 mvn -Pbrowser-it -pl selenium-test-lens-browser-tests -am verify -Dit.test=PageHealthGuardBrowserIT -Dbrowser=chrome
 ```
 
+`PageHealthGridIT` repeats the key scenarios through `RemoteWebDriver` on a Selenium Grid whose browser can reach the
+local fixture. It runs only when `-Dtest.grid.url` is set:
+
+- browser error page and HTTP 503, with and without BiDi;
+- WebDriver command parity on a healthy page;
+- a missing element on a healthy page;
+- an expected 404;
+- parallel session isolation;
+- a session deleted on the Grid.
+
+Results go to `target/page-health-guard/grid-<browser>.tsv`.
+
+```powershell
+java -jar selenium-server-4.53.0.jar standalone --host 127.0.0.1 --port 4444
+mvn -Pbrowser-it -pl selenium-test-lens-browser-tests -am verify -Dit.test=PageHealthGridIT -Dbrowser=chrome -Dtest.grid.url=http://127.0.0.1:4444
+```
+
 ## Contract coverage
 
 The browser gate verifies:

@@ -307,6 +307,23 @@ No public internet access is involved.
 
 All timings were measured from the start of the Test Lens operation, with a 10-second locator timeout.
 
+### Selenium Grid
+
+`PageHealthGridIT` runs the guard through `RemoteWebDriver` against a local Selenium Grid 4.53.0 standalone server.
+Each scenario passed in both Chrome 158 and Firefox 161.
+
+| Scenario | Result |
+| --- | --- |
+| `RemoteWebDriver` without BiDi or CDP, real browser error page | `CONNECTION_ERROR` (`CONFIRMED`, `BROWSER_ERROR_CODE`), Chrome 92 ms, Firefox 63 ms |
+| `RemoteWebDriver` with BiDi, HTTP 503 | `SERVICE_UNAVAILABLE` from `MAIN_DOCUMENT_HTTP_STATUS`, Chrome 97 ms, Firefox 95 ms |
+| Healthy page, 10 clicks | The same 150 WebDriver commands with the guard enabled and disabled |
+| Missing element on a healthy page | Original `TimeoutException` after the full timeout, no page health event |
+| Expected HTTP 404 in a scope | `assertHttpStatus(404)` passes, no fail-fast |
+| Two parallel Grid sessions | The broken session fails with `CONNECTION_ERROR`; the healthy one records no event |
+| Session deleted on the Grid | `NoSuchSessionException` kept, `SESSION_LOST` attached and reported |
+
+BrowserStack was not run.
+
 ## Known limitations
 
 - Resources other than the main document are not diagnosed: failed images, scripts, XHR or fetch calls, and iframes
