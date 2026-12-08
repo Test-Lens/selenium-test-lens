@@ -1,5 +1,7 @@
 package io.github.testlens;
 
+import io.github.testlens.selenium.health.PageHealthException;
+import io.github.testlens.selenium.health.PageHealthGuard;
 import org.openqa.selenium.*;
 import org.openqa.selenium.support.ui.WebDriverWait;
 import io.github.testlens.core.OverlayLogger;
@@ -146,18 +148,31 @@ public class OverlayWait {
             });
         }
 
+        PageHealthGuard healthGuard = overlay == null ? null : overlay.pageHealthGuard();
+        PageHealthGuard.Checkpoint health = healthGuard == null ? null
+                : healthGuard.checkpoint("overlayWait", desc, 0L);
         WaitHudOutcome outcome = WaitHudOutcome.ERROR;
         try {
             T result = wait.until(currentDriver -> {
                 if (Thread.currentThread().isInterrupted()) {
                     throw new WebDriverException("Wait interrupted");
                 }
-                return condition.apply(currentDriver);
+                T value;
+                try {
+                    value = condition.apply(currentDriver);
+                } catch (NotFoundException miss) {
+                    if (health != null) health.afterMiss();
+                    throw miss;
+                }
+                if (health != null && (value == null || Boolean.FALSE.equals(value))) health.afterMiss();
+                return value;
             });
             outcome = WaitHudOutcome.DONE;
             return result;
 
         } catch (TimeoutException e) {
+            RuntimeException translated = health == null ? e : health.beforeFailure(e);
+            if (translated instanceof PageHealthException) throw translated;
             outcome = WaitHudOutcome.TIMEOUT;
             throw e;
 

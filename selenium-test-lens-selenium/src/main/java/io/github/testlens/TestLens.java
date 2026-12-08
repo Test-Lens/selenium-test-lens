@@ -1,5 +1,6 @@
 package io.github.testlens;
 
+import io.github.testlens.selenium.health.PageHealth;
 import io.github.testlens.core.trace.UiTestLensSession;
 import io.github.testlens.core.trace.RetryPolicyViolationException;
 import io.github.testlens.core.trace.RetrySummary;
@@ -68,7 +69,7 @@ public final class TestLens {
                 this.options.overlayConfig().withPresentationPolicy(
                         observability.liveHud(), observability.automaticFeedback()),
                 this.options.redactionPolicy(),
-                this.options.locatorOptions(), this.options.visualRedaction());
+                this.options.locatorOptions(), this.options.visualRedaction(), this.options.pageHealth());
         this.delegate.configureAutomaticTargetLabels(observability.mode() != ObservabilityMode.FAST);
     }
 
@@ -79,6 +80,16 @@ public final class TestLens {
     public static TestLens attach(WebDriver driver, TestLensOptions options) { return new TestLens(driver, options); }
 
     public WebDriver driver() { return delegate.getDriver(); }
+
+    /**
+     * Returns the Page Health Guard API of this Lens. The guard is active by default and runs automatically inside
+     * element lookups, waits and assertions; use this API for manual inspection, expected error pages and temporary
+     * overrides.
+     *
+     * @return page health API
+     * @since 0.6.0
+     */
+    public PageHealth pageHealth() { return delegate.pageHealth(); }
 
     /**
      * Returns a stable observing facade over the attached driver. Native Selenium commands keep their original
@@ -317,6 +328,8 @@ public final class TestLens {
     private TestLensFinalizationResult finish(FinalizationOutcome outcome,
                                               Throwable originalFailure,
                                               String skipReason) {
+        // Cleanup can quit or detach the browser; a session ended on purpose is not a page health failure.
+        delegate.pageHealthGuard().close();
         UiTestLensSession session = delegate.session().orElse(null);
         if (session == null) {
             List<Throwable> diagnostics = new ArrayList<>();

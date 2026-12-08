@@ -69,6 +69,7 @@ nav:
       - Configuration: configuration.md
   - Using Test Lens:
       - Product capabilities: capabilities.md
+      - Automatic Page Health Guard: features/page-health-guard.md
       - Selector Intelligence: features/selector-intelligence.md
       - React & SPA resilience: features/react-spa.md
       - Managed Auth State: advanced/auth-state.md
@@ -148,6 +149,7 @@ nav:
       - 0.5.1 regression audit: maintainers/selenium-051-regression-audit.md
       - 0.6.0 runtime reliability audit: maintainers/runtime-reliability-audit-0.6.0.md
       - 0.6.0 source formatting: maintainers/code-formatting-0.6.0.md
+      - 0.6.0 Page Health Guard performance: maintainers/page-health-guard-performance-0.6.0.md
       - 0.5.2 production release: maintainers/production-release-0.5.2.md
       - 0.5.2 GitHub release notes: maintainers/release-notes-0.5.2.md
       - Consumer compatibility: consumer-compatibility.md

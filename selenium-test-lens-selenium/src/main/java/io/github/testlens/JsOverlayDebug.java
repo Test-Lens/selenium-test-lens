@@ -30,6 +30,9 @@ import io.github.testlens.hud.HudPanel;
 import io.github.testlens.scroll.ScrollElementEdge;
 import io.github.testlens.scroll.ScrollViewportEdge;
 import io.github.testlens.selenium.SeleniumOverlayFactory;
+import io.github.testlens.selenium.health.PageHealth;
+import io.github.testlens.selenium.health.PageHealthGuard;
+import io.github.testlens.selenium.health.PageHealthOptions;
 import io.github.testlens.selenium.actionability.ActionabilityChecker;
 import io.github.testlens.selenium.actionability.ActionabilityOptions;
 import io.github.testlens.selenium.actionability.ActionabilityReport;
@@ -116,6 +119,7 @@ public final class JsOverlayDebug {
     private final ThreadLocal<ConsumerOperationState> consumerOperation = new ThreadLocal<>();
     private final AtomicBoolean visualRuntimeTouched = new AtomicBoolean();
     private volatile boolean automaticTargetLabels = true;
+    private final PageHealthGuard pageHealthGuard;
 
     // ======================================================================
     //  CTOR
@@ -142,15 +146,23 @@ public final class JsOverlayDebug {
 
     JsOverlayDebug(WebDriver driver, OverlayConfig config, RedactionPolicy redactionPolicy,
                    UiLocatorOptions locatorOptions, VisualRedactionOptions visualRedaction) {
+        this(driver, config, redactionPolicy, locatorOptions, visualRedaction, PageHealthOptions.defaults());
+    }
+
+    JsOverlayDebug(WebDriver driver, OverlayConfig config, RedactionPolicy redactionPolicy,
+                   UiLocatorOptions locatorOptions, VisualRedactionOptions visualRedaction,
+                   PageHealthOptions pageHealth) {
         this(driver, config, redactionPolicy, locatorOptions, createDefaultComponents(driver, config,
-                OverlayLogger.from(UiTestLensLogger.builder().redactionPolicy(redactionPolicy).build())), visualRedaction);
+                OverlayLogger.from(UiTestLensLogger.builder().redactionPolicy(redactionPolicy).build())), visualRedaction,
+                pageHealth);
     }
 
     private JsOverlayDebug(WebDriver driver, OverlayConfig config, RedactionPolicy redactionPolicy,
                            UiLocatorOptions locatorOptions, DefaultComponents components,
-                           VisualRedactionOptions visualRedaction) {
+                           VisualRedactionOptions visualRedaction,
+                           PageHealthOptions pageHealth) {
         this(driver, config, redactionPolicy, locatorOptions,
-                components.apiPanel(), components.guards(), components.logger(), visualRedaction);
+                components.apiPanel(), components.guards(), components.logger(), visualRedaction, pageHealth);
     }
 
     private JsOverlayDebug(WebDriver driver,
@@ -160,7 +172,8 @@ public final class JsOverlayDebug {
                            ApiOverlayPanel apiPanel,
                            Guards guards,
                            OverlayLogger logger,
-                           VisualRedactionOptions visualRedaction) {
+                           VisualRedactionOptions visualRedaction,
+                           PageHealthOptions pageHealth) {
         this.apiPanel = apiPanel;
         this.guards = guards;
         this.redactionPolicy = redactionPolicy == null ? RedactionPolicy.defaults() : redactionPolicy;
@@ -176,6 +189,7 @@ public final class JsOverlayDebug {
         }
         this.driver = driver;
         this.config = config;
+        this.pageHealthGuard = new PageHealthGuard(driver, pageHealth, this.logger, this.redactionPolicy);
 
         BrowserScriptExecutor scriptExecutor = SeleniumOverlayFactory.scriptExecutor(driver);
 
@@ -316,7 +330,39 @@ public final class JsOverlayDebug {
     }
 
     public UiPageExpect expectPage(UiAssertionOptions options) {
-        return new UiPageExpect(driver, options, logger);
+        return new UiPageExpect(driver, options, logger, pageHealthGuard);
+    }
+
+    /**
+     * Returns the Page Health Guard API of this session. The guard runs automatically inside element lookups, waits
+     * and assertions; use this API for manual inspection, expected error pages and temporary overrides.
+     *
+     * @return page health API
+     * @since 0.6.0
+     */
+    public PageHealth pageHealth() {
+        return pageHealthGuard.facade();
+    }
+
+    PageHealthGuard pageHealthGuard() {
+        return pageHealthGuard;
+    }
+
+    /** Runs a page wait and lets the Page Health Guard classify its final failure. */
+    private void pageWait(String operation, Runnable wait) {
+        pageWaitResult(operation, () -> {
+            wait.run();
+            return null;
+        });
+    }
+
+    private <T> T pageWaitResult(String operation, java.util.function.Supplier<T> wait) {
+        PageHealthGuard.Checkpoint checkpoint = pageHealthGuard.checkpoint(operation, "page", 0L);
+        try {
+            return wait.get();
+        } catch (RuntimeException failure) {
+            throw checkpoint.beforeFailure(failure);
+        }
     }
 
     public BusinessAssertions business(String subject) {
@@ -1501,34 +1547,34 @@ public final class JsOverlayDebug {
 
     /** Waits until document.readyState == 'complete' and logs the info into HUD. */
     public void waitForPageReady() {
-        pageWaits.waitForDocumentReady();
+        pageWait("pageWait.waitForDocumentReady", () -> pageWaits.waitForDocumentReady());
         showLastWaitInHud();
     }
 
     public void waitForPageReady(Duration timeout) {
-        pageWaits.waitForDocumentReady(timeout);
+        pageWait("pageWait.waitForDocumentReady", () -> pageWaits.waitForDocumentReady(timeout));
         showLastWaitInHud();
     }
 
     /** Waits for "network idle" and logs the info into HUD. */
     public void waitForNetworkIdle() {
-        pageWaits.waitForNetworkIdle();
+        pageWait("pageWait.waitForNetworkIdle", () -> pageWaits.waitForNetworkIdle());
         showLastWaitInHud();
     }
 
     public void waitForNetworkIdle(Duration idleDuration, Duration timeout) {
-        pageWaits.waitForNetworkIdle(idleDuration, timeout);
+        pageWait("pageWait.waitForNetworkIdle", () -> pageWaits.waitForNetworkIdle(idleDuration, timeout));
         showLastWaitInHud();
     }
 
     /** Waits until document.readyState is 'interactive' or 'complete' and logs the info into HUD. */
     public void waitForInteractiveOrComplete() {
-        pageWaits.waitForInteractiveOrComplete();
+        pageWait("pageWait.waitForInteractiveOrComplete", () -> pageWaits.waitForInteractiveOrComplete());
         showLastWaitInHud();
     }
 
     public void waitForInteractiveOrComplete(Duration timeout) {
-        pageWaits.waitForInteractiveOrComplete(timeout);
+        pageWait("pageWait.waitForInteractiveOrComplete", () -> pageWaits.waitForInteractiveOrComplete(timeout));
         showLastWaitInHud();
     }
 
@@ -1704,29 +1750,29 @@ public final class JsOverlayDebug {
     // ======================================================================
 
     public void waitForReactRootMounted(By rootLocator) {
-        pageWaits.waitForReactRootMounted(rootLocator);
+        pageWait("pageWait.waitForReactRootMounted", () -> pageWaits.waitForReactRootMounted(rootLocator));
         showLastWaitInHud();
     }
 
     public void waitForReactRootMounted(By rootLocator, Duration timeout) {
-        pageWaits.waitForReactRootMounted(rootLocator, timeout);
+        pageWait("pageWait.waitForReactRootMounted", () -> pageWaits.waitForReactRootMounted(rootLocator, timeout));
         showLastWaitInHud();
     }
 
     public void waitForSpaDomStableUnder(By rootLocator) {
-        pageWaits.waitForSpaDomStableUnder(rootLocator);
+        pageWait("pageWait.waitForSpaDomStableUnder", () -> pageWaits.waitForSpaDomStableUnder(rootLocator));
         showLastWaitInHud();
     }
 
     public void waitForSpaDomStableUnder(By rootLocator,
                                          Duration idleDuration,
                                          Duration timeout) {
-        pageWaits.waitForSpaDomStableUnder(rootLocator, idleDuration, timeout);
+        pageWait("pageWait.waitForSpaDomStableUnder", () -> pageWaits.waitForSpaDomStableUnder(rootLocator, idleDuration, timeout));
         showLastWaitInHud();
     }
 
     public WebElement waitForReactComponentVisible(By rootLocator, By componentLocator) {
-        WebElement el = pageWaits.waitForReactComponentVisible(rootLocator, componentLocator);
+        WebElement el = pageWaitResult("pageWait.waitForReactComponentVisible", () -> pageWaits.waitForReactComponentVisible(rootLocator, componentLocator));
         showLastWaitInHud();
         return el;
     }
@@ -1734,18 +1780,18 @@ public final class JsOverlayDebug {
     public WebElement waitForReactComponentVisible(By rootLocator,
                                                    By componentLocator,
                                                    Duration timeout) {
-        WebElement el = pageWaits.waitForReactComponentVisible(rootLocator, componentLocator, timeout);
+        WebElement el = pageWaitResult("pageWait.waitForReactComponentVisible", () -> pageWaits.waitForReactComponentVisible(rootLocator, componentLocator, timeout));
         showLastWaitInHud();
         return el;
     }
 
     public void waitForReactAndNetworkIdle(By rootLocator) {
-        pageWaits.waitForReactAndNetworkIdle(rootLocator);
+        pageWait("pageWait.waitForReactAndNetworkIdle", () -> pageWaits.waitForReactAndNetworkIdle(rootLocator));
         showLastWaitInHud();
     }
 
     public void waitForReactAndNetworkIdle(By rootLocator, Duration timeout) {
-        pageWaits.waitForReactAndNetworkIdle(rootLocator, timeout);
+        pageWait("pageWait.waitForReactAndNetworkIdle", () -> pageWaits.waitForReactAndNetworkIdle(rootLocator, timeout));
         showLastWaitInHud();
     }
 

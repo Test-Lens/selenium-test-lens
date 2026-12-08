@@ -8,6 +8,7 @@ import io.github.testlens.selenium.locator.UiLocatorOptions;
 import io.github.testlens.selenium.evidence.FailureBundleOptions;
 import io.github.testlens.hud.HudOptions;
 import io.github.testlens.selenium.evidence.VisualRedactionOptions;
+import io.github.testlens.selenium.health.PageHealthOptions;
 
 import java.nio.file.Path;
 
@@ -27,6 +28,7 @@ public final class TestLensOptions {
     private final TraceRetentionOptions traceRetention;
     private final ObservabilityMode observabilityMode;
     private final EffectiveObservabilityPolicy effectiveObservability;
+    private final PageHealthOptions pageHealth;
 
     private TestLensOptions(Builder builder) {
         OverlayConfig configuredOverlay = builder.overlayConfig == null ? OverlayConfig.builder().build() : builder.overlayConfig;
@@ -49,6 +51,7 @@ public final class TestLensOptions {
         this.observabilityMode = ObservabilityModeResolver.resolve(builder.observabilityMode);
         this.effectiveObservability = EffectiveObservabilityPolicy.resolve(
                 observabilityMode, overlayConfig, builder.traceRetentionExplicit, traceRetention);
+        this.pageHealth = builder.pageHealth == null ? PageHealthOptions.defaults() : builder.pageHealth;
     }
 
     public static TestLensOptions defaults() { return builder().build(); }
@@ -93,6 +96,14 @@ public final class TestLensOptions {
      */
     public VisualRedactionOptions visualRedaction() { return visualRedaction; }
 
+    /**
+     * Returns the automatic Page Health Guard configuration. The guard is active by default.
+     *
+     * @return page health options
+     * @since 0.6.0
+     */
+    public PageHealthOptions pageHealth() { return pageHealth; }
+
     public static final class Builder {
         private OverlayConfig overlayConfig;
         private UiLocatorOptions locatorOptions;
@@ -109,6 +120,7 @@ public final class TestLensOptions {
         private TraceRetentionOptions traceRetention = TraceRetentionOptions.defaults();
         private boolean traceRetentionExplicit;
         private ObservabilityMode observabilityMode;
+        private PageHealthOptions pageHealth = PageHealthOptions.defaults();
         private Builder() {}
         public Builder overlayConfig(OverlayConfig value) { overlayConfig = value; return this; }
         public Builder locatorOptions(UiLocatorOptions value) { locatorOptions = value; return this; }
@@ -181,6 +193,17 @@ public final class TestLensOptions {
          */
         public Builder visualRedaction(VisualRedactionOptions value) {
             visualRedaction = value == null ? VisualRedactionOptions.defaults() : value;
+            return this;
+        }
+        /**
+         * Configures the automatic Page Health Guard. Pass {@link PageHealthOptions#disabled()} to turn it off.
+         *
+         * @param value page health options, or {@code null} for defaults
+         * @return this builder
+         * @since 0.6.0
+         */
+        public Builder pageHealth(PageHealthOptions value) {
+            pageHealth = value == null ? PageHealthOptions.defaults() : value;
             return this;
         }
         public TestLensOptions build() { return new TestLensOptions(this); }

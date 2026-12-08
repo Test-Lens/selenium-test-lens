@@ -8,6 +8,10 @@ Package: `io.github.testlens.selenium.network`<br>
 Module: `selenium-test-lens-selenium`<br>
 API level: **Advanced**
 
+Network diagnostics record requests that a test explicitly observes. The
+[Automatic Page Health Guard](../features/page-health-guard.md) is independent of it. The guard detects a failed
+main document, such as a DNS error, a refused connection, a TLS error or an HTTP 5xx response, without BiDi.
+
 ## Lifecycle and reads
 
 <!-- API SIGNATURES: io.github.testlens.selenium.network.NetworkDiagnostics -->

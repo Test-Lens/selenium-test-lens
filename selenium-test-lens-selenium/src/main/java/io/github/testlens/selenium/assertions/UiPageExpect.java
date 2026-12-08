@@ -3,6 +3,8 @@ package io.github.testlens.selenium.assertions;
 import io.github.testlens.core.OverlayLogger;
 import io.github.testlens.core.redaction.RedactionPolicy;
 import org.openqa.selenium.TimeoutException;
+import io.github.testlens.selenium.health.PageHealthException;
+import io.github.testlens.selenium.health.PageHealthGuard;
 import org.openqa.selenium.WebDriver;
 
 import java.net.URI;
@@ -20,8 +22,23 @@ public final class UiPageExpect {
     private final UiAssertionOptions options;
     private final UiAssertionReporter reporter;
     private final RedactionPolicy redactionPolicy;
+    private final PageHealthGuard pageHealth;
 
     public UiPageExpect(WebDriver driver, UiAssertionOptions options, OverlayLogger logger) {
+        this(driver, options, logger, null);
+    }
+
+    /**
+     * Creates page assertions that consult the Page Health Guard when the page does not reach the expected state.
+     *
+     * @param driver session driver
+     * @param options assertion options
+     * @param logger Lens logger
+     * @param pageHealth page health guard of the session, or {@code null}
+     * @since 0.6.0
+     */
+    public UiPageExpect(WebDriver driver, UiAssertionOptions options, OverlayLogger logger, PageHealthGuard pageHealth) {
+        this.pageHealth = pageHealth;
         this.driver = Objects.requireNonNull(driver, "driver must not be null");
         this.options = options != null ? options : UiAssertionOptions.defaults();
         this.reporter = new UiAssertionReporter(logger);
@@ -88,6 +105,8 @@ public final class UiPageExpect {
         reporter.started(assertionName, PAGE_DESCRIPTION);
         int attempts = 0;
         Evaluation last = Evaluation.notReady("", "Page assertion has not run yet");
+        PageHealthGuard.Checkpoint health = pageHealth == null ? null
+                : pageHealth.checkpoint("expectPage." + assertionName, PAGE_DESCRIPTION, deadline);
 
         while (true) {
             if (Thread.currentThread().isInterrupted()) {
@@ -98,6 +117,10 @@ public final class UiPageExpect {
             try {
                 last = observation.get();
             } catch (RuntimeException failure) {
+                RuntimeException translated = health == null ? failure : health.translate(failure);
+                if (translated instanceof PageHealthException unhealthy) {
+                    throw reportUnhealthy(unhealthy, assertionName, expectedPreview, last, attempts, started);
+                }
                 UiAssertionResult result = safe(UiAssertionResult.failed(assertionName,
                         UiAssertionFailureReason.UNKNOWN, PAGE_DESCRIPTION, expectedPreview, "", attempts,
                         elapsedSince(started), "Page state could not be read"));
@@ -116,6 +139,10 @@ public final class UiPageExpect {
             }
 
             if (System.nanoTime() + options.pollInterval().toNanos() - deadline >= 0) {
+                RuntimeException translated = health == null ? null : health.beforeFailure(null);
+                if (translated instanceof PageHealthException unhealthy) {
+                    throw reportUnhealthy(unhealthy, assertionName, expectedPreview, last, attempts, started);
+                }
                 UiAssertionResult result = safe(UiAssertionResult.timedOut(assertionName, mismatchReason,
                         PAGE_DESCRIPTION, expectedPreview, last.actualPreview(), attempts,
                         elapsedSince(started), last.message()));
@@ -125,9 +152,29 @@ public final class UiPageExpect {
                 throw error;
             }
 
+            if (health != null) {
+                try {
+                    health.afterMiss();
+                } catch (PageHealthException unhealthy) {
+                    throw reportUnhealthy(unhealthy, assertionName, expectedPreview, last, attempts, started);
+                }
+            }
             reporter.retry(assertionName, PAGE_DESCRIPTION, attempts, expectedPreview, last.actualPreview());
             LockSupport.parkNanos(options.pollInterval().toNanos());
         }
+    }
+
+    private PageHealthException reportUnhealthy(PageHealthException unhealthy, String assertionName,
+                                                String expectedPreview, Evaluation last, int attempts, long started) {
+        UiAssertionResult result = safe(UiAssertionResult.failed(assertionName, UiAssertionFailureReason.UNKNOWN,
+                PAGE_DESCRIPTION, expectedPreview, last.actualPreview(), attempts, elapsedSince(started),
+                "Page assertion ended by Page Health Guard: " + unhealthy.getMessage().lines().findFirst().orElse("")));
+        try {
+            reporter.failed(result);
+        } catch (RuntimeException ignored) {
+            // Reporting cannot replace the page health failure.
+        }
+        return unhealthy;
     }
 
     private void reportCanceled(String assertionName, String expectedPreview, Evaluation last, int attempts,

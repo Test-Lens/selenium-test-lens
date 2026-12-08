@@ -11,6 +11,8 @@ import io.github.testlens.core.logging.TargetDescriptor;
 import io.github.testlens.selenium.actionability.ActionabilityReport;
 import io.github.testlens.selenium.assertions.UiAssertionOptions;
 import io.github.testlens.selenium.assertions.UiExpect;
+import io.github.testlens.selenium.health.PageHealthException;
+import io.github.testlens.selenium.health.PageHealthGuard;
 import org.openqa.selenium.By;
 import org.openqa.selenium.ElementClickInterceptedException;
 import org.openqa.selenium.ElementNotInteractableException;
@@ -52,6 +54,7 @@ public final class UiLocator {
     private final UiLocatorDescription description;
     private final UiLocatorOptions options;
     private final UiLocatorResolver resolver;
+    private final PageHealthGuard pageHealth;
     private final OverlayLogger logger;
     private final LongSupplier nanoTicker;
     private final String operationSession = UUID.randomUUID().toString();
@@ -75,7 +78,8 @@ public final class UiLocator {
         this.overlay = Objects.requireNonNull(overlay, "overlay must not be null");
         this.description = UiLocatorDescription.of(by, label);
         this.options = options != null ? options : UiLocatorOptions.defaults();
-        this.resolver = new UiLocatorResolver(driver);
+        this.pageHealth = PageHealthGuard.of(overlay.pageHealth());
+        this.resolver = new UiLocatorResolver(driver, pageHealth, description.displayName());
         this.logger = logger != null ? logger : OverlayLogger.noop();
         this.nanoTicker = nanoTicker == null ? System::nanoTime : nanoTicker;
     }
@@ -427,7 +431,7 @@ public final class UiLocator {
     public UiExpect expect(UiAssertionOptions assertionOptions) {
         lastAssertionElement = null;
         return new UiExpect(this, assertionOptions, logger, this::probeVisibilityForAssertion,
-                this::probeElementForAssertion, this::decorateAssertion, sourceNavigationEnabled());
+                this::probeElementForAssertion, this::decorateAssertion, sourceNavigationEnabled(), pageHealth);
     }
 
     public WebElement resolve() {
@@ -502,6 +506,7 @@ public final class UiLocator {
                 "Waiting until " + conditionName, "wait", 0, null, null);
         AtomicInteger attempts = new AtomicInteger();
         overlay.automaticHighlight(lastWaitElement, description.displayName(), HighlightState.WAITING);
+        PageHealthGuard.Checkpoint health = healthCheckpoint("locator.waitUntil(" + conditionName + ")", startedNanos);
         try {
             new WebDriverWait(driver, options.timeout())
                     .pollingEvery(options.pollInterval())
@@ -509,9 +514,16 @@ public final class UiLocator {
                     .ignoring(StaleElementReferenceException.class)
                     .until(webDriver -> {
                         int attempt = attempts.incrementAndGet();
-                        Object result = condition.apply(webDriver);
+                        Object result;
+                        try {
+                            result = condition.apply(webDriver);
+                        } catch (NoSuchElementException miss) {
+                            if (health != null) health.afterMiss();
+                            throw miss;
+                        }
                         boolean satisfied = result instanceof Boolean value ? value : result != null;
                         if (!satisfied) {
+                            if (health != null) health.afterMiss();
                             emit(UiTestLensEventType.LOCATOR_RETRY, UiTestLensStatus.WARN, UiTestLensLogLevel.INFO,
                                     "Wait poll: " + conditionName, "wait", attempt, null, null,
                                     Map.of("retryKind", "poll"));
@@ -524,12 +536,20 @@ public final class UiLocator {
             overlay.automaticHighlight(lastWaitElement, description.displayName(), HighlightState.SUCCESS);
             return this;
         } catch (RuntimeException failure) {
+            if (health != null && !(failure instanceof PageHealthException)) failure = health.beforeFailure(failure);
             emit(UiTestLensEventType.WAIT, UiTestLensStatus.FAILED, UiTestLensLogLevel.ERROR,
                     "Wait failed: " + conditionName, "wait", attempts.get(), null, failure);
             overlay.automaticHighlight(lastWaitElement, description.displayName(), HighlightState.FAILURE);
             throw locatorException("waitUntil(" + conditionName + ")", failure,
                     "elapsed=" + (systemElapsedNanos(startedNanos) / 1_000_000L) + "ms");
         }
+    }
+
+    private PageHealthGuard.Checkpoint healthCheckpoint(String operation, long startedNanos) {
+        if (pageHealth == null) return null;
+        long timeoutNanos = Math.max(0L, options.timeout().toNanos());
+        long deadline = startedNanos + timeoutNanos;
+        return pageHealth.checkpoint(operation, description.displayName(), deadline == 0L ? 1L : deadline);
     }
 
     private static String safePreview(String value) {
@@ -563,6 +583,7 @@ public final class UiLocator {
         String conditionDescription = operator + " " + expected;
         emit(UiTestLensEventType.WAIT, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO,
                 "Waiting until " + conditionDescription, "waitCount", 0, null, null);
+        PageHealthGuard.Checkpoint health = healthCheckpoint("locator.waitUntilCount(" + conditionDescription + ")", startedNanos);
         try {
             new WebDriverWait(driver, options.timeout())
                     .pollingEvery(options.pollInterval())
@@ -571,13 +592,16 @@ public final class UiLocator {
                         attempts.incrementAndGet();
                         int current = CompositeBy.find(webDriver, by()).size();
                         lastCount.set(current);
-                        return condition.test(current);
+                        boolean satisfied = condition.test(current);
+                        if (!satisfied && current == 0 && health != null) health.afterMiss();
+                        return satisfied;
                     });
             emit(UiTestLensEventType.WAIT, UiTestLensStatus.PASSED, UiTestLensLogLevel.INFO,
                     "Count wait passed: " + conditionDescription + ", lastCount=" + lastCount.get(),
                     "waitCount", attempts.get(), null, null);
             return this;
         } catch (RuntimeException failure) {
+            if (health != null && !(failure instanceof PageHealthException)) failure = health.beforeFailure(failure);
             long elapsed = systemElapsedNanos(startedNanos) / 1_000_000L;
             emit(UiTestLensEventType.WAIT, UiTestLensStatus.FAILED, UiTestLensLogLevel.ERROR,
                     "Count wait failed: " + conditionDescription + ", lastCount=" + lastCount.get(),
@@ -1191,7 +1215,9 @@ public final class UiLocator {
         }
     }
 
-    private UiLocatorException locatorException(String action, RuntimeException cause, String actionabilitySummary) {
+    private RuntimeException locatorException(String action, RuntimeException cause, String actionabilitySummary) {
+        // A detected unhealthy page is the real cause; it is neither wrapped nor retried.
+        if (cause instanceof PageHealthException unhealthy) return unhealthy;
         String message = "UiLocator action failed: " + action + " on " + description.displayName();
         if (actionabilitySummary != null && !actionabilitySummary.isBlank()) {
             message += " | actionability=" + actionabilitySummary;

@@ -66,6 +66,13 @@ Page assertions created by `expectPage()` follow the same distinction: each atte
 
 In 0.5.2, `OverlayWait.until(...)` checks interruption before invoking the next condition. Smart click/input, `TypingActions`, and the legacy overlay-close helpers also stop at their interruption checkpoints and preserve the thread's interrupt flag. `ReactSafeExecutor` has its own [cancellation checkpoints](../features/react-spa.md#rerender-recovery-with-reactsafeexecutor). These guarantees concern those patched paths; other waits retain their documented Selenium or helper-specific behavior.
 
+## Unhealthy pages
+
+Since 0.6.0, a wait that keeps missing checks whether the page itself is broken. Examples are a browser error page
+such as "This site can't be reached", an HTTP 5xx main document or a lost session. When one of these is found, the
+wait ends early with `PageHealthException` instead of polling until the timeout. A wait that succeeds immediately runs
+no extra WebDriver commands. See [Automatic Page Health Guard](../features/page-health-guard.md).
+
 ## Page and JavaScript waits
 
 The `TestLens` page-wait facade was added in 0.2.0. The lower-level `PageWaits` and corresponding `JsOverlayDebug` methods already existed in 0.1.0.

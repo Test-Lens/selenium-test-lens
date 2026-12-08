@@ -143,6 +143,23 @@ VisualRedactionOptions visual = VisualRedactionOptions.builder()
 
 This controls screenshot pixels only. Configure diagnostic text separately with `RedactionPolicy`. Review the [complete visual-redaction boundary](security/visual-redaction.md) before publishing evidence.
 
+## Page Health Guard
+
+The Page Health Guard is enabled by default in 0.6.0. When an element lookup, wait or assertion misses, it checks
+whether the page itself failed, and if so ends the operation early with a clear cause. Examples are a DNS error, a
+refused connection, a certificate error, an HTTP 5xx main document or a lost session.
+
+```java
+TestLensOptions.builder()
+        .pageHealth(PageHealthOptions.builder()
+                .mode(PageHealthMode.REPORT_ONLY) // or FAIL_FAST (default) / DISABLED
+                .httpStatusPolicy(404, PageHealthPolicy.FAIL_FAST)
+                .build())
+        .build();
+```
+
+See [Automatic Page Health Guard](features/page-health-guard.md).
+
 ## Network and WebDriver BiDi
 
 `NetworkDiagnosticsOptions` defaults to explicit `MANUAL` capture, headers off, sensitive-header masking on, failed status threshold 400, 10,000 captured events, and the default HUD filter. `BIDI` and `AUTO` require a WebDriver session created with BiDi enabled and never fall back to performance logs.

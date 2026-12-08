@@ -4,6 +4,13 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Automatic Page Health Guard, enabled by default. When a locator lookup, wait or assertion misses, Test Lens checks whether the page itself failed and ends the operation early with `PageHealthException` instead of waiting for the full timeout. Detected failures include DNS and connection errors, timeouts, TLS and certificate errors, proxy errors, HTTP 5xx main documents, browser crashes, lost sessions and custom error signatures. Successful operations run no extra WebDriver commands; probes are throttled, bounded per operation and never refresh, retry or resubmit anything.
+- `PageHealthOptions` (`TestLensOptions.Builder.pageHealth(...)`) with the modes `FAIL_FAST`, `REPORT_ONLY` and `DISABLED`, per-category and per-HTTP-status policies, a confidence threshold, ignored URLs, custom `PageHealthSignature`s and `PageHealthDetector`s. HTTP 4xx and 429 pages are report-only by default.
+- `lens.pageHealth()` with `inspect()`, `check()`, `isHealthy()`, `assertHealthy()`, `assertUnhealthy(category)`, `assertHttpStatus(status)` and `AutoCloseable` scopes for expected errors and temporary overrides (`expect`, `expectHttpStatus`, `withMode`, `withPolicy`, `withoutDetector`).
+- Page health events (`PAGE HEALTH FAILURE`, `WARNING`, `EXPECTED`) in the trace, HUD and HTML/JSON reports with category, confidence, detection source, HTTP status, browser error code and a sanitized URL. Query strings, fragments and user information are removed; visible page text is never reported.
+
 ### Fixed
 
 - A timed-out or failing `OverlayWait.until(...)` is no longer reported as passed. The wait HUD stop event now carries the real outcome (`DONE` as PASSED, `TIMEOUT` as FAILED with WARN level, `ERROR` as FAILED with ERROR level) and is the single terminal wait event of the HUD channel, so traces, HTML and JSON reports no longer show the same wait as both failed and passed or count it twice. The public `JsOverlayDebug.waitHudStop(String, long)` keeps its historical behavior.
