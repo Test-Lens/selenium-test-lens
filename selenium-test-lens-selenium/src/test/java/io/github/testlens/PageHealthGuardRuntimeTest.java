@@ -6,6 +6,7 @@ import io.github.testlens.selenium.health.PageHealthCategory;
 import io.github.testlens.selenium.health.PageHealthConfidence;
 import io.github.testlens.selenium.health.PageHealthDiagnosis;
 import io.github.testlens.selenium.health.PageHealthException;
+import io.github.testlens.selenium.health.PageHealthGuard;
 import io.github.testlens.selenium.health.PageHealthMode;
 import io.github.testlens.selenium.health.PageHealthOptions;
 import io.github.testlens.selenium.health.PageHealthPolicy;
@@ -17,6 +18,7 @@ import io.github.testlens.selenium.locator.UiLocatorException;
 import io.github.testlens.selenium.locator.UiLocatorOptions;
 import org.junit.jupiter.api.Test;
 import org.openqa.selenium.JavascriptException;
+import org.openqa.selenium.NoSuchElementException;
 import org.openqa.selenium.NoSuchSessionException;
 import org.openqa.selenium.TimeoutException;
 import org.openqa.selenium.WebDriver;
@@ -360,17 +362,111 @@ class PageHealthGuardRuntimeTest {
         assertEquals(0, browser.probes.get());
     }
 
+    @Test
+    void unhealthyLookupKeepsTheLookupMissAsCause() {
+        PageHealthFakeBrowser browser = new PageHealthFakeBrowser();
+        browser.page = PageHealthFakeBrowser.chromeError("ERR_CONNECTION_REFUSED");
+        TestLens lens = lens(browser, PageHealthOptions.defaults());
+
+        PageHealthException failure = assertThrows(PageHealthException.class,
+                () -> lens.locator(PageHealthFakeBrowser.submit()).resolve());
+
+        assertInstanceOf(NoSuchElementException.class, failure.getCause(), "the original lookup failure is the cause");
+    }
+
+    @Test
+    void finalTimeoutIsTheCauseWhenTheFinalCheckDetectsTheFailure() {
+        PageHealthFakeBrowser browser = new PageHealthFakeBrowser();
+        browser.page = PageHealthFakeBrowser.chromeError("ERR_CONNECTION_REFUSED");
+        TestLens lens = lens(browser, PageHealthOptions.defaults());
+        // Page waits have no lookup miss; only the final check runs, as for a page readiness wait timing out.
+        PageHealthGuard.Checkpoint checkpoint = PageHealthGuard.of(lens.pageHealth())
+                .checkpoint("pageWait.waitForDocumentReady", "page", 0L);
+        TimeoutException timeout = new TimeoutException("document did not become ready");
+
+        RuntimeException failure = checkpoint.beforeFailure(timeout);
+
+        PageHealthException unhealthy = assertInstanceOf(PageHealthException.class, failure);
+        assertSame(timeout, unhealthy.getCause(), "the original timeout is the cause");
+    }
+
+    @Test
+    void conditionThatDidNotHoldIsStillCheckedOnceBeforeItFails() {
+        PageHealthFakeBrowser browser = new PageHealthFakeBrowser();
+        browser.page = PageHealthFakeBrowser.chromeError("ERR_CONNECTION_REFUSED");
+        TestLens lens = lens(browser, PageHealthOptions.defaults());
+        PageHealthGuard.Checkpoint checkpoint = PageHealthGuard.of(lens.pageHealth())
+                .checkpoint("expect.toHaveText", "Submit button", 0L);
+
+        RuntimeException failure = checkpoint.beforeFailure(null);
+
+        PageHealthException unhealthy = assertInstanceOf(PageHealthException.class, failure);
+        assertNull(unhealthy.getCause(), "a condition miss has no original exception to keep");
+        assertEquals(1, browser.probes.get());
+    }
+
+    @Test
+    void unhealthyPageIsNeverRetriedByLocatorRecovery() {
+        PageHealthFakeBrowser browser = new PageHealthFakeBrowser();
+        browser.page = PageHealthFakeBrowser.chromeError("ERR_CONNECTION_REFUSED");
+        TestLens lens = lens(browser, PageHealthOptions.defaults(), LOOKUP_TIMEOUT, 3);
+        UiTestLensSession session = lens.startSession("no retry");
+
+        assertThrows(PageHealthException.class, () -> lens.locator(PageHealthFakeBrowser.submit()).click());
+
+        assertEquals(1, browser.probes.get());
+        assertEquals(0, session.events().stream()
+                .filter(event -> "recovery".equals(event.attributes().get("metadata.retryKind")))
+                .count(), "no recovery retry after a page health failure");
+    }
+
+    @Test
+    void canceledOperationFailureIsNotClassified() {
+        PageHealthFakeBrowser browser = new PageHealthFakeBrowser();
+        browser.lookupFailure = new NoSuchSessionException("invalid session id");
+        TestLens lens = lens(browser, PageHealthOptions.defaults());
+        UiTestLensSession session = lens.startSession("canceled");
+
+        Thread.currentThread().interrupt();
+        try {
+            RuntimeException failure = assertThrows(RuntimeException.class,
+                    () -> lens.locator(PageHealthFakeBrowser.submit()).resolve());
+            NoSuchSessionException original = (NoSuchSessionException) findCause(failure, NoSuchSessionException.class);
+            assertEquals(0, original.getSuppressed().length, "cancellation keeps its own semantics");
+        } finally {
+            Thread.interrupted();
+        }
+        assertEquals(0, browser.probes.get());
+        assertEquals(0, pageHealthEvents(session, "CLASSIFIED"));
+    }
+
+    @Test
+    void lostSessionIsNotProbedAgainBeforeTheFailureIsReported() {
+        PageHealthFakeBrowser browser = new PageHealthFakeBrowser();
+        browser.lookupFailure = new NoSuchSessionException("invalid session id");
+        TestLens lens = lens(browser, PageHealthOptions.defaults());
+
+        assertThrows(UiLocatorException.class, () -> lens.locator(PageHealthFakeBrowser.submit()).click());
+
+        assertEquals(0, browser.probes.get(), "a lost session cannot be probed; its exception already explains it");
+    }
+
     private static TestLens lens(PageHealthFakeBrowser browser, PageHealthOptions pageHealth) {
         return lens(browser, pageHealth, LOOKUP_TIMEOUT);
     }
 
     private static TestLens lens(PageHealthFakeBrowser browser, PageHealthOptions pageHealth, Duration timeout) {
+        return lens(browser, pageHealth, timeout, 1);
+    }
+
+    private static TestLens lens(PageHealthFakeBrowser browser, PageHealthOptions pageHealth, Duration timeout,
+                                 int maxRetries) {
         WebDriver driver = browser.driver;
         return TestLens.attach(driver, TestLensOptions.builder()
                 .overlayConfig(OverlayConfig.builder().enabled(false).showHudPanel(false).build())
                 .screenshotOnFailure(false)
                 .locatorOptions(UiLocatorOptions.builder().timeout(timeout).pollInterval(Duration.ofMillis(20))
-                        .maxRetries(1).build())
+                        .maxRetries(maxRetries).build())
                 .pageHealth(pageHealth)
                 .build());
     }

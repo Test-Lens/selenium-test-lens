@@ -21,7 +21,7 @@ public final class PageHealthException extends RuntimeException {
     private final Duration elapsed;
 
     /**
-     * Creates the exception.
+     * Creates the exception. Only the Page Health Guard creates it, so the constructor is not part of the API.
      *
      * @param diagnosis unhealthy diagnosis
      * @param operation Lens operation that was ended, or empty
@@ -29,7 +29,7 @@ public final class PageHealthException extends RuntimeException {
      * @param elapsed time spent in the operation before the detection, or {@code null} when unknown
      * @param cause original failure, or {@code null}
      */
-    public PageHealthException(PageHealthDiagnosis diagnosis, String operation, String target, Duration elapsed,
+    PageHealthException(PageHealthDiagnosis diagnosis, String operation, String target, Duration elapsed,
                                Throwable cause) {
         super(message(Objects.requireNonNull(diagnosis, "diagnosis must not be null"), operation, target, elapsed), cause);
         this.diagnosis = diagnosis;

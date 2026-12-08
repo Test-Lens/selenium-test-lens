@@ -79,7 +79,7 @@ final class UiLocatorResolver {
                             return elements.get(0);
                         } catch (NoSuchElementException miss) {
                             // Only a lookup miss can trigger a page health probe; the success path issues no extra command.
-                            if (health != null) health.afterMiss();
+                            if (health != null) health.afterMiss(miss);
                             throw miss;
                         }
                     });

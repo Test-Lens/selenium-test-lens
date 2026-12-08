@@ -7,7 +7,7 @@ search:
 
 This generated catalog is the optional binary-surface reference for every published public type, constructor, method, and field. Start with [Capabilities](../capabilities.md) and the functional navigation for behavior, workflows, and examples. Internal-style types appear only because Java consumers can currently access them.
 
-Inventory: **811 public types** and **5844 public callable methods/constructors** (including public nested types and compiler-generated record/enum members).
+Inventory: **811 public types** and **5843 public callable methods/constructors** (including public nested types and compiler-generated record/enum members).
 
 Classifications: USER_API is the normal consumer path; ADVANCED_API is supported specialized functionality; LOW_LEVEL_API exposes legacy lower abstractions; INTERNAL_STYLE_PUBLIC is the legacy binary-public implementation surface; TOOLING and INTERNAL are published implementation surfaces without a compatibility promise.
 
@@ -240,8 +240,8 @@ Signature details are split by published artifact and Java package to keep indiv
 | io.github.testlens.selenium.health.PageHealthDiagnosis$Builder | io.github.testlens.selenium.health | USER_API | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-health.md#io-github-testlens-selenium-health-pagehealthdiagnosis-builder) |
 | io.github.testlens.selenium.health.PageHealthDiagnosis | io.github.testlens.selenium.health | USER_API | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-health.md#io-github-testlens-selenium-health-pagehealthdiagnosis) |
 | io.github.testlens.selenium.health.PageHealthException | io.github.testlens.selenium.health | USER_API | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-health.md#io-github-testlens-selenium-health-pagehealthexception) |
-| io.github.testlens.selenium.health.PageHealthGuard$Checkpoint | io.github.testlens.selenium.health | INTERNAL_STYLE_PUBLIC | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-health.md#io-github-testlens-selenium-health-pagehealthguard-checkpoint) |
-| io.github.testlens.selenium.health.PageHealthGuard | io.github.testlens.selenium.health | INTERNAL_STYLE_PUBLIC | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-health.md#io-github-testlens-selenium-health-pagehealthguard) |
+| io.github.testlens.selenium.health.PageHealthGuard$Checkpoint | io.github.testlens.selenium.health | INTERNAL | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-health.md#io-github-testlens-selenium-health-pagehealthguard-checkpoint) |
+| io.github.testlens.selenium.health.PageHealthGuard | io.github.testlens.selenium.health | INTERNAL | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-health.md#io-github-testlens-selenium-health-pagehealthguard) |
 | io.github.testlens.selenium.health.PageHealthMode | io.github.testlens.selenium.health | USER_API | enum | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-health.md#io-github-testlens-selenium-health-pagehealthmode) |
 | io.github.testlens.selenium.health.PageHealthOptions$Builder | io.github.testlens.selenium.health | USER_API | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-health.md#io-github-testlens-selenium-health-pagehealthoptions-builder) |
 | io.github.testlens.selenium.health.PageHealthOptions | io.github.testlens.selenium.health | USER_API | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-health.md#io-github-testlens-selenium-health-pagehealthoptions) |

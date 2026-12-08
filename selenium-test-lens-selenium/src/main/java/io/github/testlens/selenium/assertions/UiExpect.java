@@ -4,6 +4,7 @@ import io.github.testlens.HighlightState;
 import io.github.testlens.core.OverlayLogger;
 import io.github.testlens.core.redaction.RedactionPolicy;
 import io.github.testlens.selenium.locator.UiLocator;
+import io.github.testlens.selenium.health.PageHealth;
 import io.github.testlens.selenium.health.PageHealthException;
 import io.github.testlens.selenium.health.PageHealthGuard;
 import io.github.testlens.selenium.locator.UiLocatorException;
@@ -74,14 +75,15 @@ public final class UiExpect {
      * @param elementProbe element probe
      * @param decoration visual decoration
      * @param sourceNavigationEnabled whether source navigation metadata is recorded
-     * @param pageHealth page health guard of the session, or {@code null}
+     * @param pageHealth Page Health facade of the session (for example {@code lens.pageHealth()}), or {@code null} to
+     *     disable page health checks for these assertions
      * @since 0.6.0
      */
     public UiExpect(UiLocator locator, UiAssertionOptions options, OverlayLogger logger,
                     VisibilityProbe visibilityProbe, ElementProbe elementProbe,
                     Consumer<HighlightState> decoration, boolean sourceNavigationEnabled,
-                    PageHealthGuard pageHealth) {
-        this.pageHealth = pageHealth;
+                    PageHealth pageHealth) {
+        this.pageHealth = PageHealthGuard.of(pageHealth);
         this.locator = Objects.requireNonNull(locator, "locator must not be null");
         this.options = options != null ? options : UiAssertionOptions.defaults();
         this.reporter = new UiAssertionReporter(logger, sourceNavigationEnabled);

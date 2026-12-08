@@ -54,7 +54,7 @@ and no hosted CI. Hosted CI and Release Check run only after the source is pushe
 | `PageHealthPerformanceIT` (P1-P7) | Chrome and Firefox | All hard criteria passed; see the [performance campaign](page-health-guard-performance-0.6.0.md) |
 | Selenium binary matrix (`test-selenium-bidi-compatibility.ps1`) | JDK 21 | PASS on 4.39.0, 4.40.0, 4.41.0, 4.45.0, 4.46.0, 4.47.0, 4.51.0, 4.52.0, 4.53.0 with one frozen Lens JAR |
 | Reactor versions (`check-reactor-versions.ps1 -IncludeBrowserIt`) | - | 22 projects use 0.6.0 |
-| Public API (`check-public-api.ps1`, `check-public-api-since.ps1`) | - | 811 types, 5844 callables; additions only; 18 types and 135 callables `@since 0.6.0` against `v0.5.2` |
+| Public API (`check-public-api.ps1`, `check-public-api-since.ps1`) | - | 811 types, 5843 callables; additions only; 18 types and 134 callables `@since 0.6.0` against `v0.5.2`; see the [API review](page-health-guard-api-review-0.6.0.md) |
 | Central profile without signing (`-Pcentral-release -Dgpg.skip=true verify`) | JDK 17 | BUILD SUCCESS |
 | Release packaging (`validate-release-packaging.ps1`) | - | PASS; 61 files, the same 16 coordinates and classifiers as 0.5.2 |
 | Published bytecode (`validate-published-bytecode.ps1`) | - | PASS; 15 JARs, maximum class-file major 61 (Java 17) |

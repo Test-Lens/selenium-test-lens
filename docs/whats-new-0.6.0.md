@@ -95,7 +95,7 @@ hidden value is still evaluated at least once.
 ## Compatibility
 
 - **Baselines.** Java 17 and Selenium 4.39.0 remain the compile and minimum baselines. No dependency versions changed.
-- **API.** The public API manifest shows additions only. 18 public types and 135 public callables were added, all marked
+- **API.** The public API manifest shows additions only. 18 public types and 134 public callables were added, all marked
   `@since 0.6.0`, and no existing public signature changed or was removed. See the
   [public API catalog](reference/public-api-catalog.md).
 - **Default behavior change.** The Page Health Guard is enabled by default. A test that opens a broken page, for
@@ -103,8 +103,10 @@ hidden value is still evaluated at least once.
   it failed later with a locator timeout. To keep the 0.5.2 behavior for a suite, use
   `PageHealthOptions.builder().mode(PageHealthMode.REPORT_ONLY)` or `PageHealthOptions.disabled()`. See the
   [upgrade guide](#upgrade-guide).
-- **WebDriver exceptions are never replaced.** A lost session, for example, still surfaces as the original Selenium
-  exception. The Page Health classification is recorded in reports and attached as a suppressed exception.
+- **Exception propagation.** A detected failure ends the operation with `PageHealthException`. Its cause is the
+  original timeout or lookup miss. A WebDriver exception that already identifies the problem, such as a lost
+  session, is never replaced: the classification is recorded in reports and attached as a suppressed exception. A
+  cancellation is never classified. See [Exception propagation](features/page-health-guard.md#exception-propagation).
 - **Verified browsers.** The Page Health browser suite passed in headless Chrome 158 and Firefox 161 on Windows with
   Java 21. For release-specific verification results, see the
   [0.6.0 release evidence](maintainers/production-release-0.6.0.md). See also the

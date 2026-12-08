@@ -161,7 +161,7 @@ public class OverlayWait {
                 try {
                     value = condition.apply(currentDriver);
                 } catch (NotFoundException miss) {
-                    if (health != null) health.afterMiss();
+                    if (health != null) health.afterMiss(miss);
                     throw miss;
                 }
                 if (health != null && (value == null || Boolean.FALSE.equals(value))) health.afterMiss();

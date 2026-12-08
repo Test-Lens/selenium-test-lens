@@ -226,9 +226,7 @@ The built-in detector names are available as constants in `PageHealthOptions`:
 - **Event details.** Events appear in the trace, the HUD and the HTML and JSON reports. Their `pageHealth*` metadata
   includes the decision, category, confidence, source, HTTP status, browser error code, sanitized URL, title,
   operation and locator.
-- **WebDriver exceptions.** When the WebDriver exception itself identifies the problem, such as a lost session or a
-  crashed renderer, the original exception is kept. The diagnosis is recorded as `CLASSIFIED` and attached as a
-  suppressed `PageHealthException`, so existing `catch` blocks keep working.
+- **WebDriver exceptions.** See [Exception propagation](#exception-propagation).
 
 Reports are sanitized:
 
@@ -236,6 +234,29 @@ Reports are sanitized:
   applied;
 - titles are shortened to 120 characters;
 - visible page text is used only for classification and is never written to reports.
+
+## Exception propagation
+
+The guard ends an operation early only with a fail-fast diagnosis. In every other case the operation fails or
+succeeds exactly as it did in 0.5.2. The table lists what the test receives in each situation.
+
+| Situation | Exception thrown to the test | Original exception |
+| --- | --- | --- |
+| A locator lookup misses on an unhealthy page, including inside `waitUntil` | `PageHealthException` | The last lookup miss, for example `NoSuchElementException`, is the `cause` |
+| A lookup, assertion or page wait reaches its final failure on an unhealthy page | `PageHealthException` | The timeout or other failure that would have been thrown is the `cause` |
+| An assertion or `waitUntil` condition does not hold on an unhealthy page | `PageHealthException`; an assertion records one failed result | None exists; the `cause` is `null` |
+| Report-only, expected or ignored diagnosis | The original exception, unchanged | Unchanged |
+| A WebDriver exception already identifies the problem, such as a lost session or a crashed renderer | The original WebDriver exception, unchanged (wrapped in `UiLocatorException` by locator actions, as in 0.5.2) | Kept. The diagnosis is reported as `CLASSIFIED` and attached as a suppressed `PageHealthException`. No extra probe runs. |
+| `driver.get(...)` fails, for example with a Firefox certificate error | The WebDriver exception, unchanged; navigation is not intercepted | Unchanged; the next Test Lens operation that misses diagnoses the page |
+| The thread is interrupted, or the failure is caused by `InterruptedException` | The original failure, unchanged; the interrupt flag is kept | Unchanged; no probe, classification or event |
+| The probe itself fails | The original exception, unchanged | Unchanged; the diagnosis is `UNKNOWN` |
+
+- **Retries.** A `PageHealthException` is final for the operation. Locator recovery retries, assertion polling and
+  wait polling stop at once. A retry of the whole test by the test runner is not affected.
+- **Locator actions.** A `PageHealthException` from a locator action is thrown as is, not wrapped in
+  `UiLocatorException`.
+- **Catching it.** `PageHealthException` is a `RuntimeException`. Use `diagnosis()`, `category()`, `operation()`,
+  `target()` and `elapsed()` to inspect it. Only Test Lens creates it.
 
 ## Where the guard runs
 

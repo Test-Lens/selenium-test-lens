@@ -23,7 +23,8 @@ import java.util.function.LongSupplier;
  * {@code JsOverlayDebug} instance and calls it only when an operation is already failing to find an element or to
  * satisfy a condition, so the success path issues no additional WebDriver commands.
  *
- * <p>This type is an internal integration surface between Lens runtime packages. Tests and applications should use
+ * <p>This type is an internal integration surface between Lens runtime packages. It is public only because those
+ * packages need it, and it is not covered by the compatibility promise. Tests and applications should use
  * {@link PageHealth} instead.
  *
  * @since 0.6.0
@@ -114,7 +115,7 @@ public final class PageHealthGuard {
     }
 
     /** @return whether the guard was closed */
-    public boolean isClosed() {
+    boolean isClosed() {
         return closed;
     }
 
@@ -172,7 +173,11 @@ public final class PageHealthGuard {
         return inspection.diagnosis();
     }
 
-    private void automaticCheck(Checkpoint checkpoint, RuntimeException cause) {
+    /**
+     * @param cause the failure that is about to end the operation, or {@code null} during a miss
+     * @param lastMiss the lookup miss that triggered this check, kept as the cause when {@code cause} is {@code null}
+     */
+    private void automaticCheck(Checkpoint checkpoint, RuntimeException cause, RuntimeException lastMiss) {
         if (closed || probing.get() || Thread.currentThread().isInterrupted()) return;
         PageHealthOptions options = effectiveOptions();
         if (options.mode() == PageHealthMode.DISABLED) return;
@@ -200,25 +205,26 @@ public final class PageHealthGuard {
         report(inspection.diagnosis(), decision, checkpoint.operation, checkpoint.target);
         if (decision == Decision.FAIL_FAST) {
             throw new PageHealthException(inspection.diagnosis(), checkpoint.operation, checkpoint.target,
-                    checkpoint.elapsed(), inspection.failure() != null ? inspection.failure() : cause);
+                    checkpoint.elapsed(), cause != null ? cause : lastMiss);
         }
     }
 
-    private RuntimeException translate(Checkpoint checkpoint, RuntimeException failure) {
-        if (failure == null || failure instanceof PageHealthException || closed) return failure;
+    /** @return whether {@code failure} itself was classified as a page health failure; it is never replaced */
+    private boolean classifyTerminal(Checkpoint checkpoint, RuntimeException failure) {
+        if (failure == null || failure instanceof PageHealthException || closed || isCancellation(failure)) return false;
         PageHealthOptions options = effectiveOptions();
-        if (options.mode() == PageHealthMode.DISABLED) return failure;
+        if (options.mode() == PageHealthMode.DISABLED) return false;
         Optional<PageHealthDiagnosis> classified;
         try {
             classified = PageHealthClassifier.classifyFailure(failure);
         } catch (RuntimeException ignored) {
-            return failure;
+            return false;
         }
-        if (classified.isEmpty()) return failure;
+        if (classified.isEmpty()) return false;
         PageHealthDiagnosis diagnosis = classified.get();
         lastDiagnosis = diagnosis;
         classifyWithoutReplacing(diagnosis, options, checkpoint, failure);
-        return failure;
+        return true;
     }
 
     /**
@@ -241,6 +247,16 @@ public final class PageHealthGuard {
         } catch (RuntimeException ignored) {
             // Some exceptions disable suppression; the trace event still carries the classification.
         }
+    }
+
+    /** Cancellation keeps its own semantics: no probe, no classification and no attached diagnostics. */
+    private static boolean isCancellation(Throwable failure) {
+        if (Thread.currentThread().isInterrupted()) return true;
+        int depth = 0;
+        for (Throwable current = failure; current != null && depth < 16; current = current.getCause(), depth++) {
+            if (current instanceof InterruptedException) return true;
+        }
+        return false;
     }
 
     private Inspection inspect(PageHealthOptions options, RuntimeException cause) {
@@ -399,28 +415,47 @@ public final class PageHealthGuard {
         }
 
         /**
-         * Called after a lookup or condition miss. May probe the page, subject to throttling and the per-operation
-         * budget, and throws when the page is unhealthy and the policy is fail-fast.
+         * Called after a condition miss that has no exception of its own, such as an assertion that does not hold
+         * yet. May probe the page, subject to throttling and the per-operation budget.
          *
-         * @throws PageHealthException when the page is unhealthy and the effective policy is fail-fast
+         * @throws PageHealthException without a cause when the page is unhealthy and the effective policy is fail-fast
          */
         public void afterMiss() {
-            if (deadlineNanos != 0 && guard.nanoTicker.getAsLong() - deadlineNanos >= 0) return;
-            guard.automaticCheck(this, null);
+            afterMiss(null);
         }
 
         /**
-         * Called once before a timeout or other final failure is reported. Probes when no recent result exists
-         * and replaces the failure with a {@link PageHealthException} when the page is unhealthy.
+         * Called after a lookup miss. May probe the page, subject to throttling and the per-operation budget.
          *
-         * @param failure the failure about to be reported
-         * @return the exception to throw: the page health exception or the original failure
+         * @param miss the lookup failure, for example {@code NoSuchElementException}, or {@code null}
+         * @throws PageHealthException when the page is unhealthy and the effective policy is fail-fast; {@code miss}
+         *     is its cause
+         */
+        public void afterMiss(RuntimeException miss) {
+            if (deadlineNanos != 0 && guard.nanoTicker.getAsLong() - deadlineNanos >= 0) return;
+            guard.automaticCheck(this, null, miss);
+        }
+
+        /**
+         * Called once before a timeout or other final failure is reported.
+         *
+         * <p>A cancellation (an interrupted thread or an {@link InterruptedException} in the cause chain) is returned
+         * unchanged without any probe. A WebDriver failure that already identifies the problem, such as a lost
+         * session or a crashed tab, is returned unchanged: its classification is reported and attached as a
+         * suppressed {@link PageHealthException}. Otherwise the page is probed, subject to throttling and the
+         * per-operation budget. If it is unhealthy and the effective policy is fail-fast, a
+         * {@link PageHealthException} with {@code failure} as its cause is returned. A failing probe never replaces
+         * {@code failure}.
+         *
+         * @param failure the failure about to be reported, or {@code null} when a condition did not hold in time
+         * @return the exception to throw: a {@link PageHealthException} caused by {@code failure}, or {@code failure}
          */
         public RuntimeException beforeFailure(RuntimeException failure) {
-            RuntimeException translated = guard.translate(this, failure);
-            if (translated != failure) return translated;
+            if (failure instanceof PageHealthException) return failure;
+            // A null failure is a condition that did not hold in time; the page is still checked once.
+            if (failure != null && (isCancellation(failure) || guard.classifyTerminal(this, failure))) return failure;
             try {
-                guard.automaticCheck(this, failure);
+                guard.automaticCheck(this, failure, null);
             } catch (PageHealthException unhealthy) {
                 return unhealthy;
             } catch (RuntimeException diagnosticFailure) {
@@ -430,13 +465,16 @@ public final class PageHealthGuard {
         }
 
         /**
-         * Classifies a WebDriver failure that already ended the operation, such as a lost session or crashed tab.
+         * Classifies a WebDriver failure that already ended the operation, such as a lost session or a crashed tab.
+         * The failure is never replaced. A classification is reported and attached to it as a suppressed
+         * {@link PageHealthException}. Cancellations are not classified.
          *
          * @param failure the failure
-         * @return a page health exception for a fail-fast diagnosis, otherwise the original failure
+         * @return {@code failure}, unchanged
          */
         public RuntimeException translate(RuntimeException failure) {
-            return guard.translate(this, failure);
+            guard.classifyTerminal(this, failure);
+            return failure;
         }
 
         Duration elapsed() {

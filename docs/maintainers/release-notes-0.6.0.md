@@ -37,7 +37,9 @@ for timeouts and removes locale dependencies. 0.6.0 follows 0.5.2 directly.
   - `AutoCloseable` scopes for expected errors.
 - `PAGE HEALTH` events appear in the trace, HUD, HTML and JSON reports. URLs are sanitized, and visible page text is
   never reported.
-- WebDriver exceptions are never replaced. The classification is attached as a suppressed exception.
+- `PageHealthException` keeps the original timeout or lookup miss as its cause. WebDriver exceptions that already
+  identify the problem, such as a lost session, are never replaced: the classification is attached as a suppressed
+  exception. Cancellations are never classified.
 
 ## Bug fixes
 
@@ -53,7 +55,7 @@ for timeouts and removes locale dependencies. 0.6.0 follows 0.5.2 directly.
 ## Compatibility
 
 - Java 17 and Selenium 4.39.0 remain the baselines. No dependency versions changed.
-- The public API changed by additions only: 18 types and 135 callables, all `@since 0.6.0`.
+- The public API changed by additions only: 18 types and 134 callables, all `@since 0.6.0`.
 - The same 0.6.0 JAR passed the binary compatibility matrix on Selenium **4.39.0, 4.40.0, 4.41.0, 4.45.0, 4.46.0,
   4.47.0, 4.51.0, 4.52.0 and 4.53.0**. The network code is unchanged since 0.5.2.
 - **Behavior change.** Tests that open a broken page now fail earlier with `PageHealthException` instead of a locator

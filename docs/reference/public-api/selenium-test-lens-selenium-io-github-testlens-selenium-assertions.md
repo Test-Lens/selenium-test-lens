@@ -209,7 +209,7 @@ public io.github.testlens.selenium.assertions.UiExpect(io.github.testlens.seleni
 public io.github.testlens.selenium.assertions.UiExpect(io.github.testlens.selenium.locator.UiLocator, io.github.testlens.selenium.assertions.UiAssertionOptions, io.github.testlens.core.OverlayLogger, io.github.testlens.selenium.assertions.UiExpect$VisibilityProbe, io.github.testlens.selenium.assertions.UiExpect$ElementProbe)
 public io.github.testlens.selenium.assertions.UiExpect(io.github.testlens.selenium.locator.UiLocator, io.github.testlens.selenium.assertions.UiAssertionOptions, io.github.testlens.core.OverlayLogger, io.github.testlens.selenium.assertions.UiExpect$VisibilityProbe, io.github.testlens.selenium.assertions.UiExpect$ElementProbe, java.util.function.Consumer<io.github.testlens.HighlightState>)
 public io.github.testlens.selenium.assertions.UiExpect(io.github.testlens.selenium.locator.UiLocator, io.github.testlens.selenium.assertions.UiAssertionOptions, io.github.testlens.core.OverlayLogger, io.github.testlens.selenium.assertions.UiExpect$VisibilityProbe, io.github.testlens.selenium.assertions.UiExpect$ElementProbe, java.util.function.Consumer<io.github.testlens.HighlightState>, boolean)
-public io.github.testlens.selenium.assertions.UiExpect(io.github.testlens.selenium.locator.UiLocator, io.github.testlens.selenium.assertions.UiAssertionOptions, io.github.testlens.core.OverlayLogger, io.github.testlens.selenium.assertions.UiExpect$VisibilityProbe, io.github.testlens.selenium.assertions.UiExpect$ElementProbe, java.util.function.Consumer<io.github.testlens.HighlightState>, boolean, io.github.testlens.selenium.health.PageHealthGuard)
+public io.github.testlens.selenium.assertions.UiExpect(io.github.testlens.selenium.locator.UiLocator, io.github.testlens.selenium.assertions.UiAssertionOptions, io.github.testlens.core.OverlayLogger, io.github.testlens.selenium.assertions.UiExpect$VisibilityProbe, io.github.testlens.selenium.assertions.UiExpect$ElementProbe, java.util.function.Consumer<io.github.testlens.HighlightState>, boolean, io.github.testlens.selenium.health.PageHealth)
 public io.github.testlens.selenium.assertions.UiAssertionResult toBeVisible()
 public io.github.testlens.selenium.assertions.UiAssertionResult toBeHidden()
 public io.github.testlens.selenium.assertions.UiAssertionResult toBeEnabled()
@@ -239,7 +239,7 @@ public io.github.testlens.selenium.assertions.UiAssertionResult toBeDetached()
 
 ```java
 public io.github.testlens.selenium.assertions.UiPageExpect(org.openqa.selenium.WebDriver, io.github.testlens.selenium.assertions.UiAssertionOptions, io.github.testlens.core.OverlayLogger)
-public io.github.testlens.selenium.assertions.UiPageExpect(org.openqa.selenium.WebDriver, io.github.testlens.selenium.assertions.UiAssertionOptions, io.github.testlens.core.OverlayLogger, io.github.testlens.selenium.health.PageHealthGuard)
+public io.github.testlens.selenium.assertions.UiPageExpect(org.openqa.selenium.WebDriver, io.github.testlens.selenium.assertions.UiAssertionOptions, io.github.testlens.core.OverlayLogger, io.github.testlens.selenium.health.PageHealth)
 public io.github.testlens.selenium.assertions.UiAssertionResult toHaveUrl(java.lang.String)
 public io.github.testlens.selenium.assertions.UiAssertionResult toContainUrl(java.lang.String)
 public io.github.testlens.selenium.assertions.UiAssertionResult toHaveTitle(java.lang.String)

@@ -431,7 +431,7 @@ public final class UiLocator {
     public UiExpect expect(UiAssertionOptions assertionOptions) {
         lastAssertionElement = null;
         return new UiExpect(this, assertionOptions, logger, this::probeVisibilityForAssertion,
-                this::probeElementForAssertion, this::decorateAssertion, sourceNavigationEnabled(), pageHealth);
+                this::probeElementForAssertion, this::decorateAssertion, sourceNavigationEnabled(), pageHealth == null ? null : pageHealth.facade());
     }
 
     public WebElement resolve() {
@@ -518,7 +518,7 @@ public final class UiLocator {
                         try {
                             result = condition.apply(webDriver);
                         } catch (NoSuchElementException miss) {
-                            if (health != null) health.afterMiss();
+                            if (health != null) health.afterMiss(miss);
                             throw miss;
                         }
                         boolean satisfied = result instanceof Boolean value ? value : result != null;
@@ -1028,6 +1028,8 @@ public final class UiLocator {
         return shouldRetry(failure);
     }
     private boolean shouldRetry(RuntimeException e) {
+        // A detected unhealthy page is final for this operation, whatever its cause chain contains.
+        if (e instanceof PageHealthException) return false;
         Throwable effective = effectiveRetryCause(e);
         if (effective instanceof StaleElementReferenceException) {
             return options.retryOnStaleElement();

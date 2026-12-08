@@ -3,6 +3,7 @@ package io.github.testlens.selenium.assertions;
 import io.github.testlens.core.OverlayLogger;
 import io.github.testlens.core.redaction.RedactionPolicy;
 import org.openqa.selenium.TimeoutException;
+import io.github.testlens.selenium.health.PageHealth;
 import io.github.testlens.selenium.health.PageHealthException;
 import io.github.testlens.selenium.health.PageHealthGuard;
 import org.openqa.selenium.WebDriver;
@@ -25,7 +26,7 @@ public final class UiPageExpect {
     private final PageHealthGuard pageHealth;
 
     public UiPageExpect(WebDriver driver, UiAssertionOptions options, OverlayLogger logger) {
-        this(driver, options, logger, null);
+        this(driver, options, logger, (PageHealth) null);
     }
 
     /**
@@ -34,11 +35,12 @@ public final class UiPageExpect {
      * @param driver session driver
      * @param options assertion options
      * @param logger Lens logger
-     * @param pageHealth page health guard of the session, or {@code null}
+     * @param pageHealth Page Health facade of the session (for example {@code lens.pageHealth()}), or {@code null} to
+     *     disable page health checks for these assertions
      * @since 0.6.0
      */
-    public UiPageExpect(WebDriver driver, UiAssertionOptions options, OverlayLogger logger, PageHealthGuard pageHealth) {
-        this.pageHealth = pageHealth;
+    public UiPageExpect(WebDriver driver, UiAssertionOptions options, OverlayLogger logger, PageHealth pageHealth) {
+        this.pageHealth = PageHealthGuard.of(pageHealth);
         this.driver = Objects.requireNonNull(driver, "driver must not be null");
         this.options = options != null ? options : UiAssertionOptions.defaults();
         this.reporter = new UiAssertionReporter(logger);

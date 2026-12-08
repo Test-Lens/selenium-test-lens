@@ -153,7 +153,6 @@ public java.lang.String toString()
 - Functional documentation: [docs/features/page-health-guard.md](../../features/page-health-guard.md)
 
 ```java
-public io.github.testlens.selenium.health.PageHealthException(io.github.testlens.selenium.health.PageHealthDiagnosis, java.lang.String, java.lang.String, java.time.Duration, java.lang.Throwable)
 public io.github.testlens.selenium.health.PageHealthDiagnosis diagnosis()
 public io.github.testlens.selenium.health.PageHealthCategory category()
 public java.lang.String operation()
@@ -165,11 +164,12 @@ public java.time.Duration elapsed()
 
 - Artifact/module: `selenium-test-lens-selenium`
 - Package: `io.github.testlens.selenium.health`
-- Classification: `INTERNAL_STYLE_PUBLIC`
+- Classification: `INTERNAL`
 - Type kind: `class`
 
 ```java
 public void afterMiss()
+public void afterMiss(java.lang.RuntimeException)
 public java.lang.RuntimeException beforeFailure(java.lang.RuntimeException)
 public java.lang.RuntimeException translate(java.lang.RuntimeException)
 ```
@@ -178,7 +178,7 @@ public java.lang.RuntimeException translate(java.lang.RuntimeException)
 
 - Artifact/module: `selenium-test-lens-selenium`
 - Package: `io.github.testlens.selenium.health`
-- Classification: `INTERNAL_STYLE_PUBLIC`
+- Classification: `INTERNAL`
 - Type kind: `class`
 
 ```java
@@ -187,7 +187,6 @@ public static io.github.testlens.selenium.health.PageHealthGuard of(io.github.te
 public io.github.testlens.selenium.health.PageHealth facade()
 public io.github.testlens.selenium.health.PageHealthGuard$Checkpoint checkpoint(java.lang.String, java.lang.String, long)
 public void close()
-public boolean isClosed()
 ```
 
 ## `io.github.testlens.selenium.health.PageHealthMode` {#io-github-testlens-selenium-health-pagehealthmode}

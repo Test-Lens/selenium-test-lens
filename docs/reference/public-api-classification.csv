@@ -303,5 +303,5 @@
 "selenium-test-lens-selenium","io.github.testlens.selenium.health.PageHealthDetector","ADVANCED_API","docs/features/page-health-guard.md"
 "selenium-test-lens-selenium","io.github.testlens.selenium.health.PageHealthSnapshot","ADVANCED_API","docs/features/page-health-guard.md"
 "selenium-test-lens-selenium","io.github.testlens.selenium.health.PageHealthSnapshot$Builder","ADVANCED_API","docs/features/page-health-guard.md"
-"selenium-test-lens-selenium","io.github.testlens.selenium.health.PageHealthGuard","INTERNAL_STYLE_PUBLIC",""
-"selenium-test-lens-selenium","io.github.testlens.selenium.health.PageHealthGuard$Checkpoint","INTERNAL_STYLE_PUBLIC",""
+"selenium-test-lens-selenium","io.github.testlens.selenium.health.PageHealthGuard","INTERNAL",""
+"selenium-test-lens-selenium","io.github.testlens.selenium.health.PageHealthGuard$Checkpoint","INTERNAL",""

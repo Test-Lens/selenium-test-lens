@@ -330,7 +330,7 @@ public final class JsOverlayDebug {
     }
 
     public UiPageExpect expectPage(UiAssertionOptions options) {
-        return new UiPageExpect(driver, options, logger, pageHealthGuard);
+        return new UiPageExpect(driver, options, logger, pageHealthGuard.facade());
     }
 
     /**
