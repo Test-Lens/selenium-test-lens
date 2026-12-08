@@ -54,7 +54,7 @@ public final class TraceLogSink implements UiTestLensLogSink {
             }
             builder.failure(failure);
         }
-        session.addEvent(builder.build());
+        session.addLogEvent(builder.build());
     }
 
     private static void addTargetAttributes(TraceEvent.Builder builder, UiTestLensLogEntry entry) {

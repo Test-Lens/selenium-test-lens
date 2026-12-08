@@ -29,6 +29,8 @@ public final class UiTestLensSession {
     private boolean retryDecisionRecorded;
     private boolean retryPolicyTriggered;
     private long retryCount;
+    private SensorFailure sensorFailure;
+    private final SessionStepContext stepContext = new SessionStepContext();
     private final DurationAccumulator retryTime = new DurationAccumulator();
     private final Map<String, Long> retriesByAction = new TreeMap<>();
     private final Map<String, Long> retriesByLocator = new TreeMap<>();
@@ -82,6 +84,101 @@ public final class UiTestLensSession {
         return metadata;
     }
 
+    /**
+     * Marks this active session as a sensor exactly once. Values are redacted using this session's
+     * policy before storage in the existing metadata labels and environment. No automation is executed.
+     *
+     * @throws IllegalArgumentException if sensor is null
+     * @throws IllegalStateException if the session is finished or already marked
+     */
+    public synchronized void markSensor(SensorMetadata sensor) {
+        if (sensor == null) throw new IllegalArgumentException("sensor must not be null");
+        if (isFinished()) throw new IllegalStateException("Cannot mark a finished session as a sensor");
+        if (metadata.labels().containsKey(SensorMetadata.PREFIX + "id")) {
+            throw new IllegalStateException("Session is already marked as a sensor");
+        }
+        TraceMetadata.Builder builder = metadata.toBuilder()
+                .label(SensorMetadata.PREFIX + "id", redactionPolicy.redact(SensorMetadata.PREFIX + "id", sensor.id()))
+                .label(SensorMetadata.PREFIX + "name", redactionPolicy.redact(SensorMetadata.PREFIX + "name", sensor.name()))
+                .environment(sensor.environment().isEmpty() ? ""
+                        : redactionPolicy.redact("environment", sensor.environment()));
+        if (!sensor.category().isEmpty()) {
+            builder.label(SensorMetadata.PREFIX + "category",
+                    redactionPolicy.redact(SensorMetadata.PREFIX + "category", sensor.category()));
+        }
+        if (!sensor.description().isEmpty()) {
+            builder.label(SensorMetadata.PREFIX + "description",
+                    redactionPolicy.redact(SensorMetadata.PREFIX + "description", sensor.description()));
+        }
+        metadata = builder.build();
+    }
+
+    /** Returns this session's redacted sensor metadata, or empty for an ordinary session. */
+    public synchronized java.util.Optional<SensorMetadata> sensor() {
+        return metadata.labels().containsKey(SensorMetadata.PREFIX + "id")
+                ? java.util.Optional.of(SensorMetadata.fromMetadata(metadata)) : java.util.Optional.empty();
+    }
+
+    /**
+     * Passively summarizes this sensor session's currently retained evidence. The immutable snapshot
+     * does not assert test coverage or infer final failure from individual events. Ordinary sessions
+     * return empty. Call again after finalization for the closed recorder snapshot.
+     * @since 0.7.0
+     */
+    public synchronized java.util.Optional<SensorDiagnostics> sensorDiagnostics() {
+        return metadata.labels().containsKey(SensorMetadata.PREFIX + "id")
+                ? java.util.Optional.of(SensorDiagnostics.analyze(metadata, traceStore.events(), redactionPolicy.replacement()))
+                : java.util.Optional.empty();
+    }
+
+    /**
+     * Returns the immutable final-failure description only for a marked FAILED session. Active,
+     * passed, skipped and ordinary sessions return empty. Missing correlation is explicitly UNKNOWN.
+     * The first terminal call fixes this snapshot; no Throwable is retained by this description.
+     * @since 0.7.0
+     */
+    public synchronized java.util.Optional<SensorFailure> sensorFailure() {
+        return java.util.Optional.ofNullable(sensorFailure);
+    }
+
+    /**
+     * Opens a thread-confined diagnostic context around the existing Lens step runner. This is an
+     * infrastructure bridge, not a step executor. Callers must close on the creating thread. It adds
+     * no trace fields/events and never propagates context to child threads.
+     * @since 0.7.0
+     */
+    public synchronized DiagnosticStepScope openDiagnosticStepScope() {
+        try {
+            return new DiagnosticStepScope(isFinished() ? () -> { } : stepContext.enter(), stepContext::bodyStarted);
+        } catch (RuntimeException | LinkageError | AssertionError diagnosticFailure) {
+            stepContext.discard();
+            return new DiagnosticStepScope(() -> { }, () -> { });
+        }
+    }
+
+    /** Thread-confined, best-effort diagnostic handle; does not execute or finalize steps. @since 0.7.0 */
+    public static final class DiagnosticStepScope implements AutoCloseable {
+        private final Thread owner = Thread.currentThread();
+        private Runnable cleanup;
+        private final Runnable sealStart;
+        private DiagnosticStepScope(Runnable cleanup, Runnable sealStart) { this.cleanup = cleanup; this.sealStart = sealStart; }
+        /** Seals the synchronous start-event window before entering the existing step body. */
+        public void bodyStarted() {
+            if (Thread.currentThread() != owner || cleanup == null) return;
+            try { sealStart.run(); }
+            catch (RuntimeException | LinkageError | AssertionError ignored) { }
+        }
+        @Override public void close() {
+            if (Thread.currentThread() != owner || cleanup == null) return;
+            Runnable action = cleanup;
+            cleanup = null;
+            try { action.run(); }
+            catch (RuntimeException | LinkageError | AssertionError ignored) {
+                // Optional diagnostic cleanup must not replace the step's result or Throwable.
+            }
+        }
+    }
+
     public synchronized List<TraceEvent> events() {
         return traceStore.events();
     }
@@ -96,12 +193,31 @@ public final class UiTestLensSession {
     }
 
     public synchronized TraceEvent addEvent(TraceEvent event) {
+        return recordEvent(event, false);
+    }
+
+    synchronized TraceEvent addLogEvent(TraceEvent event) {
+        return recordEvent(event, true);
+    }
+
+    private TraceEvent recordEvent(TraceEvent event, boolean synchronousLogEntry) {
         if (event == null) {
             return null;
         }
         TraceEvent safe = redactEvent(event);
         if (safe.type() == TraceEventType.RETRY) recordRetry(safe);
-        return traceStore.add(safe);
+        StepEvidence proof = null;
+        try {
+            if (synchronousLogEntry && metadata.labels().containsKey(SensorMetadata.PREFIX + "id")) proof = stepContext.capture(safe);
+        } catch (RuntimeException | LinkageError | AssertionError diagnosticFailure) {
+            stepContext.discard();
+        }
+        TraceEvent retained = traceStore.add(safe, proof);
+        if (synchronousLogEntry && safe.type() == TraceEventType.STEP_STARTED && safe.status() == TraceStatus.STARTED) {
+            try { stepContext.bindStart(retained); }
+            catch (RuntimeException | LinkageError | AssertionError diagnosticFailure) { stepContext.discard(); }
+        }
+        return retained;
     }
 
     public synchronized TraceArtifact attachArtifact(TraceArtifact artifact) {
@@ -245,6 +361,14 @@ public final class UiTestLensSession {
         labels.put("testlens.retention.retryPolicy", retryOutcomePolicy.name());
         labels.put("testlens.retention.allowedRetries", String.valueOf(allowedRetries));
         metadata = metadata.toBuilder().labels(labels).build();
+        if (status == TraceStatus.FAILED && metadata.labels().containsKey(SensorMetadata.PREFIX + "id")) {
+            try {
+                sensorFailure = SensorFailure.describe(throwable, traceStore.events(), redactionPolicy.replacement(), traceStore.stepEvidence());
+            } catch (RuntimeException | LinkageError | AssertionError diagnosticFailure) {
+                // This optional snapshot must not replace the original test outcome/exception.
+                sensorFailure = SensorFailure.unknown(SensorFailure.Reason.DIAGNOSTIC_UNAVAILABLE);
+            }
+        }
     }
 
     private boolean isFinished() {

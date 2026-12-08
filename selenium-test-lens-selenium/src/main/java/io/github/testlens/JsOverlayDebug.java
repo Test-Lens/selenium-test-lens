@@ -247,6 +247,10 @@ public final class JsOverlayDebug {
         return new UiLocator(driver, by, label, this, options, logger);
     }
 
+    private UiLocator generatedLocator(By by, String displayLabel) {
+        return UiLocator.withGeneratedDescription(driver, by, displayLabel, this, locatorOptions, logger);
+    }
+
 
     public UiLocator getByTestId(String testId) {
         return getByTestId(testId, "");
@@ -257,7 +261,8 @@ public final class JsOverlayDebug {
     }
 
     public UiLocator getByPlaceholder(String placeholder) {
-        return getByPlaceholder(placeholder, "placeholder: " + safeLabelValue(placeholder));
+        return generatedLocator(By.xpath("//*[@placeholder = " + UiLocatorSelectors.xpathLiteral(placeholder) + "]"),
+                "placeholder: " + safeLabelValue(placeholder));
     }
 
     public UiLocator getByPlaceholder(String placeholder, String label) {
@@ -265,7 +270,9 @@ public final class JsOverlayDebug {
     }
 
     public UiLocator getByText(String text) {
-        return getByText(text, "text: " + safeLabelValue(text));
+        String literal = UiLocatorSelectors.xpathLiteral(text);
+        return generatedLocator(By.xpath("//*[" + UiLocatorSelectors.normalizeSpaceExpression(".") + " = " + literal + "]"),
+                "text: " + safeLabelValue(text));
     }
 
     public UiLocator getByText(String text, String label) {
@@ -274,7 +281,9 @@ public final class JsOverlayDebug {
     }
 
     public UiLocator getByTextContaining(String text) {
-        return getByTextContaining(text, "text contains: " + safeLabelValue(text));
+        String literal = UiLocatorSelectors.xpathLiteral(text);
+        return generatedLocator(By.xpath("//*[contains(" + UiLocatorSelectors.normalizeSpaceExpression(".") + ", " + literal + ")]"),
+                "text contains: " + safeLabelValue(text));
     }
 
     public UiLocator getByTextContaining(String text, String label) {
@@ -283,7 +292,7 @@ public final class JsOverlayDebug {
     }
 
     public UiLocator getByLabel(String labelText) {
-        return getByLabel(labelText, "label: " + safeLabelValue(labelText));
+        return generatedLocator(SemanticBy.label(labelText), "label: " + safeLabelValue(labelText));
     }
 
     public UiLocator getByLabel(String labelText, String label) {
@@ -298,11 +307,11 @@ public final class JsOverlayDebug {
         String label = accessibleName == null || accessibleName.isBlank()
                 ? "role: " + safeLabelValue(role)
                 : "role: " + safeLabelValue(role) + ", name: " + safeLabelValue(accessibleName);
-        return locator(SemanticBy.role(role, accessibleName), label);
+        return generatedLocator(SemanticBy.role(role, accessibleName), label);
     }
 
     public UiLocator getByAltText(String altText) {
-        return getByAltText(altText, "alt: " + safeLabelValue(altText));
+        return generatedLocator(SemanticBy.altText(altText), "alt: " + safeLabelValue(altText));
     }
 
     public UiLocator getByAltText(String altText, String label) {
@@ -519,12 +528,32 @@ public final class JsOverlayDebug {
                 message -> hudLog("info", message, null)
         );
         try {
-            UiStepResult result = scope.run(name, options, body);
+            UiStepResult result = runStepWithDiagnostics(scope, name, options, body, session);
             captureFailedStepScreenshotIfNeeded(name, options, result);
             return result;
         } catch (RuntimeException | Error originalFailure) {
             captureFailedStepScreenshotBestEffort(name, options, originalFailure);
             throw originalFailure;
+        }
+    }
+
+    private UiStepResult runStepWithDiagnostics(UiStepScope scope, String name, UiStepOptions options,
+                                                Runnable body, UiTestLensSession capturedSession) {
+        UiTestLensSession.DiagnosticStepScope diagnostic = null;
+        try {
+            if (capturedSession != null) diagnostic = capturedSession.openDiagnosticStepScope();
+        } catch (RuntimeException | LinkageError | AssertionError ignored) {
+            // Optional context must not change the existing step runner's exception behavior.
+        }
+        try {
+            UiTestLensSession.DiagnosticStepScope captured = diagnostic;
+            Runnable observedBody = body == null ? null : () -> {
+                if (captured != null) captured.bodyStarted();
+                body.run();
+            };
+            return scope.run(name, options, observedBody);
+        } finally {
+            if (diagnostic != null) diagnostic.close();
         }
     }
 

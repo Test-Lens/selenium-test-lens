@@ -87,6 +87,8 @@ public final class TraceHtmlExporter {
         appendHeader(out, session, effectiveOptions);
         appendRetention(out, session);
         appendSummary(out, session, effectiveOptions);
+        SensorDiagnosticsHtmlSection.appendTo(out, session::sensorDiagnostics);
+        SensorFailureHtmlSection.appendTo(out, session::sensorFailure);
         appendFlakiness(out, session);
         appendFailureBundle(out, session.events());
         if (effectiveOptions.includeFailureSummary()) {

@@ -102,9 +102,10 @@ public final class UiPageExpect {
                                           String expectedPreview,
                                           Supplier<Evaluation> observation) {
         final long started = System.nanoTime();
-        final long timeoutNanos = Math.max(0L, options.timeout().toNanos());
+        final Duration configuredTimeout = options.timeout();
+        final long timeoutNanos = Math.max(0L, configuredTimeout.toNanos());
         final long deadline = started + timeoutNanos < started ? Long.MAX_VALUE : started + timeoutNanos;
-        reporter.started(assertionName, PAGE_DESCRIPTION);
+        reporter.started(assertionName, PAGE_DESCRIPTION, configuredTimeout);
         int attempts = 0;
         Evaluation last = Evaluation.notReady("", "Page assertion has not run yet");
         PageHealthGuard.Checkpoint health = pageHealth == null ? null
@@ -126,8 +127,7 @@ public final class UiPageExpect {
                 UiAssertionResult result = safe(UiAssertionResult.failed(assertionName,
                         UiAssertionFailureReason.UNKNOWN, PAGE_DESCRIPTION, expectedPreview, "", attempts,
                         elapsedSince(started), "Page state could not be read"));
-                reporter.failed(result);
-                UiAssertionError error = new UiAssertionError(result);
+                UiAssertionError error = reporter.failure(result);
                 error.initCause(failure);
                 throw error;
             }
@@ -148,8 +148,7 @@ public final class UiPageExpect {
                 UiAssertionResult result = safe(UiAssertionResult.timedOut(assertionName, mismatchReason,
                         PAGE_DESCRIPTION, expectedPreview, last.actualPreview(), attempts,
                         elapsedSince(started), last.message()));
-                reporter.failed(result);
-                UiAssertionError error = new UiAssertionError(result);
+                UiAssertionError error = reporter.failure(result);
                 error.initCause(new TimeoutException(last.message()));
                 throw error;
             }

@@ -39,12 +39,17 @@ final class BoundedTraceStore {
     private int postFailureEvents;
     private long postFailureBytes;
     private Snapshot snapshot;
+    private Map<TraceEvent, StepEvidence> closedStepEvidence = Map.of();
 
     BoundedTraceStore(TraceRetentionOptions options) {
         this.options = options == null ? TraceRetentionOptions.defaults() : options;
     }
 
     synchronized TraceEvent add(TraceEvent input) {
+        return add(input, null);
+    }
+
+    synchronized TraceEvent add(TraceEvent input, StepEvidence stepEvidence) {
         if (input == null) return null;
         if (state == State.CLOSED || state == State.FINAL_SNAPSHOT) {
             lateDrops++;
@@ -77,7 +82,7 @@ final class BoundedTraceStore {
             postFailureBytes += size;
         }
         RetainedEvent retained = new RetainedEvent(event, size, kind,
-                operationId(event), kind.protectedEvent || watermark || freeze);
+                operationId(event), kind.protectedEvent || watermark || freeze, stepEvidence);
         events.add(retained);
         retainedBytes += size;
         enforceBounds(retained);
@@ -140,11 +145,20 @@ final class BoundedTraceStore {
         Map<String, String> labels = retentionLabels(retainedEvents.size(), snapshotBytes, closedAt);
         snapshot = new Snapshot(List.copyOf(retainedEvents),
                 List.copyOf(artifacts.stream().map(value -> value.artifact).toList()), labels, closedAt);
+        var proof = new java.util.IdentityHashMap<TraceEvent, StepEvidence>();
+        Set<TraceEvent> retainedIdentity = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        retainedIdentity.addAll(retainedEvents);
+        for (RetainedEvent value : events) {
+            if (value.stepEvidence != null && retainedIdentity.contains(value.event)) proof.put(value.event, value.stepEvidence);
+        }
+        closedStepEvidence = java.util.Collections.unmodifiableMap(proof);
         events.clear();
         artifacts.clear();
         state = State.CLOSED;
         return snapshot;
     }
+
+    synchronized Map<TraceEvent, StepEvidence> stepEvidence() { return closedStepEvidence; }
 
     private TraceEvent normalize(TraceEvent input) {
         long original = TraceSizeEstimator.eventBytes(input);
@@ -380,9 +394,11 @@ final class BoundedTraceStore {
         private final String operationId;
         private boolean protectedEvent;
         private boolean retained = true;
-        private RetainedEvent(TraceEvent event, long size, Kind kind, String operationId, boolean protectedEvent) {
+        private final StepEvidence stepEvidence;
+        private RetainedEvent(TraceEvent event, long size, Kind kind, String operationId, boolean protectedEvent, StepEvidence stepEvidence) {
             this.event = event; this.size = size; this.kind = kind; this.operationId = operationId;
             this.protectedEvent = protectedEvent;
+            this.stepEvidence = stepEvidence;
         }
     }
     private static final class RetainedArtifact {
