@@ -2,6 +2,8 @@
 
 All notable changes to Test Lens for Selenium will be documented in this file.
 
+## [Unreleased]
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
@@ -380,7 +382,8 @@ Test Engineering Studio remains experimental and has been temporarily withdrawn 
 - Central Publisher Portal publication remains a manual, reviewed operation.
 - Legacy browser runtime aliases are still maintained for compatibility.
 
-[Unreleased]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.4.0...v0.5.0
