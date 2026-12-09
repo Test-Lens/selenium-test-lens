@@ -3,7 +3,8 @@
 This document records the release process and the pre-publication evidence for **Selenium Test Lens 0.7.0 — Reports
 that explain the failure**. 0.7.0 follows 0.6.0 directly.
 
-**Status: prepared, not published.** Publication receipts are added after the owner publishes the staged deployment.
+**Status: published on 2026-12-09.** The owner approved the release source `c10197fc`. The publication receipts are
+listed at the end of this document.
 
 ## Scope
 
@@ -59,3 +60,36 @@ Both ranges lie within the same noise band of about 9 ms, and the guard issues n
 
 **Conclusion.** The earlier failure came from load on the machine during the full browser run. A CPU-bound
 neighbour widens the measured spread and lowers the limit. It is not a regression, and the threshold was not changed.
+
+### Publication receipts
+
+| Item | Receipt |
+| --- | --- |
+| Release source | `c10197fc6e6930aa31ed1fc67a309c469d5a9f19`, the merge of [PR #7](https://github.com/Test-Lens/selenium-test-lens/pull/7). Its tree is identical to the PR head `2aebec06`, on which the full `mvn verify` passed. |
+| Hosted checks on the release source | CI [48192530240](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48192530240), Documentation [48192530219](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48192530219) and Release Check [48192568269](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48192568269): success |
+| Signing | Built with JDK 17.0.20 and the `central-release` profile from a clean worktree at the release source, with key `7C21B14451B2C876E87796C2723272178ED7A876` (gpg-agent and pinentry; no passphrase stored) |
+| Central deployment | `1c1d3431-ace8-4b29-ba2b-e63e8f19b581`: VALIDATED with `autoPublish=false`, then published by the owner in the Central Portal |
+| Uploaded bundle | SHA-256 `539763b3e5b856a6707751cbab1c72d71d664dc2a1050d21cb26e5de5fedbce5` |
+| Public artifacts | 16 coordinates under `io.github.test-lens`, the same set as 0.6.0, with no internal modules. All 366 files downloaded from `repo1.maven.org` are byte-identical with the uploaded bundle. See the next row for the checks. |
+| Artifact checks | 61/61 signatures valid against the full fingerprint; 244/244 checksums valid; 16/16 POMs at 0.7.0 without SNAPSHOT; 15 JARs with maximum class-file major 61 (Java 17); `SensorFailure` present in the core main, sources and Javadoc JARs; `maven-metadata.xml` reports `release` 0.7.0 |
+| Tag | Signed annotated tag [`v0.7.0`](https://github.com/Test-Lens/selenium-test-lens/tree/v0.7.0) on the release source. Its signature is valid for the full fingerprint above. |
+| Documentation | Documentation run [48247236203](https://github.com/Test-Lens/selenium-test-lens/actions/runs/48247236203) published `/0.7.0/` with the `latest` alias (`gh-pages` `7dfa39eb`). `/0.6.0/` and older versions are unchanged. See the next row for the Pages deployment. |
+| Pages deployment | As with 0.6.0, the tag run's Pages deployment reused build version `c10197fc`, which had already been deployed from `main`, so Pages kept serving the earlier tree. The next deployment from `main` serves the complete `gh-pages` tree. |
+| GitHub Release | [Selenium Test Lens 0.7.0 — Reports that explain the failure](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.0) |
+| Post-release consumer smoke | See the next section |
+
+### Post-release consumer smoke (2026-12-09)
+
+The three consumer projects from 0.6.0 were updated to 0.7.0 and resolved it from Maven Central only. The Maven projects used an empty local repository and settings without mirrors. The Gradle project used an empty `GRADLE_USER_HOME` and `mavenCentral()` only. All 31 resolved Test Lens files are byte-identical with the published bundle. Tests ran against local headless Chrome 158.
+
+| Consumer | Result |
+| --- | --- |
+| Maven, JUnit 5 extension and Allure | 8/8 PASS |
+| Maven, TestNG listener and factory | 2/2 PASS |
+| Gradle 8.10.2, JUnit 5 and Allure | 8/8 PASS |
+
+The 0.6.0 checks were kept: a healthy-page click, JSON and HTML reports, an Allure attachment, step and `OverlayWait` durations, and the Page Health Guard cases. A Chrome "site can't be reached" page without BiDi gave `CONNECTION_ERROR` in 60 ms, or 280 ms through TestNG. An HTTP 503 page with BiDi gave `SERVICE_UNAVAILABLE` in 38–39 ms. An expected 404 gave an ordinary locator failure, and the disabled guard waited the full 2 s timeout.
+
+A new check covers 0.7.0. It marks a session as a sensor and lets a locator miss its 2 s timeout. `sensorFailure()` then returns a `FAILED` snapshot, `UNKNOWN` with reason `NO_ASSERTION_REFERENCE` because the failure was a locator action rather than an assertion. The exported HTML report opens with **Why it failed** and keeps the earlier sections under `id="technical-details"`.
+
+The first Maven JUnit 5 attempt failed once. The refused-connection page was classified as `BROWSER_ERROR` instead of `CONNECTION_ERROR`. The Chrome error code of that run was not retained. The same test then passed in 2/2 isolated and 4/4 full-class runs on 0.7.0, and in 1/1 isolated and 3/3 full-class runs on the published 0.6.0 artifacts, alternating on the same machine. The Page Health Guard package has no source changes since `v0.6.0`. No harness or product change was made for it.
