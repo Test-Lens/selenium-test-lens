@@ -94,11 +94,11 @@
     <meta name="robots" content="noindex,follow">
   
   
-    <meta name="test-lens-integration-target" content="0.6.0">
+    <meta name="test-lens-integration-target" content="0.7.0">
     <meta name="test-lens-docs-public-root" content="https://test-lens.github.io/selenium-test-lens/">
     <meta name="test-lens-docs-source-kind" content="development">
     <meta name="test-lens-docs-release-status" content="published">
-    <meta name="test-lens-docs-source-revision" content="e16a6c675d525b7c37460cd201cf7c47a12e2b27">
+    <meta name="test-lens-docs-source-revision" content="c10197fc6e6930aa31ed1fc67a309c469d5a9f19">
   
 
   </head>
@@ -120,7 +120,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#selenium-compatibility-060" class="md-skip">
+        <a href="#selenium-compatibility-070" class="md-skip">
           Skip to content
         </a>
       
@@ -170,7 +170,7 @@
   </script>
   
     
-      Documentation source for <strong>0.6.0</strong>.
+      Documentation source for <strong>0.7.0</strong>.
     
     <a href="https://test-lens.github.io/selenium-test-lens/latest/">Read the latest versioned documentation.</a>
   
@@ -483,7 +483,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../whats-new-0.6.0/" class="md-tabs__link">
+        <a href="../whats-new-0.7.0/" class="md-tabs__link">
           
   
   
@@ -2668,6 +2668,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../whats-new-0.7.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What's new in 0.7.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../whats-new-0.6.0/" class="md-nav__link">
         
   
@@ -3478,6 +3506,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../maintainers/production-release-0.7.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0.7.0 production release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../maintainers/release-notes-0.7.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0.7.0 GitHub release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../maintainers/runtime-reliability-audit-0.6.0/" class="md-nav__link">
         
   
@@ -4234,7 +4318,7 @@
   
   
     <li class="md-nav__item">
-      <a href="https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.6.0" class="md-nav__link">
+      <a href="https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.0" class="md-nav__link">
         
   
   
@@ -4262,7 +4346,7 @@
   
   
     <li class="md-nav__item">
-      <a href="https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.6.0/" class="md-nav__link">
+      <a href="https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.7.0/" class="md-nav__link">
         
   
   
@@ -4396,24 +4480,25 @@
   
 
 
-<h1 id="selenium-compatibility-060">Selenium compatibility (0.6.0)<a class="headerlink" href="#selenium-compatibility-060" title="Permanent link">&para;</a></h1>
-<p>This policy applies to <strong>Test Lens 0.6.0</strong>.</p>
+<h1 id="selenium-compatibility-070">Selenium compatibility (0.7.0)<a class="headerlink" href="#selenium-compatibility-070" title="Permanent link">&para;</a></h1>
+<p>This policy applies to <strong>Test Lens 0.7.0</strong>.</p>
 <ul>
 <li><strong>Baselines.</strong> Java 17 and Selenium 4.39.0 remain the compile and minimum tested baselines, and no dependency
   version changed.</li>
 <li><strong>Network code.</strong> The WebDriver BiDi network package (<code>io.github.testlens.selenium.network</code>) has no source changes
-  since 0.5.2, so the 0.5.2 browser qualification below still describes network capture.</li>
-<li><strong>Same-JAR binary matrix.</strong> The 0.6.0 Lens JAR was built once against Selenium 4.39.0 and passed the binary
+  since 0.5.2, so the 0.5.2 browser qualification below still describes network capture. Release 0.7.0 changes report
+  rendering, the sensor final-failure model and runtime metadata only.</li>
+<li><strong>Same-JAR binary matrix.</strong> The 0.7.0 Lens JAR was built once against Selenium 4.39.0 and passed the binary
   compatibility matrix with the same SHA-256 on <strong>4.39.0, 4.40.0, 4.41.0, 4.45.0, 4.46.0, 4.47.0, 4.51.0, 4.52.0 and
   4.53.0</strong>. The matrix ran with Java 21 on Windows, using <code>scripts/test-selenium-bidi-compatibility.ps1</code>.</li>
 <li><strong>Page Health Guard.</strong> The guard uses only standard WebDriver JavaScript execution and does not depend on BiDi or
-  CDP. Its browser suite passed in headless Chrome 158 and Firefox 161 on Windows, with and without a BiDi-enabled
-  session.</li>
+  CDP. Its code is unchanged since 0.6.0, whose browser suite passed in headless Chrome 158 and Firefox 161 on Windows,
+  with and without a BiDi-enabled session.</li>
 <li><strong>Release evidence.</strong> Release-specific results are recorded in the
-  <a href="../maintainers/production-release-0.6.0/">0.6.0 release evidence</a>.</li>
+  <a href="../maintainers/production-release-0.7.0/">0.7.0 release evidence</a>.</li>
 </ul>
 <h2 id="inherited-052-bidi-qualification">Inherited 0.5.2 BiDi qualification<a class="headerlink" href="#inherited-052-bidi-qualification" title="Permanent link">&para;</a></h2>
-<p>The following qualification was established for 0.5.2 and applies to the unchanged network code in 0.6.0.</p>
+<p>The following qualification was established for 0.5.2 and applies to the unchanged network code in 0.7.0.</p>
 <p>This policy applies to <strong>Test Lens 0.5.2</strong>. Maven Central Test Lens 0.5.1 was compiled with Selenium 4.39.0 and still contains the incompatible size calls. Replacing Selenium alone does not patch that JAR. Keep Lens's diagnostic network trace disabled in an affected 0.5.1 consumer until upgrading to the corrected 0.5.2 artifact; other application BiDi features can remain enabled.</p>
 <div class="admonition warning">
 <p class="admonition-title">Release-gating browser configuration: Windows stock 157</p>
@@ -4555,7 +4640,7 @@
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.tracking", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate", "content.action.edit", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"current": "0.6.0", "default": "latest", "is_dev": true, "is_snapshot": false, "provider": "mike", "stable_url": "https://test-lens.github.io/selenium-test-lens/latest/"}}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.tracking", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate", "content.action.edit", "toc.follow"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"current": "0.7.0", "default": "latest", "is_dev": true, "is_snapshot": false, "provider": "mike", "stable_url": "https://test-lens.github.io/selenium-test-lens/latest/"}}</script>
     
     
       <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>

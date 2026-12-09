@@ -1,6 +1,6 @@
 # Generated stable/advanced API compatibility manifest. Do not edit by hand.
-# Types: 285
-# Public callable methods/constructors: 2223
+# Types: 299
+# Public callable methods/constructors: 2299
 # Regenerate: mvn -DskipTests compile; ./scripts/check-public-api.ps1 -Update
 
 MODULE selenium-test-lens-core
@@ -309,6 +309,117 @@ TYPE io.github.testlens.core.trace.RetrySummary
   public java.util.Map<java.lang.String, java.lang.Long> byAction()
   public java.util.Map<java.lang.String, java.lang.Long> byLocator()
   public java.util.Map<java.lang.String, java.lang.Long> byException()
+TYPE io.github.testlens.core.trace.SensorDiagnostics$Evidence
+  public io.github.testlens.core.trace.SensorDiagnostics$Evidence(int, int, int, int, int, java.util.Map<io.github.testlens.core.trace.TraceStatus, java.lang.Integer>)
+  public io.github.testlens.core.trace.SensorDiagnostics$Observation presence()
+  public final java.lang.String toString()
+  public final int hashCode()
+  public final boolean equals(java.lang.Object)
+  public int recordedEvents()
+  public int namedEvents()
+  public int missingNameEvents()
+  public int unknownNameEvents()
+  public int eventsWithTiming()
+  public java.util.Map<io.github.testlens.core.trace.TraceStatus, java.lang.Integer> recordedStatuses()
+TYPE io.github.testlens.core.trace.SensorDiagnostics$Kind
+  public static final io.github.testlens.core.trace.SensorDiagnostics$Kind STEPS
+  public static final io.github.testlens.core.trace.SensorDiagnostics$Kind LOCATOR_OPERATIONS
+  public static final io.github.testlens.core.trace.SensorDiagnostics$Kind NATIVE_OPERATIONS
+  public static final io.github.testlens.core.trace.SensorDiagnostics$Kind ASSERTIONS
+  public static final io.github.testlens.core.trace.SensorDiagnostics$Kind TECHNICAL_OBSERVATIONS
+  public static final io.github.testlens.core.trace.SensorDiagnostics$Kind ASSERTION_POLLING
+  public static final io.github.testlens.core.trace.SensorDiagnostics$Kind RECOVERY_RETRIES
+  public static io.github.testlens.core.trace.SensorDiagnostics$Kind[] values()
+  public static io.github.testlens.core.trace.SensorDiagnostics$Kind valueOf(java.lang.String)
+TYPE io.github.testlens.core.trace.SensorDiagnostics$Observation
+  public static final io.github.testlens.core.trace.SensorDiagnostics$Observation CONFIRMED
+  public static final io.github.testlens.core.trace.SensorDiagnostics$Observation UNKNOWN
+  public static io.github.testlens.core.trace.SensorDiagnostics$Observation[] values()
+  public static io.github.testlens.core.trace.SensorDiagnostics$Observation valueOf(java.lang.String)
+TYPE io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability
+  public static final io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability IN_PROGRESS
+  public static final io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability NO_RECORDED_LOSS
+  public static final io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability INCOMPLETE
+  public static final io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability SUMMARY_ONLY
+  public static final io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability UNKNOWN
+  public static io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability[] values()
+  public static io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability valueOf(java.lang.String)
+TYPE io.github.testlens.core.trace.SensorDiagnostics
+  public java.lang.String sessionId()
+  public io.github.testlens.core.trace.TraceStatus sessionStatus()
+  public io.github.testlens.core.trace.SensorDiagnostics$TraceAvailability traceAvailability()
+  public int retainedEventCount()
+  public int otherRetainedEventCount()
+  public java.util.Map<io.github.testlens.core.trace.SensorDiagnostics$Kind, io.github.testlens.core.trace.SensorDiagnostics$Evidence> evidence()
+  public io.github.testlens.core.trace.SensorDiagnostics$Evidence evidence(io.github.testlens.core.trace.SensorDiagnostics$Kind)
+  public java.lang.String toString()
+TYPE io.github.testlens.core.trace.SensorFailure$AssertionDetails
+  public io.github.testlens.core.trace.SensorFailure$AssertionDetails(java.lang.String, io.github.testlens.core.trace.SensorFailure$Outcome, java.util.Optional<java.lang.String>, io.github.testlens.core.trace.SensorFailure$TargetOrigin, java.util.Optional<java.time.Duration>)
+  public java.util.Optional<java.lang.String> stepName()
+  public java.util.Optional<java.time.Duration> configuredTimeout()
+  public final java.lang.String toString()
+  public final int hashCode()
+  public final boolean equals(java.lang.Object)
+  public java.lang.String operation()
+  public io.github.testlens.core.trace.SensorFailure$Outcome outcome()
+  public java.util.Optional<java.lang.String> targetLabel()
+  public io.github.testlens.core.trace.SensorFailure$TargetOrigin targetOrigin()
+  public java.util.Optional<java.time.Duration> elapsed()
+TYPE io.github.testlens.core.trace.SensorFailure$Correlation
+  public static final io.github.testlens.core.trace.SensorFailure$Correlation CONFIRMED
+  public static final io.github.testlens.core.trace.SensorFailure$Correlation UNKNOWN
+  public static io.github.testlens.core.trace.SensorFailure$Correlation[] values()
+  public static io.github.testlens.core.trace.SensorFailure$Correlation valueOf(java.lang.String)
+TYPE io.github.testlens.core.trace.SensorFailure$Outcome
+  public static final io.github.testlens.core.trace.SensorFailure$Outcome FAILED
+  public static final io.github.testlens.core.trace.SensorFailure$Outcome TIMED_OUT
+  public static io.github.testlens.core.trace.SensorFailure$Outcome[] values()
+  public static io.github.testlens.core.trace.SensorFailure$Outcome valueOf(java.lang.String)
+TYPE io.github.testlens.core.trace.SensorFailure$Reason
+  public static final io.github.testlens.core.trace.SensorFailure$Reason MATCHED_ASSERTION
+  public static final io.github.testlens.core.trace.SensorFailure$Reason NO_FINAL_THROWABLE
+  public static final io.github.testlens.core.trace.SensorFailure$Reason NO_ASSERTION_REFERENCE
+  public static final io.github.testlens.core.trace.SensorFailure$Reason AMBIGUOUS_CAUSE_CHAIN
+  public static final io.github.testlens.core.trace.SensorFailure$Reason INCOMPLETE_CAUSE_CHAIN
+  public static final io.github.testlens.core.trace.SensorFailure$Reason NO_RETAINED_ASSERTION
+  public static final io.github.testlens.core.trace.SensorFailure$Reason AMBIGUOUS_RETAINED_ASSERTION
+  public static final io.github.testlens.core.trace.SensorFailure$Reason DIAGNOSTIC_UNAVAILABLE
+  public static io.github.testlens.core.trace.SensorFailure$Reason[] values()
+  public static io.github.testlens.core.trace.SensorFailure$Reason valueOf(java.lang.String)
+TYPE io.github.testlens.core.trace.SensorFailure$StepExecution
+  public io.github.testlens.core.trace.SensorFailure$StepExecution(java.lang.String, java.lang.String)
+  public final java.lang.String toString()
+  public final int hashCode()
+  public final boolean equals(java.lang.Object)
+  public java.lang.String executionId()
+  public java.lang.String name()
+TYPE io.github.testlens.core.trace.SensorFailure$TargetOrigin
+  public static final io.github.testlens.core.trace.SensorFailure$TargetOrigin EXPLICIT_USER
+  public static final io.github.testlens.core.trace.SensorFailure$TargetOrigin INHERITED_USER
+  public static final io.github.testlens.core.trace.SensorFailure$TargetOrigin UNKNOWN
+  public static io.github.testlens.core.trace.SensorFailure$TargetOrigin[] values()
+  public static io.github.testlens.core.trace.SensorFailure$TargetOrigin valueOf(java.lang.String)
+TYPE io.github.testlens.core.trace.SensorFailure
+  public io.github.testlens.core.trace.TraceStatus sessionStatus()
+  public io.github.testlens.core.trace.SensorFailure$Correlation correlation()
+  public io.github.testlens.core.trace.SensorFailure$Reason reason()
+  public java.util.Optional<io.github.testlens.core.trace.SensorFailure$AssertionDetails> assertion()
+  public java.util.Optional<java.time.Duration> configuredTimeout()
+  public java.util.Optional<io.github.testlens.core.trace.SensorFailure$StepExecution> step()
+  public java.util.List<io.github.testlens.core.trace.SensorFailure$StepExecution> stepPath()
+  public boolean stepPathComplete()
+TYPE io.github.testlens.core.trace.SensorMetadata$Builder
+  public io.github.testlens.core.trace.SensorMetadata$Builder category(java.lang.String)
+  public io.github.testlens.core.trace.SensorMetadata$Builder description(java.lang.String)
+  public io.github.testlens.core.trace.SensorMetadata$Builder environment(java.lang.String)
+  public io.github.testlens.core.trace.SensorMetadata build()
+TYPE io.github.testlens.core.trace.SensorMetadata
+  public static io.github.testlens.core.trace.SensorMetadata$Builder builder(java.lang.String, java.lang.String)
+  public java.lang.String id()
+  public java.lang.String name()
+  public java.lang.String category()
+  public java.lang.String description()
+  public java.lang.String environment()
 TYPE io.github.testlens.core.trace.TraceArtifact
   public static io.github.testlens.core.trace.TraceArtifact screenshot(java.lang.String, java.nio.file.Path)
   public static io.github.testlens.core.trace.TraceArtifact video(java.lang.String, java.nio.file.Path)
@@ -505,6 +616,11 @@ TYPE io.github.testlens.core.trace.UiTestLensSession
   public static io.github.testlens.core.trace.UiTestLensSession start(java.lang.String, io.github.testlens.core.trace.RetryOutcomePolicy, int, io.github.testlens.core.redaction.RedactionPolicy, io.github.testlens.core.trace.TraceRetentionOptions)
   public java.lang.String id()
   public synchronized io.github.testlens.core.trace.TraceMetadata metadata()
+  public synchronized void markSensor(io.github.testlens.core.trace.SensorMetadata)
+  public synchronized java.util.Optional<io.github.testlens.core.trace.SensorMetadata> sensor()
+  public synchronized java.util.Optional<io.github.testlens.core.trace.SensorDiagnostics> sensorDiagnostics()
+  public synchronized java.util.Optional<io.github.testlens.core.trace.SensorFailure> sensorFailure()
+  public synchronized io.github.testlens.core.trace.UiTestLensSession$DiagnosticStepScope openDiagnosticStepScope()
   public synchronized java.util.List<io.github.testlens.core.trace.TraceEvent> events()
   public synchronized java.util.List<io.github.testlens.core.trace.TraceArtifact> artifacts()
   public synchronized io.github.testlens.core.trace.RetrySummary retrySummary()
@@ -1382,6 +1498,7 @@ TYPE io.github.testlens.selenium.actionability.ActionabilityStatus
   public static io.github.testlens.selenium.actionability.ActionabilityStatus valueOf(java.lang.String)
 TYPE io.github.testlens.selenium.assertions.UiAssertionError
   public io.github.testlens.selenium.assertions.UiAssertionError(io.github.testlens.selenium.assertions.UiAssertionResult)
+  public java.lang.String assertionOperationId()
   public io.github.testlens.selenium.assertions.UiAssertionResult result()
 TYPE io.github.testlens.selenium.assertions.UiAssertionFailureReason
   public static final io.github.testlens.selenium.assertions.UiAssertionFailureReason ELEMENT_NOT_FOUND
@@ -2113,6 +2230,8 @@ TYPE io.github.testlens.selenium.health.PageHealthState
   public static io.github.testlens.selenium.health.PageHealthState valueOf(java.lang.String)
 TYPE io.github.testlens.selenium.locator.UiLocator
   public io.github.testlens.selenium.locator.UiLocator(org.openqa.selenium.WebDriver, org.openqa.selenium.By, java.lang.String, io.github.testlens.JsOverlayDebug, io.github.testlens.selenium.locator.UiLocatorOptions, io.github.testlens.core.OverlayLogger)
+  public static io.github.testlens.selenium.locator.UiLocator withGeneratedDescription(org.openqa.selenium.WebDriver, org.openqa.selenium.By, java.lang.String, io.github.testlens.JsOverlayDebug, io.github.testlens.selenium.locator.UiLocatorOptions, io.github.testlens.core.OverlayLogger)
+  public io.github.testlens.core.logging.TargetDescriptor assertionTarget()
   public io.github.testlens.selenium.locator.UiLocator click()
   public io.github.testlens.selenium.locator.UiLocator fill(java.lang.String)
   public io.github.testlens.selenium.locator.UiLocator clear()
