@@ -98,7 +98,7 @@
     <meta name="test-lens-docs-public-root" content="https://test-lens.github.io/selenium-test-lens/">
     <meta name="test-lens-docs-source-kind" content="development">
     <meta name="test-lens-docs-release-status" content="published">
-    <meta name="test-lens-docs-source-revision" content="c10197fc6e6930aa31ed1fc67a309c469d5a9f19">
+    <meta name="test-lens-docs-source-revision" content="e198a00c71985d7606e1055e4a4b2f5762fee53d">
   
 
   </head>
@@ -3508,6 +3508,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#publication-receipts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Publication receipts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-release-consumer-smoke-2026-12-09" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-release consumer smoke (2026-12-09)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4440,6 +4462,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#publication-receipts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Publication receipts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-release-consumer-smoke-2026-12-09" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-release consumer smoke (2026-12-09)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4473,7 +4517,8 @@
 <h1 id="test-lens-070-production-release">Test Lens 0.7.0 production release<a class="headerlink" href="#test-lens-070-production-release" title="Permanent link">&para;</a></h1>
 <p>This document records the release process and the pre-publication evidence for <strong>Selenium Test Lens 0.7.0 — Reports
 that explain the failure</strong>. 0.7.0 follows 0.6.0 directly.</p>
-<p><strong>Status: prepared, not published.</strong> Publication receipts are added after the owner publishes the staged deployment.</p>
+<p><strong>Status: published on 2026-12-09.</strong> The owner approved the release source <code>c10197fc</code>. The publication receipts are
+listed at the end of this document.</p>
 <h2 id="scope">Scope<a class="headerlink" href="#scope" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -4601,6 +4646,92 @@ without the guard and 2 ms, so it follows the machine's speed.</p>
 Both ranges lie within the same noise band of about 9 ms, and the guard issues no extra WebDriver command.</p>
 <p><strong>Conclusion.</strong> The earlier failure came from load on the machine during the full browser run. A CPU-bound
 neighbour widens the measured spread and lowers the limit. It is not a regression, and the threshold was not changed.</p>
+<h3 id="publication-receipts">Publication receipts<a class="headerlink" href="#publication-receipts" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Receipt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Release source</td>
+<td><code>c10197fc6e6930aa31ed1fc67a309c469d5a9f19</code>, the merge of <a href="https://github.com/Test-Lens/selenium-test-lens/pull/7">PR #7</a>. Its tree is identical to the PR head <code>2aebec06</code>, on which the full <code>mvn verify</code> passed.</td>
+</tr>
+<tr>
+<td>Hosted checks on the release source</td>
+<td>CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/48192530240">48192530240</a>, Documentation <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/48192530219">48192530219</a> and Release Check <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/48192568269">48192568269</a>: success</td>
+</tr>
+<tr>
+<td>Signing</td>
+<td>Built with JDK 17.0.20 and the <code>central-release</code> profile from a clean worktree at the release source, with key <code>7C21B14451B2C876E87796C2723272178ED7A876</code> (gpg-agent and pinentry; no passphrase stored)</td>
+</tr>
+<tr>
+<td>Central deployment</td>
+<td><code>1c1d3431-ace8-4b29-ba2b-e63e8f19b581</code>: VALIDATED with <code>autoPublish=false</code>, then published by the owner in the Central Portal</td>
+</tr>
+<tr>
+<td>Uploaded bundle</td>
+<td>SHA-256 <code>539763b3e5b856a6707751cbab1c72d71d664dc2a1050d21cb26e5de5fedbce5</code></td>
+</tr>
+<tr>
+<td>Public artifacts</td>
+<td>16 coordinates under <code>io.github.test-lens</code>, the same set as 0.6.0, with no internal modules. All 366 files downloaded from <code>repo1.maven.org</code> are byte-identical with the uploaded bundle. See the next row for the checks.</td>
+</tr>
+<tr>
+<td>Artifact checks</td>
+<td>61/61 signatures valid against the full fingerprint; 244/244 checksums valid; 16/16 POMs at 0.7.0 without SNAPSHOT; 15 JARs with maximum class-file major 61 (Java 17); <code>SensorFailure</code> present in the core main, sources and Javadoc JARs; <code>maven-metadata.xml</code> reports <code>release</code> 0.7.0</td>
+</tr>
+<tr>
+<td>Tag</td>
+<td>Signed annotated tag <a href="https://github.com/Test-Lens/selenium-test-lens/tree/v0.7.0"><code>v0.7.0</code></a> on the release source. Its signature is valid for the full fingerprint above.</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td>Documentation run <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/48247236203">48247236203</a> published <code>/0.7.0/</code> with the <code>latest</code> alias (<code>gh-pages</code> <code>7dfa39eb</code>). <code>/0.6.0/</code> and older versions are unchanged. See the next row for the Pages deployment.</td>
+</tr>
+<tr>
+<td>Pages deployment</td>
+<td>As with 0.6.0, the tag run's Pages deployment reused build version <code>c10197fc</code>, which had already been deployed from <code>main</code>, so Pages kept serving the earlier tree. The next deployment from <code>main</code> serves the complete <code>gh-pages</code> tree.</td>
+</tr>
+<tr>
+<td>GitHub Release</td>
+<td><a href="https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.0">Selenium Test Lens 0.7.0 — Reports that explain the failure</a></td>
+</tr>
+<tr>
+<td>Post-release consumer smoke</td>
+<td>See the next section</td>
+</tr>
+</tbody>
+</table>
+<h3 id="post-release-consumer-smoke-2026-12-09">Post-release consumer smoke (2026-12-09)<a class="headerlink" href="#post-release-consumer-smoke-2026-12-09" title="Permanent link">&para;</a></h3>
+<p>The three consumer projects from 0.6.0 were updated to 0.7.0 and resolved it from Maven Central only. The Maven projects used an empty local repository and settings without mirrors. The Gradle project used an empty <code>GRADLE_USER_HOME</code> and <code>mavenCentral()</code> only. All 31 resolved Test Lens files are byte-identical with the published bundle. Tests ran against local headless Chrome 158.</p>
+<table>
+<thead>
+<tr>
+<th>Consumer</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Maven, JUnit 5 extension and Allure</td>
+<td>8/8 PASS</td>
+</tr>
+<tr>
+<td>Maven, TestNG listener and factory</td>
+<td>2/2 PASS</td>
+</tr>
+<tr>
+<td>Gradle 8.10.2, JUnit 5 and Allure</td>
+<td>8/8 PASS</td>
+</tr>
+</tbody>
+</table>
+<p>The 0.6.0 checks were kept: a healthy-page click, JSON and HTML reports, an Allure attachment, step and <code>OverlayWait</code> durations, and the Page Health Guard cases. A Chrome "site can't be reached" page without BiDi gave <code>CONNECTION_ERROR</code> in 60 ms, or 280 ms through TestNG. An HTTP 503 page with BiDi gave <code>SERVICE_UNAVAILABLE</code> in 38–39 ms. An expected 404 gave an ordinary locator failure, and the disabled guard waited the full 2 s timeout.</p>
+<p>A new check covers 0.7.0. It marks a session as a sensor and lets a locator miss its 2 s timeout. <code>sensorFailure()</code> then returns a <code>FAILED</code> snapshot, <code>UNKNOWN</code> with reason <code>NO_ASSERTION_REFERENCE</code> because the failure was a locator action rather than an assertion. The exported HTML report opens with <strong>Why it failed</strong> and keeps the earlier sections under <code>id="technical-details"</code>.</p>
+<p>The first Maven JUnit 5 attempt failed once. The refused-connection page was classified as <code>BROWSER_ERROR</code> instead of <code>CONNECTION_ERROR</code>. The Chrome error code of that run was not retained. The same test then passed in 2/2 isolated and 4/4 full-class runs on 0.7.0, and in 1/1 isolated and 3/3 full-class runs on the published 0.6.0 artifacts, alternating on the same machine. The Page Health Guard package has no source changes since <code>v0.6.0</code>. No harness or product change was made for it.</p>
 
 
 
