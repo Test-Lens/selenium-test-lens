@@ -83,6 +83,45 @@ class FailureBundleCaptureTest {
                 .findFirst().orElseThrow().failure().exceptionType());
     }
 
+    /** Regression: component details used to replace the component, status, path and archive attributes. */
+    @Test
+    void bundleEventsKeepComponentStatusPathAndArchiveNextToDetails() throws Exception {
+        DriverFixture fixture = driver("<html><body>page</body></html>", List.of());
+        TestLens lens = TestLens.attach(fixture.driver, options(FailureBundleOptions.complete()));
+        lens.startSession("bundle attributes");
+
+        TestLensFinalizationResult result = lens.finishFailed(new RuntimeException("boom"));
+
+        List<io.github.testlens.core.trace.TraceEvent> bundle = result.session().events().stream()
+                .filter(event -> event.type() == TraceEventType.FAILURE_BUNDLE).toList();
+        assertFalse(bundle.isEmpty());
+        for (io.github.testlens.core.trace.TraceEvent event : bundle) {
+            String component = event.name().substring("Failure bundle: ".length());
+            assertEquals(component, event.attributes().get("component"), event.toString());
+            assertFalse(event.attributes().getOrDefault("componentStatus", "").isBlank(), event.toString());
+            assertEquals("failure-bundle.zip", event.attributes().get("archive"));
+        }
+        io.github.testlens.core.trace.TraceEvent screenshot = bundle.stream()
+                .filter(event -> "diagnosticScreenshot".equals(event.attributes().get("component"))).findFirst().orElseThrow();
+        assertEquals("CAPTURED", screenshot.attributes().get("componentStatus"));
+        assertEquals("failure-diagnostic.png", screenshot.attributes().get("path"));
+        assertTrue(screenshot.attributes().containsKey("width"), "component details stay next to the fixed attributes");
+        io.github.testlens.core.trace.TraceEvent configuration = result.session().events().stream()
+                .filter(event -> "Effective observability configuration".equals(event.name())).findFirst().orElseThrow();
+        assertEquals("chrome", configuration.attributes().get("runtime.browserName"));
+        assertEquals("123", configuration.attributes().get("runtime.browserVersion"));
+        assertEquals("JUnit 5", configuration.attributes().get("runtime.testRunner"));
+        assertFalse(configuration.attributes().getOrDefault("runtime.seleniumVersion", "").isBlank());
+        assertTrue(configuration.attributes().containsKey("observabilityMode"), "runtime keys do not replace configuration keys");
+        assertFalse(configuration.attributes().toString().contains("super-secret-grid-token"), "only allowlisted capabilities");
+        String html = Files.readString(result.htmlReport());
+        assertTrue(html.contains("Chrome 123 · Selenium "), "the header shows the runtime line");
+        assertFalse(html.contains("super-secret-grid-token"));
+        assertTrue(html.contains("<h2 class=\"tl-h2\" id=\"tl-evidence-title\">Evidence</h2>"));
+        assertTrue(html.contains("Screenshots (2)"));
+        assertTrue(html.contains("href=\"failure-bundle/failure.json\">Failure details</a>"), html);
+    }
+
     @Test
     void pageSourceFailureRemainsBestEffortAndDoesNotCreateFalseArtifact() throws Exception {
         DriverFixture fixture = driver("<html><body>unused</body></html>", List.of(),

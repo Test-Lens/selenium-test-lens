@@ -133,6 +133,7 @@ public final class TestLens {
         }
         session.addEvent(TraceEvent.builder(TraceEventType.CUSTOM, TraceStatus.INFO,
                         "Effective observability configuration")
+                .attributes(runtimeEnvironment())
                 .attribute("observabilityMode", observability.mode().name())
                 .attribute("liveHud", String.valueOf(observability.liveHud()))
                 .attribute("automaticFeedback", String.valueOf(observability.automaticFeedback()))
@@ -147,6 +148,60 @@ public final class TestLens {
             }
         }
         return session;
+    }
+
+    /**
+     * Browser, Selenium and runner labels shown in the report header. Capabilities are read locally from the
+     * driver session; no WebDriver command is issued. Values that cannot be determined are omitted.
+     */
+    private Map<String, String> runtimeEnvironment() {
+        Map<String, String> runtime = new java.util.LinkedHashMap<>();
+        try {
+            if (driver() instanceof org.openqa.selenium.HasCapabilities hasCapabilities) {
+                org.openqa.selenium.Capabilities capabilities = hasCapabilities.getCapabilities();
+                putRuntime(runtime, "runtime.browserName", capabilities.getBrowserName());
+                putRuntime(runtime, "runtime.browserVersion", capabilities.getBrowserVersion());
+                putRuntime(runtime, "runtime.platformName", capabilities.getPlatformName() == null ? "" : capabilities.getPlatformName().toString());
+            }
+        } catch (RuntimeException ignored) {
+            // Capabilities are optional report metadata.
+        }
+        Package seleniumPackage = WebDriver.class.getPackage();
+        String seleniumVersion = seleniumPackage == null ? null : seleniumPackage.getImplementationVersion();
+        if (seleniumVersion == null || seleniumVersion.isBlank()) {
+            try {
+                seleniumVersion = new org.openqa.selenium.BuildInfo().getReleaseLabel();
+            } catch (RuntimeException | LinkageError ignored) {
+                seleniumVersion = "";
+            }
+        }
+        if (!"unknown".equalsIgnoreCase(seleniumVersion)) putRuntime(runtime, "runtime.seleniumVersion", seleniumVersion);
+        putRuntime(runtime, "runtime.testRunner", detectTestRunner());
+        return runtime;
+    }
+
+    private static void putRuntime(Map<String, String> runtime, String key, String value) {
+        if (value != null && !value.isBlank()) runtime.put(key, value.trim());
+    }
+
+    private static String detectTestRunner() {
+        try {
+            return StackWalker.getInstance().walk(frames -> frames
+                    .map(StackWalker.StackFrame::getClassName)
+                    .map(TestLens::runnerName)
+                    .filter(name -> !name.isEmpty())
+                    .findFirst()
+                    .orElse(""));
+        } catch (RuntimeException ignored) {
+            return "";
+        }
+    }
+
+    private static String runnerName(String className) {
+        if (className.startsWith("org.testng.")) return "TestNG";
+        if (className.startsWith("org.junit.jupiter.") || className.startsWith("org.junit.platform.")) return "JUnit 5";
+        if (className.startsWith("org.junit.runner.") || className.startsWith("junit.framework.")) return "JUnit 4";
+        return "";
     }
 
     private void closeTerminalReplacedScenario() {

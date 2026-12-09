@@ -145,7 +145,7 @@ This controls screenshot pixels only. Configure diagnostic text separately with 
 
 ## Page Health Guard
 
-The Page Health Guard is enabled by default in 0.6.0. When an element lookup, wait or assertion misses, it checks
+The Page Health Guard is enabled by default since 0.6.0. When an element lookup, wait or assertion misses, it checks
 whether the page itself failed, and if so ends the operation early with a clear cause. Examples are a DNS error, a
 refused connection, a certificate error, an HTTP 5xx main document or a lost session.
 

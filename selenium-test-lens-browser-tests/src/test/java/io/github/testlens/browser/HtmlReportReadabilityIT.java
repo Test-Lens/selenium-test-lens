@@ -100,9 +100,15 @@ class HtmlReportReadabilityIT {
         for (int width : List.of(1366, 1920, 2560)) {
             driver.manage().window().setSize(new Dimension(width, 900));
             open(fixtures.passLight());
-            double sectionWidth = number("return document.querySelector('body > section').getBoundingClientRect().width");
+            // 0.7.0 layout: content is centered and capped at 1240 px; legacy sections fill the open Technical details.
+            double mainWidth = number("return document.querySelector('.tl-main').getBoundingClientRect().width");
             double viewportWidth = number("return document.documentElement.clientWidth");
-            assertTrue(sectionWidth / viewportWidth > 0.94, "main report content must use the viewport at " + width);
+            assertEquals(Math.min(viewportWidth, 1240), mainWidth, 1.5, "main content width at " + width);
+            double mainLeft = number("return document.querySelector('.tl-main').getBoundingClientRect().left");
+            assertEquals((viewportWidth - mainWidth) / 2, mainLeft, 1.5, "main content is centered at " + width);
+            double sectionWidth = number("return document.querySelector('.tl-tech-body > section').getBoundingClientRect().width");
+            double techWidth = number("return document.querySelector('.tl-tech-body').getBoundingClientRect().width");
+            assertTrue(sectionWidth / techWidth > 0.94, "legacy sections must use the Technical details width at " + width);
             assertNoDocumentHorizontalOverflow();
         }
 
@@ -205,6 +211,8 @@ class HtmlReportReadabilityIT {
         }
 
         driver.get(baseUrl + "/after-0.3.1/pass-light.html");
+        assertTrue(driver.findElement(By.id("technical-details")).getAttribute("open") == null,
+                "Technical details start collapsed");
         assertTrue(driver.findElements(By.cssSelector(".timeline")).size() > 2,
                 "the same generated standalone report must render over local HTTP");
 
@@ -243,6 +251,12 @@ class HtmlReportReadabilityIT {
     }
 
     private void assertFailureContrastOnOpenPage(String label) {
+        WebElement why = driver.findElement(By.cssSelector(".tl-why"));
+        assertTrue(contrast(why.findElement(By.cssSelector(".tl-sentence")), why) >= 4.5, label + " why sentence contrast");
+        assertTrue(contrast(why.findElement(By.cssSelector(".tl-eyebrow")), why) >= 4.5, label + " why heading contrast");
+        assertTrue(contrast(why.findElement(By.cssSelector(".tl-facts dt")), why) >= 4.5, label + " why fact label contrast");
+        WebElement code = why.findElement(By.cssSelector(".tl-code"));
+        assertTrue(contrast(code, code) >= 4.5, label + " why exception contrast");
         WebElement box = driver.findElement(By.cssSelector(".failure-box"));
         js("arguments[0].scrollIntoView({block:'center'})", box);
         WebElement summary = box.findElement(By.cssSelector("summary"));
@@ -320,6 +334,17 @@ class HtmlReportReadabilityIT {
 
     private void open(Path path) {
         driver.get(path.toUri().toString());
+        expandTechnicalDetails();
+    }
+
+    /** Legacy sections live in the collapsed Technical details block since 0.7.0; a native click opens it. */
+    private void expandTechnicalDetails() {
+        List<WebElement> closed = driver.findElements(By.cssSelector("details#technical-details:not([open]) > summary"));
+        if (!closed.isEmpty()) {
+            closed.get(0).click();
+            new WebDriverWait(driver, WAIT).until(ignored ->
+                    driver.findElement(By.id("technical-details")).getAttribute("open") != null);
+        }
     }
 
     private WebElement waitForVisible(By locator) {

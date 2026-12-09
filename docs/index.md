@@ -10,9 +10,9 @@ hide:
 
 <img class="lens-home-logo" src="assets/brand/test-lens-logo-horizontal.png" alt="Test Lens" width="720" height="184">
 
-<span class="lens-release-badge">Current stable release: 0.6.0</span>
+<span class="lens-release-badge">Current stable release: 0.7.0</span>
 
-Version 0.6.0 adds the Automatic Page Health Guard: tests stop within milliseconds when a page never loaded, instead of waiting for an element timeout.
+Version 0.7.0 redesigns the HTML report: a failed test explains itself on the first screen with a "Why it failed" panel, a step waterfall and the failure screenshot.
 
 # Test Lens — Selenium observability and diagnostic evidence
 
@@ -26,7 +26,7 @@ Adopt it gradually: keep your runner, WebDriver factory, Page Objects, raw Selen
 [AI Integration Prompt Builder](ai-assisted-integration.md){ .md-button }
 [Explore capabilities](#product-capabilities){ .md-button }
 
-<small>This source targets versioned release 0.6.0; the production `latest` alias is changed only by the separate documentation publication step. [Read what changes in 0.6.0](whats-new-0.6.0.md) or [browse exact public signatures](reference/public-api-catalog.md).</small>
+<small>This source targets versioned release 0.7.0; the production `latest` alias is changed only by the separate documentation publication step. [Read what changes in 0.7.0](whats-new-0.7.0.md) or [browse exact public signatures](reference/public-api-catalog.md).</small>
 
 </div>
 
@@ -257,7 +257,7 @@ The [AI Integration Builder](ai-assisted-integration.md) creates a version-bound
 
 | Surface | Requirement and boundary |
 |---|---|
-| Base library | Java 17+, the `io.github.test-lens:selenium-test-lens:0.6.0` artifact, and Selenium kept as an explicit consumer dependency. Lens attaches to a caller-owned driver. |
+| Base library | Java 17+, the `io.github.test-lens:selenium-test-lens:0.7.0` artifact, and Selenium kept as an explicit consumer dependency. Lens attaches to a caller-owned driver. |
 | JUnit 5 / TestNG | Optional published adapter artifacts. Use them only when the adapter should own the configured driver/session lifecycle. |
 | Allure | Optional `selenium-test-lens-allure` artifact and an active Allure lifecycle. It publishes finalized evidence; it is not the evidence collector. |
 | React/SPA | Optional `selenium-test-lens-react` artifact. Detection is based on observable DOM states and known markup conventions. |
@@ -267,14 +267,27 @@ The [AI Integration Builder](ai-assisted-integration.md) creates a version-bound
 
 Selector/application tooling artifacts are separately published implementation dependencies in 0.5.1; their technical Java surfaces are not all stable USER API. Compatibility tooling, migration tooling, Selector Lab, examples, and browser-test modules remain unpublished. [See the maintained product capability inventory](maintainers/product-capability-map.md) for the release boundary and evidence behind this overview.
 
-## What's new in 0.6.0
+## What's new in 0.7.0
 
-Release 0.6.0 adds the [Automatic Page Health Guard](features/page-health-guard.md). When a lookup, wait or assertion
+Release 0.7.0 redesigns the [HTML report](observability/reports.md#reading-the-html-report). A failed report
+opens with *Why it failed*: one sentence naming the failed assertion, action or wait and its timeout, the failed step,
+the last passed action, the exception and the failure screenshot. Page Health Guard and sensor final-failure data extend
+the same panel; a failed request from the same step is labeled as a time correlation, never as the cause. A step
+waterfall with filters, Flakiness and Evidence cards and a suite overview of failed, flaky and slowest tests follow.
+Each report remains one self-contained file with light, dark and automatic themes.
+
+![Failed session report in 0.7.0](assets/media/reports-0.7.0/failed-light.png)
+
+[Read the 0.7.0 changes and upgrade guide](whats-new-0.7.0.md) | [Read the changelog](https://github.com/Test-Lens/selenium-test-lens/blob/main/CHANGELOG.md)
+
+## Release 0.6.0
+
+Release 0.6.0 added the [Automatic Page Health Guard](features/page-health-guard.md). When a lookup, wait or assertion
 misses on a page that never loaded, Test Lens ends the operation within milliseconds with the real cause instead of
 waiting for the full timeout. Examples are "This site can't be reached", a refused connection, a certificate error,
 an HTTP 5xx or a lost session.
 
-The guard is on by default and adds no WebDriver command when the page is fine. The release also reports failed waits,
+The guard is on by default and adds no WebDriver command when the page is fine. The release also reported failed waits,
 step durations and cancellations accurately, uses a monotonic clock for timeouts, and is independent of the JVM
 locale. Java 17 and Selenium 4.39.0 remain the baseline, and existing public signatures are unchanged.
 

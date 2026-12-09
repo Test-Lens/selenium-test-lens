@@ -54,7 +54,7 @@ public final class TraceLogSink implements UiTestLensLogSink {
             }
             builder.failure(failure);
         }
-        session.addEvent(builder.build());
+        session.addLogEvent(builder.build());
     }
 
     private static void addTargetAttributes(TraceEvent.Builder builder, UiTestLensLogEntry entry) {
@@ -139,22 +139,8 @@ public final class TraceLogSink implements UiTestLensLogSink {
     }
 
     private static Duration measuredDuration(UiTestLensLogEntry entry) {
-        if (entry.status() != UiTestLensStatus.PASSED && entry.status() != UiTestLensStatus.FAILED) {
-            return Duration.ZERO;
-        }
-        boolean measured = !entry.metadata().getOrDefault("operationId", "").isBlank()
-                || entry.eventType() == UiTestLensEventType.SCREENSHOT_CAPTURE_PASSED
-                || entry.eventType() == UiTestLensEventType.SCREENSHOT_CAPTURE_FAILED
-                || (entry.eventType() == UiTestLensEventType.WAIT
-                        && entry.metadata().containsKey("durationNanos"));
-        if (!measured) return Duration.ZERO;
-        String nanos = entry.metadata().get("durationNanos");
-        if (nanos != null) return duration(nanos);
-        try {
-            return Duration.ofMillis(Math.max(0L, Long.parseLong(entry.metadata().get("durationMs"))));
-        } catch (NumberFormatException ignored) {
-            return Duration.ZERO;
-        }
+        // One shared rule for traces, log reports and the HTML timeline; empty means "not measured".
+        return io.github.testlens.core.trace.export.TraceReportSupport.measuredDuration(entry).orElse(Duration.ZERO);
     }
 
     private static Duration duration(String nanos) {

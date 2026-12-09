@@ -86,7 +86,7 @@ public final class UiExpect {
         this.pageHealth = PageHealthGuard.of(pageHealth);
         this.locator = Objects.requireNonNull(locator, "locator must not be null");
         this.options = options != null ? options : UiAssertionOptions.defaults();
-        this.reporter = new UiAssertionReporter(logger, sourceNavigationEnabled);
+        this.reporter = new UiAssertionReporter(logger, sourceNavigationEnabled, locator.assertionTarget());
         this.redactionPolicy = logger == null ? RedactionPolicy.defaults() : logger.redactionPolicy();
         this.visibilityProbe = visibilityProbe;
         this.elementProbe = elementProbe;
@@ -444,8 +444,9 @@ public final class UiExpect {
                                           boolean valueAssertion,
                                           Supplier<Evaluation> evaluationSupplier) {
         final long started = System.nanoTime();
-        final long deadline = deadlineAfter(started, options.timeout());
-        reporter.started(assertionName, locator.description());
+        final Duration configuredTimeout = options.timeout();
+        final long deadline = deadlineAfter(started, configuredTimeout);
+        reporter.started(assertionName, locator.description(), configuredTimeout);
         int attempts = 0;
         Evaluation lastEvaluation = Evaluation.notReady(UiAssertionFailureReason.UNKNOWN, "", "Assertion has not run yet");
         PageHealthGuard.Checkpoint health = pageHealth == null ? null
@@ -495,9 +496,9 @@ public final class UiExpect {
                                 : lastEvaluation.failureReason(),
                         locator.description(), expectedPreview, lastEvaluation.actualPreview(), attempts,
                         elapsedSince(started), timeoutMessage(lastEvaluation, lastException, valueAssertion)));
-                reporter.failed(result);
+                UiAssertionError error = reporter.failure(result);
                 decorate(HighlightState.FAILURE);
-                UiAssertionError error = new UiAssertionError(result);
+
                 error.initCause(new TimeoutException(
                         timeoutMessage(lastEvaluation, lastException, valueAssertion), lastException));
                 throw error;
@@ -551,9 +552,9 @@ public final class UiExpect {
         UiAssertionResult result = safe(UiAssertionResult.failed(assertionName, evaluation.failureReason(),
                 locator.description(), expectedPreview, evaluation.actualPreview(), attempts,
                 elapsedSince(started), evaluation.message()));
-        reporter.failed(result);
+        UiAssertionError error = reporter.failure(result);
         decorate(HighlightState.FAILURE);
-        UiAssertionError error = new UiAssertionError(result);
+
         if (cause != null) error.initCause(cause);
         return error;
     }

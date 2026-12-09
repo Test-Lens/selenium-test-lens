@@ -1,5 +1,8 @@
 package io.github.testlens.core.trace.export;
 
+import io.github.testlens.core.logging.UiTestLensEventType;
+import io.github.testlens.core.logging.UiTestLensLogEntry;
+import io.github.testlens.core.logging.UiTestLensStatus;
 import io.github.testlens.core.trace.TraceArtifact;
 import io.github.testlens.core.trace.TraceArtifactType;
 import io.github.testlens.core.trace.TraceEvent;
@@ -11,7 +14,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 public final class TraceReportSupport {
     public static final String SCHEMA_VERSION = "1.0";
@@ -167,6 +172,98 @@ public final class TraceReportSupport {
             return Files.size(path);
         } catch (Exception e) {
             return -1;
+        }
+    }
+
+    /**
+     * Returns the measured duration carried by one structured log entry, or empty when the entry has no
+     * measurement. This is the single duration rule shared by {@code TraceLogSink}, {@code HtmlLogExporter}
+     * and the HTML report: only terminal (PASSED or FAILED) entries of a measured operation are measured.
+     * An operation is measured when it has an operation ID, is a screenshot capture, or is a wait that
+     * carries {@code durationNanos}. Non-terminal entries and descriptive values such as animation
+     * settings are never treated as elapsed time. An empty result is not the same as a measured 0 ms.
+     *
+     * @param entry structured log entry, may be null
+     * @return the measured duration, or empty when the entry carries no measurement
+     * @since 0.7.0
+     */
+    public static Optional<Duration> measuredDuration(UiTestLensLogEntry entry) {
+        if (entry == null) return Optional.empty();
+        return measuredDuration(entry.eventType(), entry.status(), entry.metadata());
+    }
+
+    /**
+     * Reports whether an event's duration is a real measurement. A positive duration is always measured.
+     * Events projected from structured log entries follow {@link #measuredDuration(UiTestLensLogEntry)};
+     * other events are measured when they are terminal (PASSED, FAILED, ERROR or SKIPPED). Reports show
+     * a missing measurement as {@code -} instead of a misleading {@code 0 ms}.
+     *
+     * @param event trace event, may be null
+     * @return whether the event carries a measured duration, including a measured 0 ms
+     * @since 0.7.0
+     */
+    public static boolean hasMeasuredDuration(TraceEvent event) {
+        if (event == null) return false;
+        if (event.duration() != null && !event.duration().isZero() && !event.duration().isNegative()) return true;
+        Map<String, String> attributes = event.attributes();
+        String explicit = attributes.get(DURATION_MEASURED_ATTRIBUTE);
+        if (explicit != null) return Boolean.parseBoolean(explicit);
+        String logType = attributes.get("uiEventType");
+        if (logType != null) {
+            Map<String, String> metadata = new java.util.HashMap<>();
+            attributes.forEach((key, value) -> {
+                if (key != null && key.startsWith("metadata.")) metadata.put(key.substring("metadata.".length()), value);
+            });
+            return measuredDuration(enumValue(UiTestLensEventType.class, logType),
+                    enumValue(UiTestLensStatus.class, attributes.get("logStatus")), metadata).isPresent();
+        }
+        if (attributes.containsKey("eventType") && attributes.containsKey("semanticCategory")) {
+            // A log-file projection without an explicit measurement marker carries no measurement.
+            return false;
+        }
+        TraceStatus status = event.status();
+        return status == TraceStatus.PASSED || status == TraceStatus.FAILED
+                || status == TraceStatus.ERROR || status == TraceStatus.SKIPPED;
+    }
+
+    /**
+     * Attribute written by log-file projections to record whether the entry carried a measurement.
+     *
+     * @since 0.7.0
+     */
+    public static final String DURATION_MEASURED_ATTRIBUTE = "durationMeasured";
+
+    private static Optional<Duration> measuredDuration(UiTestLensEventType type, UiTestLensStatus status,
+                                                       Map<String, String> metadata) {
+        if (status != UiTestLensStatus.PASSED && status != UiTestLensStatus.FAILED) return Optional.empty();
+        Map<String, String> values = metadata == null ? Map.of() : metadata;
+        String nanos = values.get("durationNanos");
+        boolean measuredOperation = !values.getOrDefault("operationId", "").isBlank()
+                || type == UiTestLensEventType.SCREENSHOT_CAPTURE_PASSED
+                || type == UiTestLensEventType.SCREENSHOT_CAPTURE_FAILED
+                || (type == UiTestLensEventType.WAIT && nanos != null);
+        if (!measuredOperation) return Optional.empty();
+        if (nanos != null) return nonNegative(nanos, false);
+        return nonNegative(values.get("durationMs"), true);
+    }
+
+    private static Optional<Duration> nonNegative(String value, boolean millis) {
+        if (value == null || value.isBlank() || value.length() > 19) return Optional.empty();
+        try {
+            long amount = Long.parseLong(value.trim());
+            if (amount < 0) return Optional.of(Duration.ZERO);
+            return Optional.of(millis ? Duration.ofMillis(amount) : Duration.ofNanos(amount));
+        } catch (NumberFormatException ignored) {
+            return Optional.empty();
+        }
+    }
+
+    private static <E extends Enum<E>> E enumValue(Class<E> type, String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            return Enum.valueOf(type, value);
+        } catch (IllegalArgumentException ignored) {
+            return null;
         }
     }
 

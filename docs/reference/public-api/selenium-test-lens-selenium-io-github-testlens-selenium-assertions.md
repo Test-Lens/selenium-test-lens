@@ -17,6 +17,7 @@ Generated binary-surface details. For behavior and examples, return to the [func
 
 ```java
 public io.github.testlens.selenium.assertions.UiAssertionError(io.github.testlens.selenium.assertions.UiAssertionResult)
+public java.lang.String assertionOperationId()
 public io.github.testlens.selenium.assertions.UiAssertionResult result()
 ```
 

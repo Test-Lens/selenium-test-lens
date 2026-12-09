@@ -211,15 +211,19 @@ class NetworkReportCorrectnessTest {
                     .executeScript("return document.body.textContent"));
             assertSafe(rendered, secret);
             assertTrue(rendered.contains(failed ? "FAILED" : "PASSED"));
-            @SuppressWarnings("unchecked")
-            List<String> rows = (List<String>) ((JavascriptExecutor) driver).executeScript(
-                    "return Array.from(document.querySelectorAll('tr'), row => row.textContent)");
             // The documented report/log preview uses a sanitized path; the network export retains the full URL.
             Map<String, Long> expectedRows = multiset(journal.stream()
                     .map(item -> item.method + " " + item.path + " \u2192 " + item.status).toList());
-            expectedRows.forEach((preview, count) -> assertEquals(count.longValue(),
-                    rows.stream().filter(row -> row.contains(preview)).count(),
-                    "HTML must show every response method, path and status exactly once"));
+            // Each response appears exactly once in each view: as a row label in the step waterfall (every redirect
+            // hop has its own row) and as a row of the detailed timeline. Expandable attribute lists are not labels.
+            for (String view : List.of("tr.tl-row .tl-op-name", "tr.timeline-event-row")) {
+                @SuppressWarnings("unchecked")
+                List<String> rows = (List<String>) ((JavascriptExecutor) driver).executeScript(
+                        "return Array.from(document.querySelectorAll(arguments[0]), row => row.textContent)", view);
+                expectedRows.forEach((preview, count) -> assertEquals(count.longValue(),
+                        rows.stream().filter(row -> row.contains(preview)).count(),
+                        "HTML must show every response method, path and status exactly once in " + view));
+            }
             for (NetworkEvent event : events) {
                 if (event.request() != null) assertTrue(rendered.contains(event.request().id()),
                         "HTML must retain request correlation identifiers");

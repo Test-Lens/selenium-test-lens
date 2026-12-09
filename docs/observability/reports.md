@@ -17,15 +17,110 @@ Path htmlReport = result.htmlReport();
 Path jsonReport = result.jsonReport();
 ```
 
-Open the returned HTML path in a browser to inspect the status, timeline, failures, evidence, and the dedicated `Flakiness` section. Feed the JSON path to reporting or archival tooling when structured data is required. On failure, call `finishFailed(Throwable)` with the original exception; for an aborted or skipped test, call `finishSkipped(reason)`.
+Open the returned HTML path in a browser to inspect the status, the failure explanation, the steps, the evidence and the dedicated `Flakiness` section (see [Reading the HTML report](#reading-the-html-report)). Feed the JSON path to reporting or archival tooling when structured data is required. On failure, call `finishFailed(Throwable)` with the original exception; for an aborted or skipped test, call `finishSkipped(reason)`.
 
 All three facade finalizers—`finishPassed()`, `finishFailed(Throwable)`, and `finishSkipped(String)`—attempt per-session `trace.json` and `report.html`. One caller owns the complete pipeline; concurrent callers wait and receive the same fully built result, while later calls reuse it without rewriting either report or recreating evidence. The reports retain the first `PASSED`, `FAILED`, or `SKIPPED` outcome, and a skip reason is stored on the single `SESSION_FINISHED` event. Each export is best effort: its `Path` can be null and the error appears in `TestLensFinalizationResult.diagnosticFailures()` without changing the session status.
 
 The session JSON always contains a top-level `flakiness` object with `flakyCandidate`, `totalRetries`, `timeLostMs`, `policy`, `policyTriggered`, `byAction`, `byLocator`, and `byException`. HTML renders the same data neutrally for zero retries, as information for `REPORT_ONLY`, as a warning for `WARN`, and as a failure for a triggered fail policy. The destination is derived from the session output configuration. See [Flakiness and retry outcomes](flakiness.md), [session lifecycle and finalization](../reference/test-lens.md#creation-and-lifecycle), and [`TestLensOptions`](../reference/configuration.md#testlensoptions).
 
-For final `FAILED`, HTML also contains a `Failure bundle` section linking the predictable ZIP and listing every component status, size, path, or collection error. The ZIP is assembled after final trace/report exports, so it contains their final versions without recursively containing itself. See [Failure bundles](failure-bundles.md).
+For final `FAILED`, HTML also contains an `Evidence` card and, in Technical details, a `Failure bundle` section linking the predictable ZIP and listing every component status, size, path, or collection error. The ZIP is assembled after final trace/report exports, so it contains their final versions without recursively containing itself. See [Failure bundles](failure-bundles.md).
 
 Completed reports stay local unless application or teardown code explicitly invokes `ReportUploader`. The uploader streams exactly one completed ZIP after finalization, without appending trace events or requiring a live WebDriver. See [Report upload](report-upload.md) for the HTTP, idempotency, retry, proxy, and receiver contract.
+
+## Reading the HTML report
+
+Since 0.7.0 the session report answers the first question before it shows the details. The page is one self-contained
+HTML file with inline CSS, an inline SVG logo and favicon, and no font, CDN or network request. It reads the same over
+`file://` and HTTP, and it stays readable with JavaScript disabled.
+
+![Failed session report with the Why it failed panel, the step waterfall, Flakiness and Evidence](../assets/media/reports-0.7.0/failed-light.png)
+
+From top to bottom a failed report shows:
+
+- **Header.** The status, the test name and one line with the total duration, the browser and Selenium version, the
+  test runner, the start time and the number of recovery retries. Browser, Selenium and runner values are read once
+  when the session starts and are omitted when they are unknown.
+- **Why it failed.** One sentence that names the failed assertion, action or wait and its timeout, followed by the
+  failed step, the last passed action, the exception and the failure screenshot with a **With HUD** / **Clean**
+  switch. When the [Page Health Guard](../features/page-health-guard.md) stopped the operation, the panel names the
+  unhealthy page, its category, confidence and detection source. For a [sensor session](#sensor-final-failure) it adds
+  the full step path and whether the final exception is confirmed to belong to the failed assertion.
+- **First failed request.** A failed HTTP request from the same step is shown with the note *Time correlation only, not
+  a confirmed cause*. Test Lens never presents such a request as the reason for the failure.
+- **Steps.** One row per step and per operation. Events that share an operation ID (start, locator resolution, retries
+  and the result) form a single row. The waterfall bar is drawn from the measured duration on the session time axis.
+  An operation without a measurement shows a dash instead of `0 ms`. The **All**, **Failures**, **Retries** and
+  **Network** chips filter the rows, and a step can be collapsed.
+- **Flakiness.** Recovery retries, the time they cost, a short description of what was retried and the outcome policy.
+- **Evidence.** The [failure bundle](failure-bundles.md) components with **Captured** or **Off**, linked when the file
+  exists next to the report. **Download evidence (.zip)** in the top bar links the archive.
+- **Technical details.** Collapsed by default. It keeps every section of earlier reports: session metadata, trace
+  completeness, summary cards, sensor diagnostics, the flakiness table, failure-bundle components, failure summary,
+  event type summary, the full timeline with event attributes, steps, artifacts and the raw JSON.
+
+**Copy failure summary** copies a plain-text version of the explanation. Passed and skipped reports show the result line
+and, when screenshots were captured, a screenshot gallery above the steps. Each screenshot also appears as a thumbnail
+in the row of the step that took it.
+
+![Passed session report with a screenshot gallery and thumbnails in the step rows](../assets/media/reports-0.7.0/passed-screenshots-light.png)
+
+The suite report (`exportSuite`) shows the overall status with failed, flaky, passed and skipped counts, the failed tests
+with their explanation and failed step, flaky tests with the retried actions, the five slowest tests and a sortable
+table of all tests. A test is *flaky* when it passed after at least one recovery retry. The per-session details remain
+under **Technical details**, and the test links jump to them.
+
+![Suite report with failed, flaky and slowest tests](../assets/media/reports-0.7.0/suite-light.png)
+
+All three themes use the same layout. `LIGHT` and `DARK` are fixed, and `AUTO` (the default) follows
+`prefers-color-scheme`. Below 980 px the side column moves under the steps, and below 640 px the steps table drops
+the thumbnails and, under 480 px, the waterfall column, so it fits a 375 px phone screen without horizontal scrolling.
+Printing opens all collapsed sections.
+
+![The same failed report in the dark theme](../assets/media/reports-0.7.0/failed-dark.png)
+
+### Report options
+
+Every `TraceHtmlExportOptions` setting still applies:
+
+| Option | Effect in the 0.7.0 layout |
+| --- | --- |
+| `title` | Browser title and the first crumb of the top bar. |
+| `includeJsonPayload` | Raw JSON block in Technical details. |
+| `includeArtifacts` | Failure screenshot, gallery, row thumbnails and the artifact table. |
+| `includeArtifactPreview` | Inline images. When off, screenshots are listed as links. |
+| `includeStackTraces` | Stack frame under the exception and the collapsible full stack trace, when the failure carries one. |
+| `includeAttributes` | Expandable attributes of each operation row and of timeline events. |
+| `collapsePassedEvents` | Passed steps start collapsed in the steps table. |
+| `groupTimelineByCategory`, `includeDurationSummary` | Legacy timeline and summary in Technical details. |
+| `includeEventTypeSummary`, `includeFailureSummary` | The corresponding sections in Technical details. |
+| `compactTimeline` | Plain operation names without attribute disclosures. |
+| `theme` | `LIGHT`, `DARK` or `AUTO`. |
+| `maxMessageLength` | Length of messages and the exception text in Why it failed. |
+
+Trace events do not store stack traces, so automatic session reports show the exception line without a stack frame.
+
+### Sensor final failure
+
+A session marked with `UiTestLensSession.markSensor(SensorMetadata)` gets a passive final-failure description after it
+fails. `session.sensorFailure()` returns a `SensorFailure` with:
+
+- `correlation()`: `CONFIRMED` only when the final exception carries a unique reference to a retained terminal
+  assertion event, otherwise `UNKNOWN` with a `reason()` such as `NO_ASSERTION_REFERENCE`;
+- `assertion()`: the assertion operation, its outcome (`FAILED` or `TIMED_OUT`), the author label and its origin,
+  and the elapsed time;
+- `configuredTimeout()`, `step()`, `stepPath()` and `stepPathComplete()`.
+
+`session.sensorDiagnostics()` summarizes the retained evidence per kind: steps, locator and native operations,
+assertions, assertion polling, recovery retries and technical observations. The counts are events, not operations or
+test coverage. A missing event does not prove that code did not run, because raw Selenium, external JavaScript and
+JUnit or TestNG assertions may be unobserved. `traceAvailability()` tells how complete the retained trace is:
+`IN_PROGRESS` for an active session, `INCOMPLETE` when the recorder reported loss or truncation, `SUMMARY_ONLY` when
+retention discarded passed-session detail, `NO_RECORDED_LOSS` when no loss was reported, and `UNKNOWN` when the
+information is unavailable. Both snapshots never copy raw exceptions,
+selectors, expected or actual values. The HTML report uses them in **Why it failed** and shows the full tables in
+Technical details. Ordinary sessions return empty and render as before.
+
+![Sensor session report with the confirmed failed assertion and its step path](../assets/media/reports-0.7.0/sensor-light.png)
 
 The automatic failure-bundle section and hardened exactly-once facade finalization were added in 0.2.0. Session HTML/JSON reports were already available in 0.1.0.
 
@@ -48,7 +143,7 @@ TraceHtmlExporter()
 
 Export overloads cover a single session and suites, returning HTML strings or writing explicit/default paths. Pass `TraceHtmlExportOptions` to the corresponding option-bearing `export(...)`, `exportTo(...)`, `exportToDefault(...)`, `exportSuite(...)`, `exportSuiteTo(...)`, or `exportSuiteToDefault(...)` overload. Options control title, embedded JSON, artifacts, stack traces, attributes, grouping/summary sections, previews, compact mode, theme, and maximum message length.
 
-The standalone HTML has no external runtime dependency and works from `file://` as well as an HTTP server. Its main sections use the available viewport; long values stay inside their cards, code blocks, or table regions instead of widening the document. Event attributes are controlled from the event row and rendered in a full-width row below it. The control exposes `aria-expanded`/`aria-controls`, works from the keyboard, and uses report-scoped identifiers in suites. With JavaScript blocked, the native attribute `<details>` content remains present and operable.
+The standalone HTML has no external runtime dependency and works from `file://` as well as an HTTP server. The layout is described in [Reading the HTML report](#reading-the-html-report). Inside Technical details, the sections use the available viewport; long values stay inside their cards, code blocks, or table regions instead of widening the document. Event attributes are controlled from the event row and rendered in a full-width row below it. The control exposes `aria-expanded`/`aria-controls`, works from the keyboard, and uses report-scoped identifiers in suites. With JavaScript blocked, the native attribute `<details>` content remains present and operable.
 
 An overflowing timeline has its own bounded vertical region with sticky column headings and native scrolling. A progressively enhanced horizontal scrollbar follows the overflowing timeline currently visible in the viewport and synchronizes `scrollLeft` in both directions. It hides when no visible timeline overflows, responds to resize/zoom and opened details, and leaves the native scrollbar as a fallback. LIGHT, DARK, and AUTO use the same semantic surfaces; AUTO follows `prefers-color-scheme` changes without regenerating or reloading the report.
 

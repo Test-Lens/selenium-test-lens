@@ -52,6 +52,7 @@ public final class UiLocator {
     private final WebDriver driver;
     private final JsOverlayDebug overlay;
     private final UiLocatorDescription description;
+    private final TargetDescriptor assertionTarget;
     private final UiLocatorOptions options;
     private final UiLocatorResolver resolver;
     private final PageHealthGuard pageHealth;
@@ -74,14 +75,51 @@ public final class UiLocator {
 
     UiLocator(WebDriver driver, By by, String label, JsOverlayDebug overlay,
               UiLocatorOptions options, OverlayLogger logger, LongSupplier nanoTicker) {
+        this(driver, by, label, overlay, options, logger, nanoTicker, explicitAssertionTarget(label));
+    }
+
+    private UiLocator(WebDriver driver, By by, String label, JsOverlayDebug overlay,
+                      UiLocatorOptions options, OverlayLogger logger, LongSupplier nanoTicker,
+                      TargetDescriptor assertionTarget) {
         this.driver = Objects.requireNonNull(driver, "driver must not be null");
         this.overlay = Objects.requireNonNull(overlay, "overlay must not be null");
         this.description = UiLocatorDescription.of(by, label);
+        this.assertionTarget = assertionTarget;
         this.options = options != null ? options : UiLocatorOptions.defaults();
         this.pageHealth = PageHealthGuard.of(overlay.pageHealth());
         this.resolver = new UiLocatorResolver(driver, pageHealth, description.displayName());
         this.logger = logger != null ? logger : OverlayLogger.noop();
         this.nanoTicker = nanoTicker == null ? System::nanoTime : nanoTicker;
+    }
+
+    /**
+     * Internal integration factory for a generated display description. The description is preserved,
+     * but is not reported as an assertion target name explicitly supplied by a test author.
+     * @since 0.7.0
+     */
+    public static UiLocator withGeneratedDescription(WebDriver driver, By by, String displayLabel,
+                                                     JsOverlayDebug overlay, UiLocatorOptions options,
+                                                     OverlayLogger logger) {
+        return new UiLocator(driver, by, displayLabel, overlay, options, logger, System::nanoTime,
+                TargetDescriptor.none().withMetadata("labelProvenance", "GENERATED"));
+    }
+
+    /**
+     * Returns assertion diagnostic input without resolving an element. Only a separately known user
+     * label is included; emitted copies cross the existing logger/session redaction boundary.
+     * @since 0.7.0
+     */
+    public TargetDescriptor assertionTarget() { return assertionTarget; }
+
+    private static TargetDescriptor explicitAssertionTarget(String label) {
+        String value = label == null ? "" : label.trim();
+        return value.isBlank() ? TargetDescriptor.none().withMetadata("labelProvenance", "NONE")
+                : TargetDescriptor.label(value).withMetadata("labelProvenance", "EXPLICIT_USER");
+    }
+
+    private TargetDescriptor inheritedAssertionTarget() {
+        return assertionTarget.label() == null || assertionTarget.label().isBlank() ? assertionTarget
+                : assertionTarget.withMetadata("labelProvenance", "INHERITED_USER");
     }
 
     /**
@@ -329,13 +367,16 @@ public final class UiLocator {
      * {@code //}. The parent itself is not a descendant.
      */
     public UiLocator locator(By descendant) {
-        return locator(descendant, description() + " >> " + safePreview(String.valueOf(descendant)));
+        Objects.requireNonNull(descendant, "descendant locator must not be null");
+        return new UiLocator(driver, CompositeBy.descendants(by(), descendant),
+                description() + " >> " + safePreview(String.valueOf(descendant)), overlay, options, logger, nanoTicker,
+                TargetDescriptor.none().withMetadata("labelProvenance", "GENERATED"));
     }
 
     /** Returns the same scoped descendant query as {@link #locator(By)} with a diagnostic label. */
     public UiLocator locator(By descendant, String label) {
         Objects.requireNonNull(descendant, "descendant locator must not be null");
-        return derived(CompositeBy.descendants(by(), descendant), label);
+        return new UiLocator(driver, CompositeBy.descendants(by(), descendant), label, overlay, options, logger, nanoTicker);
     }
 
     /**
@@ -344,7 +385,9 @@ public final class UiLocator {
      */
     public UiLocator locator(UiLocator descendant) {
         requireSameDriver(descendant);
-        return locator(descendant.by(), description() + " >> " + descendant.description());
+        return new UiLocator(driver, CompositeBy.descendants(by(), descendant.by()),
+                description() + " >> " + descendant.description(), overlay, options, logger, nanoTicker,
+                descendant.inheritedAssertionTarget());
     }
 
     /** Filters the current collection by exact visible text at this pipeline stage. */
@@ -558,7 +601,7 @@ public final class UiLocator {
     }
 
     private UiLocator derived(By query, String label) {
-        return new UiLocator(driver, query, label, overlay, options, logger, nanoTicker);
+        return new UiLocator(driver, query, label, overlay, options, logger, nanoTicker, inheritedAssertionTarget());
     }
 
     private void requireSameDriver(UiLocator descendant) {

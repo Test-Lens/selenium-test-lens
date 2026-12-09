@@ -81,8 +81,11 @@ class TraceHtmlExporterTest {
                 .build());
 
         assertTrue(html.contains("color-scheme:light"));
-        assertTrue(html.contains("--bg:#f5f7fb"));
-        assertTrue(html.contains("--panel:#ffffff"));
+        assertTrue(html.contains("--page:#f4f5f7"));
+        assertTrue(html.contains("--card:#ffffff"));
+        assertTrue(html.contains("--text:#18202e"));
+        assertTrue(html.contains("--link:#1a6bf5"));
+        assertFalse(html.contains("color-scheme:dark"));
     }
 
     @Test
@@ -92,8 +95,10 @@ class TraceHtmlExporterTest {
                 .build());
 
         assertTrue(html.contains("color-scheme:dark"));
-        assertTrue(html.contains("--bg:#070b12"));
-        assertTrue(html.contains("--panel:#101722"));
+        assertTrue(html.contains("--page:#0f141b"));
+        assertTrue(html.contains("--card:#161c24"));
+        assertTrue(html.contains("--logo-navy:#e6eaf0"), "navy logo parts switch to a light color");
+        assertFalse(html.contains("color-scheme:light;"));
     }
 
     @Test
@@ -104,8 +109,8 @@ class TraceHtmlExporterTest {
 
         assertTrue(html.contains("@media (prefers-color-scheme: dark)"));
         assertTrue(html.contains("@media (prefers-color-scheme: dark){:root{"));
-        assertTrue(html.contains("--bg:#f5f7fb"));
-        assertTrue(html.contains("--bg:#070b12"));
+        assertTrue(html.contains("--page:#f4f5f7"));
+        assertTrue(html.contains("--page:#0f141b"));
     }
 
     @Test
@@ -168,8 +173,8 @@ class TraceHtmlExporterTest {
                 .theme(HtmlReportTheme.LIGHT)
                 .build());
 
-        assertFalse(html.contains("max-width:1240px"));
-        assertTrue(html.contains("body&gt;section") || html.contains("body>section"));
+        assertTrue(html.contains(".tl-main{max-width:1240px"), "content is capped at 1240px");
+        assertTrue(html.contains(".tl-tech-body>section"));
         assertTrue(html.contains(".failure-box{min-width:0"));
         assertTrue(html.contains("color:var(--code-text)"));
         assertTrue(html.contains(".failure-box .details summary"));

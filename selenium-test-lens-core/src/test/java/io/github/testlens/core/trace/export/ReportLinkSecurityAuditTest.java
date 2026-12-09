@@ -10,8 +10,13 @@ class ReportLinkSecurityAuditTest {
         session.attachUrl("script", TraceArtifactType.CUSTOM_URL, "javascript:alert(1)");
         session.attachUrl("data", TraceArtifactType.CUSTOM_URL, "data:text/html,<script>alert(1)</script>");
         var html = session.exportHtml();
+        // The branded favicon is the only data: URI the report may contain, and it must be exactly the inline SVG mark.
+        assertEquals(1, html.split(java.util.regex.Pattern.quote(ReportBranding.FAVICON_LINK), -1).length - 1);
+        assertTrue(ReportBranding.FAVICON_DATA_URI.startsWith("data:image/svg+xml;base64,"));
+        var withoutFavicon = html.replace(ReportBranding.FAVICON_LINK, "");
         assertFalse(html.contains("href=\"javascript:"));
-        assertFalse(html.contains("href=\"data:"));
+        assertFalse(withoutFavicon.contains("href=\"data:"));
+        assertFalse(withoutFavicon.contains("src=\"data:"));
         assertTrue(html.contains("javascript:"));
     }
     @Test void webArtifactUrlsStayClickableAndEscaped() {
