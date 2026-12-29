@@ -98,7 +98,7 @@
     <meta name="test-lens-docs-public-root" content="https://test-lens.github.io/selenium-test-lens/">
     <meta name="test-lens-docs-source-kind" content="development">
     <meta name="test-lens-docs-release-status" content="published">
-    <meta name="test-lens-docs-source-revision" content="10c08f5693d7ae18781616b3a2d577951c460e00">
+    <meta name="test-lens-docs-source-revision" content="12c23e8eb4014cba9f2ee17165d3d32cc621a08f">
   
 
   </head>
@@ -3582,6 +3582,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#browserprofilecleanupit-next-to-a-second-chrome-suite" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BrowserProfileCleanupIT next to a second Chrome suite
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#path-length-on-windows" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3619,6 +3630,28 @@
     <span class="md-ellipsis">
       
         Not covered
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#publication-receipts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Publication receipts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-release-consumer-smoke-2026-12-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-release consumer smoke (2026-12-29)
       
     </span>
   </a>
@@ -4603,6 +4636,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#browserprofilecleanupit-next-to-a-second-chrome-suite" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        BrowserProfileCleanupIT next to a second Chrome suite
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#path-length-on-windows" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -4646,6 +4690,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#publication-receipts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Publication receipts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-release-consumer-smoke-2026-12-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-release consumer smoke (2026-12-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4679,7 +4745,8 @@
 <h1 id="test-lens-071-production-release">Test Lens 0.7.1 production release<a class="headerlink" href="#test-lens-071-production-release" title="Permanent link">&para;</a></h1>
 <p>This document records the release process and the pre-publication evidence for <strong>Selenium Test Lens 0.7.1 —
 Diagnostics that say what they saw</strong>. 0.7.1 follows 0.7.0 directly.</p>
-<p><strong>Status: release candidate.</strong> The publication receipts are added after publication.</p>
+<p><strong>Status: published on 2026-12-29.</strong> The owner published the deployment of the release source <code>10c08f56</code>. The
+publication receipts are listed at the end of this document.</p>
 <h2 id="scope">Scope<a class="headerlink" href="#scope" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -4742,7 +4809,7 @@ publication receipts.</p>
 </tr>
 <tr>
 <td>Browser suite, Chrome 158</td>
-<td>195 tests, 0 failures, 21 skipped</td>
+<td>195 tests, 21 skipped; 2 failures in <code>BrowserProfileCleanupIT</code> while a second Chrome suite ran next to it, see below</td>
 </tr>
 <tr>
 <td><code>NetworkBiDiBrowserIT</code> repeated</td>
@@ -4758,6 +4825,12 @@ publication receipts.</p>
 </tr>
 </tbody>
 </table>
+<h3 id="browserprofilecleanupit-next-to-a-second-chrome-suite"><code>BrowserProfileCleanupIT</code> next to a second Chrome suite<a class="headerlink" href="#browserprofilecleanupit-next-to-a-second-chrome-suite" title="Permanent link">&para;</a></h3>
+<p>The last local run executed two halves of the Chrome suite at the same time. Two tests of <code>BrowserProfileCleanupIT</code>
+failed because they found a new <code>scoped_dir*</code> directory in the shared temporary directory of the machine. The test
+compares that whole directory before and after, so it also sees directories of other ChromeDriver processes. Run
+without another Chrome suite, the class passed 6 of 6 tests in repeated runs, and the complete hosted Chrome suite
+passed. The test and the product were not changed.</p>
 <h3 id="path-length-on-windows">Path length on Windows<a class="headerlink" href="#path-length-on-windows" title="Permanent link">&para;</a></h3>
 <p><code>ReportPortabilityIT</code> failed in Chrome and Firefox when the project was tested from a deeply nested copy. The packaged
 screenshots existed, but their paths had 296 characters, and a Windows browser opens at most 259. The nesting of that
@@ -4828,6 +4901,109 @@ took 0, 256 and 779 ms, which is the backoff.</p>
 <h3 id="not-covered">Not covered<a class="headerlink" href="#not-covered" title="Permanent link">&para;</a></h3>
 <p>No run against BrowserStack or another hosted provider was made. The unanswered <code>session.subscribe</code> that motivated the
 availability policy was reproduced only with a simulated endpoint.</p>
+<h3 id="publication-receipts">Publication receipts<a class="headerlink" href="#publication-receipts" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Receipt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Release source</td>
+<td><code>10c08f5693d7ae18781616b3a2d577951c460e00</code>, the merge of <a href="https://github.com/Test-Lens/selenium-test-lens/pull/9">PR #9</a>. Its tree is identical to the PR head <code>4e146d50</code>.</td>
+</tr>
+<tr>
+<td>Hosted checks on the PR head</td>
+<td>CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52547781926">52547781926</a>: every blocking job passed, including Windows / Chrome 157, both browser suites and the Maven and Gradle consumers on JDK 17 and 21. Both non-blocking Chrome 158 canaries failed.</td>
+</tr>
+<tr>
+<td>Hosted checks on the release source</td>
+<td>CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52550844436">52550844436</a>, Documentation <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52550844453">52550844453</a> and Release Check <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52550851035">52550851035</a>: success. The non-blocking Chrome 158 canary passed locally and failed through Grid.</td>
+</tr>
+<tr>
+<td>Chrome 158 canaries</td>
+<td>They run a raw protocol probe without Test Lens. In the PR run, the raw BiDi responses disagreed with the controlled server at one redirect of each probe, which matches the known redirect-hop defect.</td>
+</tr>
+<tr>
+<td>Signing</td>
+<td>Built with JDK 17.0.20 and the <code>central-release</code> profile from a clean worktree at the release source, with key <code>7C21B14451B2C876E87796C2723272178ED7A876</code> (gpg-agent and pinentry; no passphrase stored)</td>
+</tr>
+<tr>
+<td>Central deployment</td>
+<td><code>b90d9479-b911-4f6e-b867-7e0f427aedef</code>: VALIDATED with <code>autoPublish=false</code>, then published by the owner in the Central Portal</td>
+</tr>
+<tr>
+<td>Uploaded bundle</td>
+<td>SHA-256 <code>509d3316616ef07f18742babfe9a24d177f948cc013c88e4b0e8d954ee1be840</code></td>
+</tr>
+<tr>
+<td>Public artifacts</td>
+<td>16 coordinates under <code>io.github.test-lens</code>, the same set as 0.7.0. All 366 files downloaded from <code>repo1.maven.org</code> are byte-identical with the uploaded bundle.</td>
+</tr>
+<tr>
+<td>Artifact checks</td>
+<td>61/61 signatures valid against the full fingerprint; 244/244 checksums valid; 16/16 POMs at 0.7.1; 15 JARs with maximum class-file major 61 (Java 17); <code>maven-metadata.xml</code> reports <code>release</code> 0.7.1 for all 16 coordinates</td>
+</tr>
+<tr>
+<td>Tag</td>
+<td>Signed annotated tag <a href="https://github.com/Test-Lens/selenium-test-lens/tree/v0.7.1"><code>v0.7.1</code></a> on the release source. Its signature is valid for the full fingerprint above. GitHub shows <code>unknown_key</code>, as for 0.6.0 and 0.7.0, because the public key is not registered there.</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td>Documentation run <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52559021672">52559021672</a> published <code>/0.7.1/</code> with the <code>latest</code> alias (<code>gh-pages</code> <code>c2edd1c7</code>).</td>
+</tr>
+<tr>
+<td>Pages deployment</td>
+<td>As with 0.6.0 and 0.7.0, the Pages deployment of the tag run reused build version <code>10c08f56</code>, which had already been deployed from <code>main</code>. Pages kept serving the earlier tree, and <code>/0.7.1/</code> returned 404. The next deployment from <code>main</code> serves the complete <code>gh-pages</code> tree.</td>
+</tr>
+<tr>
+<td>GitHub Release</td>
+<td><a href="https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.1">Selenium Test Lens 0.7.1 — Diagnostics that say what they saw</a></td>
+</tr>
+<tr>
+<td>Post-release consumer smoke</td>
+<td>See the next section</td>
+</tr>
+</tbody>
+</table>
+<h3 id="post-release-consumer-smoke-2026-12-29">Post-release consumer smoke (2026-12-29)<a class="headerlink" href="#post-release-consumer-smoke-2026-12-29" title="Permanent link">&para;</a></h3>
+<p>The three consumer projects resolved 0.7.1 from Maven Central only: an empty local repository per Maven run, an empty
+<code>GRADLE_USER_HOME</code> per Gradle run, no mirrors and no local installation. All 62 resolved Test Lens JAR and POM files are
+byte-identical with the published bundle. Tests ran on Windows with JDK 17 and local headless Chrome 158.</p>
+<table>
+<thead>
+<tr>
+<th>Consumer</th>
+<th>Selenium 4.39.0</th>
+<th>Selenium 4.55.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Maven, JUnit 5 extension and Allure</td>
+<td>15/15 PASS</td>
+<td>15/15 PASS</td>
+</tr>
+<tr>
+<td>Maven, TestNG listener and factory</td>
+<td>2/2 PASS</td>
+<td>2/2 PASS</td>
+</tr>
+<tr>
+<td>Gradle 8.10.2, JUnit 5 and Allure</td>
+<td>15/15 PASS</td>
+<td>15/15 PASS</td>
+</tr>
+</tbody>
+</table>
+<p>The checks of 0.7.0 were kept. New checks cover the Selenium version on the classpath, per-call timeouts, the
+diagnostics of a failed wait, <code>OPTIONAL</code> and <code>REQUIRED</code> with a BiDi session, both policies without one, and a report of
+a test with a long name that is opened in the browser after it was moved and after its Failure Bundle was unzipped.</p>
+<p>The same Maven consumers ran against the staged files before publication. The first run failed in the report check: it
+asked whether every image was loaded without waiting for lazy thumbnails. The check now requests every image and then
+asserts that none is broken. The report was not changed.</p>
 
 
 
