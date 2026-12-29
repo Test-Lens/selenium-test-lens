@@ -8,7 +8,8 @@
 
 | Version | Status | Maven Central | Documentation | GitHub Release |
 |---|---|---|---|---|
-| `0.7.0` | Current release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.0) | [Documentation - 0.7.0](https://test-lens.github.io/selenium-test-lens/0.7.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.0) |
+| `0.7.1` | Current release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.1) | [Documentation - 0.7.1](https://test-lens.github.io/selenium-test-lens/0.7.1/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.1) |
+| `0.7.0` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.0) | [Documentation - 0.7.0](https://test-lens.github.io/selenium-test-lens/0.7.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.0) |
 | `0.6.0` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.6.0) | [Documentation - 0.6.0](https://test-lens.github.io/selenium-test-lens/0.6.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.6.0) |
 | `0.5.2` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.5.2) | [Documentation - 0.5.2](https://test-lens.github.io/selenium-test-lens/0.5.2/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.5.2) |
 | `0.5.1` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.5.1) | [Documentation — 0.5.1](https://test-lens.github.io/selenium-test-lens/0.5.1/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.5.1) |
@@ -19,15 +20,15 @@
 | `0.2.0` | Historical release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.2.0) | [Documentation — 0.2.0](https://test-lens.github.io/selenium-test-lens/0.2.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.2.0) |
 | `0.1.0` | Historical release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.1.0) | [Documentation — 0.1.0](https://test-lens.github.io/selenium-test-lens/0.1.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.1.0) |
 
-**Test Lens 0.7.0 redesigns the HTML report so that a failed test explains itself on the first screen.** A "Why it failed" panel names the failed assertion, action or wait with its timeout, the failed step, the last passed action and the failure screenshot. Automatic Page Health Guard and sensor final-failure data extend the same panel, and a failed request from the same step is shown as a time correlation, not as the cause. A step waterfall, Flakiness and Evidence cards and a suite overview with failed, flaky and slowest tests follow. Reports stay single self-contained files with light, dark and automatic themes. Java 17 and Selenium 4.39.0 remain the baseline, and existing public signatures are unchanged; the new sensor final-failure API and JSON fields are additions. See [0.7.0 changes and upgrade guide](docs/whats-new-0.7.0.md), [Reports](docs/observability/reports.md) and the [tested Selenium matrix](docs/selenium-compatibility.md).
+**Test Lens 0.7.1 makes a failed locator, a failed login and a missing network capture explain themselves.** A failed wait reports the method that was called, the redacted selector, the expected condition, the timeout, the elapsed time and the last observed element state. HTML reports follow the test: stages, steps and operations in execution order, each with the requests it issued, and "Why it failed" explains the operation before any network observation. A missing BiDi capture is stated in the report, and `NetworkCaptureAvailability` decides whether it is an error (`REQUIRED`) or not (`OPTIONAL`, the default). Java 17 and Selenium 4.39.0 remain the baseline, existing public signatures and default timeouts are unchanged, and the new API is an addition. See [0.7.1 changes](docs/whats-new-0.7.1.md), [Migrating from 0.7.0 to 0.7.1](docs/migrating-0.7.0-to-0.7.1.md), [Reports](docs/observability/reports.md) and the [tested Selenium matrix](docs/selenium-compatibility.md).
 
-Install release 0.7.0 (Java 17 or newer):
+Install release 0.7.1 (Java 17 or newer):
 
 ```xml
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens</artifactId>
-    <version>0.7.0</version>
+    <version>0.7.1</version>
 </dependency>
 ```
 
@@ -50,7 +51,7 @@ try {
 }
 ```
 
-[Product overview](https://test-lens.github.io/selenium-test-lens/0.7.0/) · [Getting started](https://test-lens.github.io/selenium-test-lens/0.7.0/getting-started/) · [What's new in 0.7.0](https://test-lens.github.io/selenium-test-lens/0.7.0/whats-new-0.7.0/) · [Reports](https://test-lens.github.io/selenium-test-lens/0.7.0/observability/reports/) · [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.0) · [Development documentation](https://test-lens.github.io/selenium-test-lens/dev/)
+[Product overview](https://test-lens.github.io/selenium-test-lens/0.7.1/) · [Getting started](https://test-lens.github.io/selenium-test-lens/0.7.1/getting-started/) · [What's new in 0.7.1](https://test-lens.github.io/selenium-test-lens/0.7.1/whats-new-0.7.1/) · [Reports](https://test-lens.github.io/selenium-test-lens/0.7.1/observability/reports/) · [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.0) · [Development documentation](https://test-lens.github.io/selenium-test-lens/dev/)
 
 ![Test Lens 0.4.0 semantic action and assertion lifecycle](docs/assets/media/hud-action-assertion-lifecycle.webp)
 
@@ -104,9 +105,9 @@ action / wait / assertion
 → failure evidence bundle
 ```
 
-Since `0.7.0` a failed HTML report opens with **Why it failed**: one sentence that names the failed assertion, action or wait and its timeout, the failed step, the last passed action, the exception and the failure screenshot with a With HUD / Clean switch. Steps are shown as a waterfall with one row per operation and measured durations, next to Flakiness and Evidence cards. A failed request from the same step is shown as a time correlation, never as the confirmed cause. Every earlier section stays under **Technical details**. The report is one self-contained file with no network requests, in LIGHT, DARK or AUTO theme. See [Reports](docs/observability/reports.md#reading-the-html-report).
+A failed HTML report opens with **Why it failed**: what the test tried, on which element, what it expected, what was observed, the last passed action, the exception with its causes and the failure screenshot with a With HUD / Clean switch. The test flow below it lists stages, steps and operations in execution order with their durations, screenshots and the network requests each step issued. A failed request is shown as a potential cause only, never as the confirmed one. Earlier detail sections stay under **Technical details**. A report written to a file is a portable package: the HTML makes no network request and links the artifacts it shows from `assets/` next to it, in LIGHT, DARK or AUTO theme. See [Reports](docs/observability/reports.md#reading-the-html-report).
 
-![Failed Test Lens report with the Why it failed panel and the step waterfall](docs/assets/media/reports-0.7.0/failed-light.png)
+![Failed Test Lens report with the Why it failed panel and the test flow](docs/assets/media/reports-0.7.1/failed-light.png)
 
 For a final `FAILED` outcome, the bundle can collect diagnostic and clean screenshots, trace, report, context, runtime/configuration allowlists, and a network summary. Collectors are best-effort, and finalization never closes the WebDriver. Optional page source and browser console have separate security limits. Screenshot pixels can be protected with browser-side [visual redaction](docs/security/visual-redaction.md); video is a caller-supplied attachment and is not modified. See [trace](docs/observability/trace.md), [reports](docs/observability/reports.md), and [failure bundles](docs/observability/failure-bundles.md).
 
@@ -130,7 +131,8 @@ Text redaction is not pixel processing. `VisualRedactionOptions` separately mask
 
 ## Advanced capabilities
 
-- **Reports that explain the failure (0.7.0):** a "Why it failed" panel with the failure screenshot, a step waterfall with All / Failures / Retries / Network filters, Flakiness and Evidence cards, and failed, flaky and slowest tests in suite reports. [Reports](docs/observability/reports.md#reading-the-html-report)
+- **Observable waits and a network capture policy (0.7.1):** failed waits report the last observed state and its history, every locator wait has a per-call timeout, and `NetworkCaptureAvailability` with `captureState()` says whether and why a BiDi capture is missing. [Failed waits](docs/elements/waiting.md#what-a-failed-wait-reports-071), [capture availability](docs/advanced/network.md#capture-availability-policy-071), [observability limitations](docs/observability/limitations.md).
+- **Reports that explain the failure (0.7.0, step-centric since 0.7.1):** a "Why it failed" panel with the failure screenshot, a test flow of stages, steps and operations with their requests, Flakiness and Evidence cards, and failed, flaky and slowest tests in suite reports. [Reports](docs/observability/reports.md#reading-the-html-report)
 - **Automatic Page Health Guard (0.6.0):** when a lookup, wait or assertion misses on a page that never loaded (DNS, connection, TLS or certificate error, HTTP 5xx, lost session, custom signature), the operation ends early with `PageHealthException` and the real cause. Enabled by default, report-only for 4xx, no extra WebDriver command on the success path. [Automatic Page Health Guard](docs/features/page-health-guard.md).
 - **Selector Intelligence (0.5.1 tooling):** browser-free declaration discovery, evidence-first stability policy, Find Similar, offline Audit, and live candidate analysis back mapping and controlled repair. Published tooling artifacts remain outside the stable Java compatibility promise. [Capability and availability guide](docs/features/selector-intelligence.md)
 - **WebDriver BiDi network diagnostics (0.2.0):** passive observation, correlation, waits, assertions, safe snapshots, and HUD filtering. It is not interception, mocking, or CDP. The manual event/wait/assertion path existed in `0.1.0`. [Network diagnostics](docs/advanced/network.md). Release 0.5.2 adds a [tested Selenium compatibility policy and same-JAR regression gate](docs/selenium-compatibility.md); released 0.5.1 still has the BiDi size-getter incompatibility on Selenium 4.41.0+.
@@ -150,7 +152,7 @@ Gradle Kotlin DSL:
 
 ```kotlin
 dependencies {
-    testImplementation("io.github.test-lens:selenium-test-lens:0.7.0")
+    testImplementation("io.github.test-lens:selenium-test-lens:0.7.1")
 }
 ```
 
@@ -158,7 +160,7 @@ Gradle Groovy DSL:
 
 ```groovy
 dependencies {
-    testImplementation 'io.github.test-lens:selenium-test-lens:0.7.0'
+    testImplementation 'io.github.test-lens:selenium-test-lens:0.7.1'
 }
 ```
 
@@ -177,7 +179,7 @@ mvn -Pbrowser-it -Dbrowser=chrome -Dheaded=false verify
 mvn -Pbrowser-it -Dbrowser=firefox -Dheaded=false verify
 ```
 
-See [browser integration tests](docs/browser-integration-tests.md), the [changelog](CHANGELOG.md), [Maven Central 0.7.0](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.0), [GitHub Releases](https://github.com/Test-Lens/selenium-test-lens/releases), and the [published Javadoc for 0.7.0](https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.7.0/).
+See [browser integration tests](docs/browser-integration-tests.md), the [changelog](CHANGELOG.md), [Maven Central 0.7.1](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.1), [GitHub Releases](https://github.com/Test-Lens/selenium-test-lens/releases), and the [published Javadoc for 0.7.1](https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.7.1/).
 
 ## License
 
