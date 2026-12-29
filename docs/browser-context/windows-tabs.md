@@ -27,9 +27,13 @@ The one-argument overload uses the handle as its diagnostic label. Both call `dr
 <!-- API SIGNATURES: io.github.testlens.TestLens -->
 ```java
 String waitForNewWindow(Set<String> existingHandles)
+String waitForNewWindow(Set<String> existingHandles, Duration timeout)
 ```
 
 Polls driver handles using locator timeout/polling settings. A null set is treated as empty. It returns the only newly observed handle. Timeout means none appeared; more than one new handle throws `NoSuchWindowException` because the choice would be ambiguous.
+
+Since 0.7.1 the `Duration` overload applies a timeout to that call only. The configured timeout is unchanged for every
+other call, and the recorded operation names the timeout that was applied.
 
 ## switchToNewWindow(Set<String>, String)
 

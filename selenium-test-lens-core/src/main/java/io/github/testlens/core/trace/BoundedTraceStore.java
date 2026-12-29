@@ -351,7 +351,18 @@ final class BoundedTraceStore {
         long share = Math.max(0, maxBytes / 5);
         return TraceArtifact.of(truncateUtf8(artifact.name(), share), artifact.type(),
                 truncateUtf8(artifact.path(), share), truncateUtf8(artifact.url(), share),
-                truncateUtf8(artifact.mediaType(), share), artifact.createdAt(), Map.of());
+                truncateUtf8(artifact.mediaType(), share), artifact.createdAt(), identity(artifact, share));
+    }
+
+    /** Identity and status survive compaction: without them an artifact that was never produced would read as captured. */
+    private static Map<String, String> identity(TraceArtifact artifact, long share) {
+        Map<String, String> kept = new LinkedHashMap<>();
+        for (String key : List.of(TraceArtifact.ID, TraceArtifact.STATUS, TraceArtifact.STATUS_REASON, TraceArtifact.PURPOSE,
+                TraceArtifact.OPERATION_ID, TraceArtifact.SESSION_ID)) {
+            String value = artifact.metadata().get(key);
+            if (value != null && !value.isEmpty()) kept.put(key, truncateUtf8(value, Math.min(share, 256)));
+        }
+        return kept;
     }
 
     static String truncateUtf8(String value, long maxBytes) {
@@ -423,6 +434,9 @@ final class BoundedTraceStore {
             if (event.failure() != null) {
                 size += 48L + utf8(event.failure().message()) + utf8(event.failure().exceptionType())
                         + utf8(event.failure().stackTrace());
+                for (TraceFailure.Cause cause : event.failure().causes()) {
+                    size += 16L + utf8(cause.exceptionType()) + utf8(cause.message());
+                }
                 for (Map.Entry<String, String> entry : event.failure().details().entrySet()) {
                     size += 16L + utf8(entry.getKey()) + utf8(entry.getValue());
                 }

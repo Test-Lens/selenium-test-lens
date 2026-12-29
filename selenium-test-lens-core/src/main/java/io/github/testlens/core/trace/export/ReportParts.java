@@ -132,44 +132,4 @@ final class ReportParts {
         };
     }
 
-    /** A resolved artifact link; {@code exists} is false when the file is not on disk where the report expects it. */
-    record Link(String href, boolean exists) {}
-
-    /** Mirrors the legacy artifact link rules: relative to the report, overrides first, executable schemes rejected. */
-    static Link artifactLink(String value, Path base, Map<String, String> overrides) {
-        if (value == null || value.isBlank()) return null;
-        Path path;
-        try {
-            path = Path.of(value);
-        } catch (RuntimeException invalid) {
-            return LegacyReportSections.safeArtifactLink(value) ? new Link(value, false) : null;
-        }
-        String override = overrides == null ? "" : overrides.getOrDefault(value, "");
-        Path absolute = path.isAbsolute() ? path.normalize() : Path.of("").toAbsolutePath().resolve(path).normalize();
-        boolean exists = Files.exists(absolute);
-        String href = override == null || override.isBlank() ? value : override;
-        if ((override == null || override.isBlank()) && base != null) {
-            try {
-                href = base.toAbsolutePath().normalize().relativize(absolute).toString();
-            } catch (IllegalArgumentException ignored) {
-                href = value;
-            }
-        }
-        href = href.replace('\\', '/');
-        if (!LegacyReportSections.safeArtifactLink(href)) return null;
-        return new Link(href, exists || override != null && !override.isBlank());
-    }
-
-    /** A failure-bundle component path, relative to the session directory that holds the report. */
-    static Link componentLink(String relativePath, Path base) {
-        if (relativePath == null || relativePath.isBlank() || base == null) return null;
-        try {
-            Path resolved = base.toAbsolutePath().normalize().resolve(relativePath).normalize();
-            if (!Files.exists(resolved)) return null;
-        } catch (RuntimeException invalid) {
-            return null;
-        }
-        String href = relativePath.replace('\\', '/');
-        return LegacyReportSections.safeArtifactLink(href) ? new Link(href, true) : null;
-    }
 }

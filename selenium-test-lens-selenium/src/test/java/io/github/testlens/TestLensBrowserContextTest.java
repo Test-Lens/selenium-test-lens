@@ -58,6 +58,29 @@ class TestLensBrowserContextTest {
         assertEquals(List.of("window-payment", "window-main"), browser.contextCalls);
     }
 
+    @Test void newWindowWaitAcceptsATimeoutForOneCall() {
+        Browser browser = new Browser();
+        browser.handles.set(new LinkedHashSet<>(Set.of("main")));
+        TestLens lens = TestLens.attach(browser.driver(), TestLensOptions.builder()
+                .locatorOptions(UiLocatorOptions.builder().timeout(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(5)).build())
+                .build());
+        UiTestLensSession session = lens.startSession("window timeout");
+
+        long started = System.nanoTime();
+        assertThrows(TimeoutException.class, () -> lens.waitForNewWindow(Set.of("main"), Duration.ofMillis(40)));
+        long elapsedMillis = Duration.ofNanos(System.nanoTime() - started).toMillis();
+
+        assertTrue(elapsedMillis < 10_000, "the call used its own timeout, not the configured 30 s: " + elapsedMillis + " ms");
+        assertTrue(session.events().stream().anyMatch(e -> "context.newWindow".equals(e.attributes().get("action"))
+                && e.message().contains("timeout=40 ms") && e.failure() != null), "the failed wait reports the applied timeout");
+        assertThrows(NullPointerException.class, () -> lens.waitForNewWindow(Set.of("main"), null));
+        assertThrows(IllegalArgumentException.class, () -> lens.waitForNewWindow(Set.of("main"), Duration.ofMillis(-1)));
+
+        browser.handles.set(new LinkedHashSet<>(Set.of("main", "payment")));
+        assertEquals("payment", lens.waitForNewWindow(Set.of("main"), Duration.ofMillis(40)));
+        assertEquals("payment", lens.waitForNewWindow(Set.of("main")), "the configured timeout still applies to other calls");
+    }
+
     @Test void ambiguousNewWindowsFailInsteadOfChoosingSetOrder() {
         Browser browser = new Browser();
         browser.handles.set(new LinkedHashSet<>(Set.of("main", "a", "b")));

@@ -3,7 +3,8 @@ package io.github.testlens.selenium.network;
 import io.github.testlens.core.redaction.RedactionPolicy;
 
 /** Safe diagnostic copy of a throwable crossing the public network boundary. */
-final class NetworkDiagnosticThrowable extends RuntimeException {
+final class NetworkDiagnosticThrowable extends RuntimeException
+        implements io.github.testlens.core.trace.TraceFailureDetails {
     private static final int MAX_DEPTH = 16;
     private final String originalType;
 
@@ -36,6 +37,17 @@ final class NetworkDiagnosticThrowable extends RuntimeException {
         } catch (RuntimeException failure) {
             return "[REDACTION_FAILED]";
         }
+    }
+
+    /** A report names the exception this copy stands for, not the copy. */
+    @Override
+    public String traceFailureType() {
+        return originalType;
+    }
+
+    @Override
+    public java.util.Map<String, String> traceFailureDetails() {
+        return java.util.Map.of();
     }
 
     @Override

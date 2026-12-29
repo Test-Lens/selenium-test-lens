@@ -429,42 +429,165 @@ public final class UiLocator {
                 description() + " | has(" + descendant.description() + ")");
     }
 
+    /** Waits with the configured locator timeout until exactly {@code expected} elements match. */
     public UiLocator waitUntilCount(int expected) {
-        return waitUntilCount("count ==", expected, count -> count == expected);
+        return waitUntilCount(expected, options.timeout());
     }
 
+    /**
+     * Waits until exactly {@code expected} elements match, using {@code timeout} for this call only.
+     *
+     * @param expected required number of matches; must not be negative
+     * @param timeout timeout applied to this call; must not be {@code null} or negative
+     * @return this locator
+     * @throws UiLocatorException when the count is not reached before the timeout
+     * @since 0.7.1
+     */
+    public UiLocator waitUntilCount(int expected, Duration timeout) {
+        return waitUntilCount("waitUntilCount", "count ==", expected, timeout, count -> count == expected);
+    }
+
+    /** Waits with the configured locator timeout until at least {@code minimum} elements match. */
     public UiLocator waitUntilCountAtLeast(int minimum) {
-        return waitUntilCount("count >=", minimum, count -> count >= minimum);
+        return waitUntilCountAtLeast(minimum, options.timeout());
     }
 
+    /**
+     * Waits until at least {@code minimum} elements match, using {@code timeout} for this call only. The locator
+     * options and every other operation, including operations running in parallel, keep their own timeout.
+     *
+     * @param minimum required minimum number of matches; must not be negative
+     * @param timeout timeout applied to this call; must not be {@code null} or negative
+     * @return this locator
+     * @throws UiLocatorException when the count is not reached before the timeout
+     * @since 0.7.1
+     */
+    public UiLocator waitUntilCountAtLeast(int minimum, Duration timeout) {
+        return waitUntilCount("waitUntilCountAtLeast", "count >=", minimum, timeout, count -> count >= minimum);
+    }
+
+    /** Waits with the configured locator timeout until at most {@code maximum} elements match. */
     public UiLocator waitUntilCountAtMost(int maximum) {
-        return waitUntilCount("count <=", maximum, count -> count <= maximum);
+        return waitUntilCountAtMost(maximum, options.timeout());
     }
 
+    /**
+     * Waits until at most {@code maximum} elements match, using {@code timeout} for this call only.
+     *
+     * @param maximum allowed maximum number of matches; must not be negative
+     * @param timeout timeout applied to this call; must not be {@code null} or negative
+     * @return this locator
+     * @throws UiLocatorException when the count is not reached before the timeout
+     * @since 0.7.1
+     */
+    public UiLocator waitUntilCountAtMost(int maximum, Duration timeout) {
+        return waitUntilCount("waitUntilCountAtMost", "count <=", maximum, timeout, count -> count <= maximum);
+    }
+
+    /** Waits with the configured locator timeout until the first matching element is displayed. */
     public UiLocator waitUntilVisible() {
-        return waitUntil("visible", webDriver -> {
-            WebElement element = currentElement(webDriver);
-            return element.isDisplayed() ? element : null;
+        return waitUntilVisible(options.timeout());
+    }
+
+    /**
+     * Waits until the first matching element is displayed, using {@code timeout} for this call only.
+     *
+     * @param timeout timeout applied to this call; must not be {@code null} or negative
+     * @return this locator
+     * @throws UiLocatorException when the element is not displayed before the timeout
+     * @since 0.7.1
+     */
+    public UiLocator waitUntilVisible(Duration timeout) {
+        return waitUntil("waitUntilVisible", "visible", "element visible", timeout, (webDriver, observation) -> {
+            WebElement element = currentElement(webDriver, observation);
+            boolean displayed = element.isDisplayed();
+            observation.visible(displayed);
+            observation.observe(displayed ? UiElementState.VISIBLE : UiElementState.NOT_VISIBLE);
+            return displayed;
         });
     }
 
+    /** Waits with the configured locator timeout until no matching element is displayed. */
     public UiLocator waitUntilHidden() {
-        return waitUntil("hidden", webDriver -> {
-            try { return !currentElement(webDriver).isDisplayed(); }
-            catch (NoSuchElementException | StaleElementReferenceException ignored) { return true; }
+        return waitUntilHidden(options.timeout());
+    }
+
+    /**
+     * Waits until no matching element is displayed, using {@code timeout} for this call only.
+     *
+     * @param timeout timeout applied to this call; must not be {@code null} or negative
+     * @return this locator
+     * @throws UiLocatorException when the element is still displayed after the timeout
+     * @since 0.7.1
+     */
+    public UiLocator waitUntilHidden(Duration timeout) {
+        return waitUntil("waitUntilHidden", "hidden", "element hidden or absent", timeout, (webDriver, observation) -> {
+            try {
+                boolean displayed = currentElement(webDriver, observation).isDisplayed();
+                observation.visible(displayed);
+                observation.observe(displayed ? UiElementState.VISIBLE : UiElementState.NOT_VISIBLE);
+                return !displayed;
+            } catch (NoSuchElementException absent) {
+                observation.missing();
+                return true;
+            } catch (StaleElementReferenceException stale) {
+                observation.observe(UiElementState.STALE);
+                return true;
+            }
         });
     }
 
+    /** Waits with the configured locator timeout until the first matching element is displayed and enabled. */
     public UiLocator waitUntilClickable() {
-        return waitUntil("clickable", webDriver -> {
-            WebElement element = currentElement(webDriver);
-            return element.isDisplayed() && element.isEnabled() ? element : null;
-        });
+        return waitUntilClickable(options.timeout());
     }
 
+    /**
+     * Waits until the first matching element is displayed and enabled, using {@code timeout} for this call only.
+     *
+     * @param timeout timeout applied to this call; must not be {@code null} or negative
+     * @return this locator
+     * @throws UiLocatorException when the element is not clickable before the timeout
+     * @since 0.7.1
+     */
+    public UiLocator waitUntilClickable(Duration timeout) {
+        return waitUntil("waitUntilClickable", "clickable", "element visible and enabled", timeout,
+                (webDriver, observation) -> {
+                    WebElement element = currentElement(webDriver, observation);
+                    boolean displayed = element.isDisplayed();
+                    observation.visible(displayed);
+                    if (!displayed) {
+                        observation.observe(UiElementState.NOT_VISIBLE);
+                        return false;
+                    }
+                    boolean enabled = element.isEnabled();
+                    observation.enabled(enabled);
+                    observation.observe(enabled ? UiElementState.VISIBLE : UiElementState.DISABLED);
+                    return enabled;
+                });
+    }
+
+    /** Waits with the configured locator timeout until the first matching element contains the text. */
     public UiLocator waitUntilText(String expectedText) {
-        return waitUntil("text '" + safePreview(expectedText) + "'", webDriver ->
-                currentElement(webDriver).getText().contains(expectedText));
+        return waitUntilText(expectedText, options.timeout());
+    }
+
+    /**
+     * Waits until the first matching element contains the text, using {@code timeout} for this call only.
+     *
+     * @param expectedText text the element must contain
+     * @param timeout timeout applied to this call; must not be {@code null} or negative
+     * @return this locator
+     * @throws UiLocatorException when the text does not appear before the timeout
+     * @since 0.7.1
+     */
+    public UiLocator waitUntilText(String expectedText, Duration timeout) {
+        return waitUntil("waitUntilText", "text '" + safePreview(expectedText) + "'",
+                "element text contains '" + safePreview(expectedText) + "'", timeout, (webDriver, observation) -> {
+                    boolean matched = currentElement(webDriver, observation).getText().contains(expectedText);
+                    observation.observe(UiElementState.PRESENT);
+                    return matched;
+                });
     }
 
     public UiExpect expect() {
@@ -537,60 +660,127 @@ public final class UiLocator {
         return lastWaitElement;
     }
 
+    private WebElement currentElement(WebDriver webDriver, WaitObservation observation) {
+        if (by() instanceof By.Remotable) {
+            WebElement element = webDriver.findElement(by());
+            lastWaitElement = element;
+            // findElement proves one match; it does not count the others.
+            observation.matched(1, false);
+            return element;
+        }
+        List<WebElement> elements = by().findElements(webDriver);
+        if (elements.isEmpty()) throw new NoSuchElementException("Composite locator matched no elements");
+        lastWaitElement = elements.get(0);
+        observation.matched(elements.size(), true);
+        return lastWaitElement;
+    }
+
     private String collectionLabel(String suffix) {
         String base = description();
         return base + " " + suffix;
     }
 
-    private UiLocator waitUntil(String conditionName, ExpectedCondition<?> condition) {
+    /** One poll of a wait condition. It records what it observed and reports whether the condition holds. */
+    @FunctionalInterface
+    private interface WaitProbe {
+        boolean test(WebDriver webDriver, WaitObservation observation);
+    }
+
+    private UiLocator waitUntil(String apiMethod, String conditionName, String expected, Duration timeout,
+                                WaitProbe probe) {
+        Duration applied = requireTimeout(timeout);
         long startedNanos = System.nanoTime();
         lastWaitElement = null;
+        WaitObservation observation = new WaitObservation(apiMethod, expected, applied, startedNanos);
         emit(UiTestLensEventType.WAIT, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO,
-                "Waiting until " + conditionName, "wait", 0, null, null);
+                "Waiting until " + conditionName, apiMethod, 0, null, null, observation.startMetadata());
         AtomicInteger attempts = new AtomicInteger();
         overlay.automaticHighlight(lastWaitElement, description.displayName(), HighlightState.WAITING);
-        PageHealthGuard.Checkpoint health = healthCheckpoint("locator.waitUntil(" + conditionName + ")", startedNanos);
+        PageHealthGuard.Checkpoint health = healthCheckpoint(
+                "locator.waitUntil(" + conditionName + ")", startedNanos, applied);
         try {
-            new WebDriverWait(driver, options.timeout())
-                    .pollingEvery(options.pollInterval())
+            new WebDriverWait(driver, applied)
+                    .pollingEvery(pollIntervalFor(applied))
                     .ignoring(NoSuchElementException.class)
                     .ignoring(StaleElementReferenceException.class)
                     .until(webDriver -> {
                         int attempt = attempts.incrementAndGet();
-                        Object result;
+                        observation.poll();
+                        boolean satisfied;
                         try {
-                            result = condition.apply(webDriver);
+                            satisfied = probe.test(webDriver, observation);
                         } catch (NoSuchElementException miss) {
+                            observation.missing();
+                            emitWaitState(observation, conditionName, apiMethod, attempt);
                             if (health != null) health.afterMiss(miss);
                             throw miss;
+                        } catch (StaleElementReferenceException stale) {
+                            observation.observe(UiElementState.STALE);
+                            emitWaitState(observation, conditionName, apiMethod, attempt);
+                            throw stale;
                         }
-                        boolean satisfied = result instanceof Boolean value ? value : result != null;
                         if (!satisfied) {
                             if (health != null) health.afterMiss();
-                            emit(UiTestLensEventType.LOCATOR_RETRY, UiTestLensStatus.WARN, UiTestLensLogLevel.INFO,
-                                    "Wait poll: " + conditionName, "wait", attempt, null, null,
-                                    Map.of("retryKind", "poll"));
+                            // State changes are logged; identical consecutive polls are not.
+                            emitWaitState(observation, conditionName, apiMethod, attempt);
                             overlay.automaticHighlight(lastWaitElement, description.displayName(), HighlightState.WAITING);
                         }
                         return satisfied;
                     });
+            observation.observe(UiElementState.CONDITION_SATISFIED);
             emit(UiTestLensEventType.WAIT, UiTestLensStatus.PASSED, UiTestLensLogLevel.INFO,
-                    "Wait passed: " + conditionName, "wait", attempts.get(), null, null);
+                    "Wait passed: " + conditionName, apiMethod, attempts.get(), null, null,
+                    observation.terminalMetadata("SATISFIED", observation.elapsedMs()));
             overlay.automaticHighlight(lastWaitElement, description.displayName(), HighlightState.SUCCESS);
             return this;
         } catch (RuntimeException failure) {
+            long elapsed = observation.elapsedMs();
+            String outcome = waitOutcome(failure);
             if (health != null && !(failure instanceof PageHealthException)) failure = health.beforeFailure(failure);
+            if (failure instanceof PageHealthException) outcome = "PAGE_UNHEALTHY";
             emit(UiTestLensEventType.WAIT, UiTestLensStatus.FAILED, UiTestLensLogLevel.ERROR,
-                    "Wait failed: " + conditionName, "wait", attempts.get(), null, failure);
+                    "Wait failed: " + conditionName, apiMethod, attempts.get(), null, failure,
+                    observation.terminalMetadata(outcome, elapsed));
             overlay.automaticHighlight(lastWaitElement, description.displayName(), HighlightState.FAILURE);
             throw locatorException("waitUntil(" + conditionName + ")", failure,
-                    "elapsed=" + (systemElapsedNanos(startedNanos) / 1_000_000L) + "ms");
+                    "lastState=" + observation.state() + ", attempts=" + attempts.get()
+                            + ", timeout=" + applied.toMillis() + "ms, elapsed=" + elapsed + "ms",
+                    observation.failureDetails(description.locatorDisplay(), outcome, elapsed));
         }
     }
 
-    private PageHealthGuard.Checkpoint healthCheckpoint(String operation, long startedNanos) {
+    private void emitWaitState(WaitObservation observation, String conditionName, String apiMethod, int attempt) {
+        if (!observation.consumeChange()) return;
+        emit(UiTestLensEventType.LOCATOR_RETRY, UiTestLensStatus.WARN, UiTestLensLogLevel.INFO,
+                "Wait state " + observation.state() + ": " + conditionName, apiMethod, attempt, null, null,
+                observation.stateMetadata());
+    }
+
+    private static String waitOutcome(RuntimeException failure) {
+        if (failure instanceof PageHealthException) return "PAGE_UNHEALTHY";
+        return failure instanceof org.openqa.selenium.TimeoutException ? "TIMEOUT" : "ERROR";
+    }
+
+    private static Duration requireTimeout(Duration timeout) {
+        Objects.requireNonNull(timeout, "timeout must not be null");
+        if (timeout.isNegative()) throw new IllegalArgumentException("timeout must not be negative");
+        return timeout;
+    }
+
+    /**
+     * The configured timeout keeps the configured poll interval unchanged. Only a per-call timeout that is shorter
+     * than both the configured timeout and the poll interval polls at the timeout, so the wait still gets its final
+     * check at the deadline instead of overshooting it by one interval.
+     */
+    private Duration pollIntervalFor(Duration applied) {
+        Duration interval = options.pollInterval();
+        if (applied.compareTo(options.timeout()) >= 0) return interval;
+        return !applied.isZero() && interval.compareTo(applied) > 0 ? applied : interval;
+    }
+
+    private PageHealthGuard.Checkpoint healthCheckpoint(String operation, long startedNanos, Duration timeout) {
         if (pageHealth == null) return null;
-        long timeoutNanos = Math.max(0L, options.timeout().toNanos());
+        long timeoutNanos = Math.max(0L, timeout.toNanos());
         long deadline = startedNanos + timeoutNanos;
         return pageHealth.checkpoint(operation, description.displayName(), deadline == 0L ? 1L : deadline);
     }
@@ -618,39 +808,63 @@ public final class UiLocator {
         return null;
     }
 
-    private UiLocator waitUntilCount(String operator, int expected, java.util.function.IntPredicate condition) {
+    private UiLocator waitUntilCount(String apiMethod, String operator, int expected, Duration timeout,
+                                     java.util.function.IntPredicate condition) {
         if (expected < 0) throw new IllegalArgumentException("expected count must be >= 0");
+        Duration applied = requireTimeout(timeout);
         long startedNanos = System.nanoTime();
         AtomicInteger attempts = new AtomicInteger();
         AtomicInteger lastCount = new AtomicInteger();
         String conditionDescription = operator + " " + expected;
+        WaitObservation observation = new WaitObservation(apiMethod, "element " + conditionDescription,
+                applied, startedNanos);
         emit(UiTestLensEventType.WAIT, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO,
-                "Waiting until " + conditionDescription, "waitCount", 0, null, null);
-        PageHealthGuard.Checkpoint health = healthCheckpoint("locator.waitUntilCount(" + conditionDescription + ")", startedNanos);
+                "Waiting until " + conditionDescription, apiMethod, 0, null, null, observation.startMetadata());
+        PageHealthGuard.Checkpoint health = healthCheckpoint(
+                "locator.waitUntilCount(" + conditionDescription + ")", startedNanos, applied);
         try {
-            new WebDriverWait(driver, options.timeout())
-                    .pollingEvery(options.pollInterval())
+            new WebDriverWait(driver, applied)
+                    .pollingEvery(pollIntervalFor(applied))
                     .ignoring(StaleElementReferenceException.class)
                     .until(webDriver -> {
-                        attempts.incrementAndGet();
-                        int current = CompositeBy.find(webDriver, by()).size();
+                        int attempt = attempts.incrementAndGet();
+                        observation.poll();
+                        int current;
+                        try {
+                            current = CompositeBy.find(webDriver, by()).size();
+                        } catch (StaleElementReferenceException stale) {
+                            observation.observe(UiElementState.STALE);
+                            emitWaitState(observation, conditionDescription, apiMethod, attempt);
+                            throw stale;
+                        }
                         lastCount.set(current);
+                        observation.matched(current, true);
                         boolean satisfied = condition.test(current);
-                        if (!satisfied && current == 0 && health != null) health.afterMiss();
+                        if (!satisfied) {
+                            observation.observe(current == 0 ? UiElementState.NOT_FOUND : UiElementState.PRESENT);
+                            emitWaitState(observation, conditionDescription, apiMethod, attempt);
+                            if (current == 0 && health != null) health.afterMiss();
+                        }
                         return satisfied;
                     });
+            observation.observe(UiElementState.CONDITION_SATISFIED);
             emit(UiTestLensEventType.WAIT, UiTestLensStatus.PASSED, UiTestLensLogLevel.INFO,
                     "Count wait passed: " + conditionDescription + ", lastCount=" + lastCount.get(),
-                    "waitCount", attempts.get(), null, null);
+                    apiMethod, attempts.get(), null, null,
+                    observation.terminalMetadata("SATISFIED", observation.elapsedMs()));
             return this;
         } catch (RuntimeException failure) {
+            long elapsed = observation.elapsedMs();
+            String outcome = waitOutcome(failure);
             if (health != null && !(failure instanceof PageHealthException)) failure = health.beforeFailure(failure);
-            long elapsed = systemElapsedNanos(startedNanos) / 1_000_000L;
+            if (failure instanceof PageHealthException) outcome = "PAGE_UNHEALTHY";
             emit(UiTestLensEventType.WAIT, UiTestLensStatus.FAILED, UiTestLensLogLevel.ERROR,
                     "Count wait failed: " + conditionDescription + ", lastCount=" + lastCount.get(),
-                    "waitCount", attempts.get(), null, failure);
+                    apiMethod, attempts.get(), null, failure, observation.terminalMetadata(outcome, elapsed));
             throw locatorException("waitUntilCount(" + conditionDescription + ")", failure,
-                    "lastCount=" + lastCount.get() + ", attempts=" + attempts.get() + ", elapsed=" + elapsed + "ms");
+                    "lastCount=" + lastCount.get() + ", attempts=" + attempts.get()
+                            + ", timeout=" + applied.toMillis() + "ms, elapsed=" + elapsed + "ms",
+                    observation.failureDetails(description.locatorDisplay(), outcome, elapsed));
         }
     }
 
@@ -1261,13 +1475,76 @@ public final class UiLocator {
     }
 
     private RuntimeException locatorException(String action, RuntimeException cause, String actionabilitySummary) {
+        return locatorException(action, cause, actionabilitySummary, operationDetails(action, cause));
+    }
+
+    private RuntimeException locatorException(String action, RuntimeException cause, String actionabilitySummary,
+                                              Map<String, String> diagnostics) {
         // A detected unhealthy page is the real cause; it is neither wrapped nor retried.
         if (cause instanceof PageHealthException unhealthy) return unhealthy;
         String message = "UiLocator action failed: " + action + " on " + description.displayName();
         if (actionabilitySummary != null && !actionabilitySummary.isBlank()) {
             message += " | actionability=" + actionabilitySummary;
         }
-        return new UiLocatorException(action, description.displayName(), message, cause, actionabilitySummary);
+        return new UiLocatorException(action, description.displayName(), message, cause, actionabilitySummary,
+                diagnostics);
+    }
+
+    /** Diagnostics of a failed action or read, derived only from the exception the operation produced. */
+    private Map<String, String> operationDetails(String action, Throwable cause) {
+        Map<String, String> out = new LinkedHashMap<>();
+        out.put(UiLocatorException.API_METHOD, apiMethod(action));
+        out.put(UiLocatorException.SELECTOR, description.locatorDisplay());
+        out.put(UiLocatorException.TIMEOUT_MS, Long.toString(options.timeout().toMillis()));
+        OperationState operation = activeOperation.get();
+        if (operation != null) {
+            out.put(UiLocatorException.ELAPSED_MS, Long.toString(
+                    Math.max(0L, (System.nanoTime() - operation.startedNanos()) / 1_000_000L)));
+        }
+        out.put(UiLocatorException.OUTCOME, failureOutcome(cause));
+        UiElementState state = failureState(cause);
+        if (state != UiElementState.UNKNOWN) out.put(UiLocatorException.LAST_STATE, state.name());
+        return out;
+    }
+
+    /** Maps an internal action label to the public method the test called. */
+    static String apiMethod(String action) {
+        if (action == null || action.isBlank()) return "";
+        if (action.startsWith("select visible text")) return "selectByVisibleText";
+        if (action.startsWith("select value")) return "selectByValue";
+        if (action.startsWith("select index")) return "selectByIndex";
+        return switch (action) {
+            case "actionability" -> "checkActionability";
+            default -> action;
+        };
+    }
+
+    private static String failureOutcome(Throwable failure) {
+        boolean timeout = false;
+        Throwable innermost = failure;
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable current = failure; current != null && seen.add(current); current = current.getCause()) {
+            if (current instanceof org.openqa.selenium.TimeoutException) timeout = true;
+            if (current instanceof CollectionSelectionException) return "SELECTION_FAILED";
+            innermost = current;
+        }
+        if (timeout) return "TIMEOUT";
+        Throwable effective = effectiveRetryCause(failure);
+        if (effective instanceof StaleElementReferenceException) return "STALE";
+        if (effective instanceof ElementClickInterceptedException) return "CLICK_INTERCEPTED";
+        if (effective instanceof ElementNotInteractableException) return "NOT_INTERACTABLE";
+        return innermost instanceof NoSuchElementException ? "NOT_FOUND" : "ERROR";
+    }
+
+    private static UiElementState failureState(Throwable failure) {
+        Throwable innermost = failure;
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable current = failure; current != null && seen.add(current); current = current.getCause()) {
+            innermost = current;
+        }
+        if (innermost instanceof StaleElementReferenceException) return UiElementState.STALE;
+        if (innermost instanceof NoSuchElementException) return UiElementState.NOT_FOUND;
+        return UiElementState.UNKNOWN;
     }
 
     private void emit(UiTestLensEventType eventType,
@@ -1313,6 +1590,13 @@ public final class UiLocator {
             if (sourceNavigationEnabled()) builder.metadata("testlens.internal.captureSourceLocation", "true");
             if (valueLength != null) {
                 builder.metadata("valueLength", String.valueOf(valueLength));
+            }
+            builder.metadata("apiMethod", apiMethod(action));
+            if (isOperationStart(eventType, status)) {
+                builder.metadata("configuredTimeout", options.timeout().toString());
+            }
+            if (throwable != null && status == UiTestLensStatus.FAILED) {
+                builder.metadata("failureOutcome", failureOutcome(throwable));
             }
             extraMetadata.forEach(builder::metadata);
             logger.emit(builder.build());

@@ -34,7 +34,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -75,7 +74,7 @@ class ListenerTestNgBrowserIT {
             UiTestLensSession session = SESSION.getAndSet(null);
             TrackedBrowser browser = BROWSER.getAndSet(null);
             assertEquals(TraceStatus.PASSED, session.metadata().status());
-            Path reportDirectory = OUTPUT_ROOT.resolve(sanitize(session.metadata().name())).resolve(session.id());
+            Path reportDirectory = sessionDirectory(OUTPUT_ROOT, session);
             assertTrue(Files.isRegularFile(reportDirectory.resolve("trace.json")));
             assertTrue(Files.isRegularFile(reportDirectory.resolve("report.html")));
             assertEquals(1, browser.quitCalls.get());
@@ -116,7 +115,7 @@ class ListenerTestNgBrowserIT {
             assertEquals(3, SHARED_NETWORK.size());
             assertTrue(SHARED_NETWORK.stream().noneMatch(NetworkDiagnostics::isStarted));
             for (UiTestLensSession session : SHARED_SESSIONS) {
-                Path reportDirectory = OUTPUT_ROOT.resolve(sanitize(session.metadata().name())).resolve(session.id());
+                Path reportDirectory = sessionDirectory(OUTPUT_ROOT, session);
                 assertTrue(Files.isRegularFile(reportDirectory.resolve("trace.json")), session.id());
                 assertTrue(Files.isRegularFile(reportDirectory.resolve("report.html")), session.id());
                 assertTrue(Files.readString(reportDirectory.resolve("trace.json"))
@@ -263,11 +262,13 @@ class ListenerTestNgBrowserIT {
         return BrowserTestHarness.browserName();
     }
 
-    private static String sanitize(String value) {
-        String safe = value.trim().toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9._-]+", "-").replaceAll("-+", "-")
-                .replaceAll("(^[-.]+|[-.]+$)", "");
-        return safe.isBlank() ? "session" : safe;
+    /** The session id names the directory; the readable directory above it can be shortened. */
+    private static Path sessionDirectory(Path outputRoot, UiTestLensSession session) {
+        try (var paths = Files.find(outputRoot, 2, (path, attributes) -> path.endsWith(session.id()))) {
+            return paths.findFirst().orElseThrow(() -> new AssertionError("No directory for session " + session.id()));
+        } catch (java.io.IOException unreadable) {
+            throw new java.io.UncheckedIOException(unreadable);
+        }
     }
 
     private static void serve(HttpExchange exchange) throws IOException {

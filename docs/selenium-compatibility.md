@@ -1,6 +1,39 @@
-# Selenium compatibility (0.7.0)
+# Selenium compatibility
 
-This policy applies to **Test Lens 0.7.0**.
+This policy applies to **Test Lens 0.7.1**. The sections below 0.7.1 describe earlier releases.
+
+## Test Lens 0.7.1
+
+0.7.1 changes the network package: the start of a capture, the classification of listener-registration failures, the
+availability policy, bounded start recovery and the release of a capture that failed. The 0.5.2 browser qualification
+below therefore no longer describes unchanged code, and 0.7.1 was verified again:
+
+- **Baselines.** Java 17 and Selenium 4.39.0 remain the compile and minimum tested baselines. No dependency version
+  changed, and the minimum Selenium version was not raised.
+- **Newest verified runtime: Selenium 4.55.0.** It was added to `consumer-tests/selenium-bidi/matrix.json`.
+- **Same-JAR binary matrix.** The 0.7.1 Lens JAR was built once against Selenium 4.39.0 and verified with the same
+  SHA-256 on **4.39.0, 4.40.0, 4.41.0, 4.45.0, 4.46.0, 4.47.0, 4.51.0, 4.52.0, 4.53.0 and 4.55.0** with
+  `scripts/test-selenium-bidi-compatibility.ps1` on Java 17 and Windows. The matrix runs every unit test of the
+  network package against each version, including the tests of the availability policy and of listener registration
+  against Selenium's own `BiDi` and `Connection` classes.
+- **Browser scenarios of the matrix.** With `-BrowserTests -GridUrl` every one of the ten versions also passed the
+  consumer scenarios against local Chrome and through a Selenium Grid 4.53.0, including the comparison of the HTML
+  report with the server journal (`chrome`, `grid`, `reportChrome` and `reportGrid` all `PASS`). This run used stock
+  Chrome 158.0.8127.108 with ChromeDriver 158.0.8127.107 on Windows. It is a local qualification, not the
+  release-gating configuration: the release gate remains the CI run on Windows stock Chrome 157 described below.
+- **Known browser behaviour seen again.** Chrome 158 reported the final hop of a redirect chain with the status of
+  the previous hop twice during the qualification (once in a full suite run, once in 6200 stress chains); see
+  [Observability limitations](observability/limitations.md#network-capture). This matches the redirect-hop association
+  defect of the stock 158 mapper described below and is the reason 158 is not promoted to the release gate.
+- **Source differences handled.** Since Selenium 4.53 `BiDi.addListener` returns a `String` listener id instead of a
+  `long`, and Selenium 4.40.0 has a different `BiDi` constructor. Lens reaches these members through its compatibility
+  boundary, and the 0.7.1 tests neither override nor compile against them.
+- **Not verified.** No run against BrowserStack or another hosted provider was made for 0.7.1. The `session.subscribe`
+  timeout reported from such a provider was reproduced only with a simulated endpoint.
+
+Release-specific results are recorded in the [0.7.1 release evidence](maintainers/production-release-0.7.1.md).
+
+## Test Lens 0.7.0
 
 - **Baselines.** Java 17 and Selenium 4.39.0 remain the compile and minimum tested baselines, and no dependency
   version changed.

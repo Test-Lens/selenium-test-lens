@@ -321,12 +321,29 @@ public java.lang.String environment()
 - Type kind: `class`
 
 ```java
+public static final java.lang.String ID
+public static final java.lang.String STATUS
+public static final java.lang.String STATUS_REASON
+public static final java.lang.String PURPOSE
+public static final java.lang.String OPERATION_ID
+public static final java.lang.String SESSION_ID
+public static final java.lang.String SIZE_BYTES
+public static final java.lang.String SHA256
 public static io.github.testlens.core.trace.TraceArtifact screenshot(java.lang.String, java.nio.file.Path)
 public static io.github.testlens.core.trace.TraceArtifact video(java.lang.String, java.nio.file.Path)
 public static io.github.testlens.core.trace.TraceArtifact url(java.lang.String, io.github.testlens.core.trace.TraceArtifactType, java.lang.String)
 public static io.github.testlens.core.trace.TraceArtifact customFile(java.lang.String, java.nio.file.Path, java.lang.String)
 public static io.github.testlens.core.trace.TraceArtifact networkLog(java.lang.String, java.nio.file.Path)
+public static io.github.testlens.core.trace.TraceArtifact unavailable(java.lang.String, io.github.testlens.core.trace.TraceArtifactType, io.github.testlens.core.trace.TraceArtifactStatus, java.lang.String)
 public io.github.testlens.core.trace.TraceArtifact withMetadata(java.lang.String, java.lang.String)
+public io.github.testlens.core.trace.TraceArtifact withStatus(io.github.testlens.core.trace.TraceArtifactStatus, java.lang.String)
+public java.lang.String id()
+public io.github.testlens.core.trace.TraceArtifactStatus status()
+public java.lang.String statusReason()
+public java.lang.String purpose()
+public java.lang.String operationId()
+public long sizeBytes()
+public java.lang.String sha256()
 public java.lang.String name()
 public io.github.testlens.core.trace.TraceArtifactType type()
 public java.lang.String path()
@@ -334,6 +351,25 @@ public java.lang.String url()
 public java.lang.String mediaType()
 public java.time.Instant createdAt()
 public java.util.Map<java.lang.String, java.lang.String> metadata()
+```
+
+## `io.github.testlens.core.trace.TraceArtifactStatus` {#io-github-testlens-core-trace-traceartifactstatus}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `enum`
+
+```java
+public static final io.github.testlens.core.trace.TraceArtifactStatus CAPTURED
+public static final io.github.testlens.core.trace.TraceArtifactStatus CAPTURE_FAILED
+public static final io.github.testlens.core.trace.TraceArtifactStatus REDACTION_FAILED
+public static final io.github.testlens.core.trace.TraceArtifactStatus WRITE_FAILED
+public static final io.github.testlens.core.trace.TraceArtifactStatus MISSING
+public static final io.github.testlens.core.trace.TraceArtifactStatus SKIPPED_BY_CONFIGURATION
+public static io.github.testlens.core.trace.TraceArtifactStatus[] values()
+public static io.github.testlens.core.trace.TraceArtifactStatus valueOf(java.lang.String)
+public boolean published()
 ```
 
 ## `io.github.testlens.core.trace.TraceArtifactType` {#io-github-testlens-core-trace-traceartifacttype}
@@ -400,6 +436,7 @@ public io.github.testlens.core.trace.TraceEvent build()
 - Type kind: `class`
 
 ```java
+public static final java.lang.String CONTEXT_THREAD
 public static io.github.testlens.core.trace.TraceEvent$Builder builder(io.github.testlens.core.trace.TraceEventType, io.github.testlens.core.trace.TraceStatus, java.lang.String)
 public static io.github.testlens.core.trace.TraceEvent started(io.github.testlens.core.trace.TraceEventType, java.lang.String)
 public static io.github.testlens.core.trace.TraceEvent passed(io.github.testlens.core.trace.TraceEventType, java.lang.String, java.time.Duration)
@@ -460,6 +497,22 @@ public static io.github.testlens.core.trace.TraceEventType[] values()
 public static io.github.testlens.core.trace.TraceEventType valueOf(java.lang.String)
 ```
 
+## `io.github.testlens.core.trace.TraceFailure$Cause` {#io-github-testlens-core-trace-tracefailure-cause}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `record`
+
+```java
+public io.github.testlens.core.trace.TraceFailure$Cause(java.lang.String, java.lang.String)
+public final java.lang.String toString()
+public final int hashCode()
+public final boolean equals(java.lang.Object)
+public java.lang.String exceptionType()
+public java.lang.String message()
+```
+
 ## `io.github.testlens.core.trace.TraceFailure` {#io-github-testlens-core-trace-tracefailure}
 
 - Artifact/module: `selenium-test-lens-core`
@@ -469,12 +522,27 @@ public static io.github.testlens.core.trace.TraceEventType valueOf(java.lang.Str
 
 ```java
 public io.github.testlens.core.trace.TraceFailure(java.lang.String, java.lang.String, java.lang.String, java.util.Map<java.lang.String, java.lang.String>)
+public io.github.testlens.core.trace.TraceFailure(java.lang.String, java.lang.String, java.lang.String, java.util.Map<java.lang.String, java.lang.String>, java.util.List<io.github.testlens.core.trace.TraceFailure$Cause>)
 public static io.github.testlens.core.trace.TraceFailure from(java.lang.Throwable, boolean)
 public io.github.testlens.core.trace.TraceFailure withDetail(java.lang.String, java.lang.String)
 public java.lang.String message()
 public java.lang.String exceptionType()
 public java.lang.String stackTrace()
 public java.util.Map<java.lang.String, java.lang.String> details()
+public java.util.List<io.github.testlens.core.trace.TraceFailure$Cause> causes()
+public java.util.Optional<io.github.testlens.core.trace.TraceFailure$Cause> rootCause()
+```
+
+## `io.github.testlens.core.trace.TraceFailureDetails` {#io-github-testlens-core-trace-tracefailuredetails}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace`
+- Classification: `ADVANCED_API`
+- Type kind: `interface`
+
+```java
+public abstract java.util.Map<java.lang.String, java.lang.String> traceFailureDetails()
+public default java.lang.String traceFailureType()
 ```
 
 ## `io.github.testlens.core.trace.TraceJsonExportOptions$Builder` {#io-github-testlens-core-trace-tracejsonexportoptions-builder}
@@ -688,6 +756,8 @@ public void close()
 - Type kind: `class`
 
 ```java
+public static final java.lang.String TEST_ID_LABEL
+public static final java.lang.String TEST_ATTEMPT_LABEL
 public static io.github.testlens.core.trace.UiTestLensSession start(java.lang.String)
 public static io.github.testlens.core.trace.UiTestLensSession start(java.lang.String, io.github.testlens.core.trace.RetryOutcomePolicy, int)
 public static io.github.testlens.core.trace.UiTestLensSession start(java.lang.String, io.github.testlens.core.trace.RetryOutcomePolicy, int, io.github.testlens.core.redaction.RedactionPolicy)
@@ -704,6 +774,8 @@ public synchronized java.util.List<io.github.testlens.core.trace.TraceArtifact> 
 public synchronized io.github.testlens.core.trace.RetrySummary retrySummary()
 public synchronized io.github.testlens.core.trace.TraceEvent addEvent(io.github.testlens.core.trace.TraceEvent)
 public synchronized io.github.testlens.core.trace.TraceArtifact attachArtifact(io.github.testlens.core.trace.TraceArtifact)
+public synchronized java.util.Optional<java.nio.file.Path> artifactFile(io.github.testlens.core.trace.TraceArtifact)
+public synchronized void describeAttempt(java.lang.String, int)
 public io.github.testlens.core.trace.TraceArtifact attachScreenshot(java.lang.String, java.nio.file.Path)
 public io.github.testlens.core.trace.TraceArtifact attachVideo(java.lang.String, java.nio.file.Path)
 public io.github.testlens.core.trace.TraceArtifact attachUrl(java.lang.String, io.github.testlens.core.trace.TraceArtifactType, java.lang.String)

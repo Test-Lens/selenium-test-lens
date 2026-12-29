@@ -4,6 +4,77 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-29
+
+### Added
+
+- Locator and action observability. A failed locator wait now reports the public method that was called (for example `waitUntilVisible`), the selector after redaction, the expected condition, the applied timeout, the elapsed time, the outcome, the last observed element state and the number of matched elements. The values are available from `UiLocatorException.diagnostics()` and `lastObservedState()`, in the trace and in the HTML report. `UiElementState` names the states `NOT_FOUND`, `PRESENT`, `VISIBLE`, `NOT_VISIBLE`, `DISABLED`, `DETACHED`, `STALE`, `CONDITION_SATISFIED` and `UNKNOWN`. Only values the wait condition already read are reported; a value that was not measured is absent rather than `0` or `false`.
+- State history of a wait. The trace records one event per change of the observed state instead of one per poll, and the terminal event carries a bounded history with offsets from the start of the wait. A wait keeps at most 24 state changes and counts the rest as omitted.
+- Per-call timeouts for locator waits: `waitUntilVisible(Duration)`, `waitUntilHidden(Duration)`, `waitUntilClickable(Duration)`, `waitUntilText(String, Duration)`, `waitUntilCount(int, Duration)`, `waitUntilCountAtLeast(int, Duration)` and `waitUntilCountAtMost(int, Duration)`. The timeout applies to that call only; the overloads without a `Duration` and `UiLocatorOptions.timeout()` are unchanged. `TestLens.waitForNewWindow(Set, Duration)` and `TestLensAlert.waitUntilPresent(Duration)` follow the same rule.
+- Cause chain in failures. `TraceFailure.causes()` and `rootCause()` expose the exceptions below a recorded failure, and `TraceFailureDetails` lets an exception contribute structured details. Failed steps record their failure.
+- Managed Auth State stages. `ManagedAuthStateException.stage()` returns the `ManagedAuthStateStage` in which the lifecycle failed (`RESTORE`, `SESSION_VALIDATION`, `RECOVERY`, `LOGIN`, `RELOGIN`, `LOGIN_VALIDATION`, `CAPTURE`, `PERSIST` and others), and each stage is recorded in the trace as a started and a passed or failed event.
+- Artifact integrity. Every artifact has an id, a status (`TraceArtifactStatus`: `CAPTURED`, `CAPTURE_FAILED`, `REDACTION_FAILED`, `WRITE_FAILED`, `MISSING`, `SKIPPED_BY_CONFIGURATION`), a size and, in the report manifest, a SHA-256 checksum. A screenshot that was not produced is recorded with its status and a reason. `ScreenshotCaptureResult.artifactStatus()`, `ScreenshotCaptureOptions.Builder.purpose(String)` and `operationId(String)`, and `UiStepScope.lastOperationId()` are new.
+- Portable report packages. A report written to a file copies the artifacts it shows into `assets/` next to it when they live elsewhere, links every file with a relative path and writes `<report>.manifest.json`. `TraceHtmlExportOptions` adds `packageArtifacts` (default `true`), `embedArtifacts` (default `false`, a single self-contained HTML file) and `maxPackagedArtifactBytes` (default 64 MiB). `TraceHtmlExporter.exportPackagedTo(...)` writes a report for a different directory layout.
+- Test and attempt identity. `UiTestLensSession.describeAttempt(testId, attempt)` labels a session; the JUnit 5 extension and the TestNG listener set it automatically.
+- Browsing context and navigation ids of BiDi network events are recorded when the browser reports them.
+- Network capture availability policy. `NetworkDiagnosticsOptions.Builder.availability(NetworkCaptureAvailability)` decides what an unavailable browser capture means: `OPTIONAL` (default, the behavior of 0.7.0) reports it and lets the test continue, `REQUIRED` makes `start(...)` throw `NetworkDiagnosticsException`. The policy is independent of `ObservabilityMode`, never selects another capture source and applies to `BIDI`, `AUTO` and `PERFORMANCE_LOGS`.
+- `NetworkDiagnostics.captureState()` returns a `NetworkCaptureState` with the requested mode, the active mode, the status, the availability policy, the failure category, the stage, the number of start attempts, redacted diagnostics and a redacted copy of the cause. `NetworkDiagnosticsException.captureState()` carries it for a required capture that could not start, and the exception contributes it to the recorded failure as `network.*` details.
+- Bounded start recovery. `NetworkDiagnosticsOptions.Builder.maxStartAttempts(int)` (1 to 3, default 1) retries a capture start after a transient failure (`TRANSPORT_ERROR`, `REMOTE_ENDPOINT_UNAVAILABLE`, or `INITIALIZATION_FAILED` of a session that advertises BiDi) with a short backoff. Unsupported sessions, incompatible Selenium versions, closed sessions and rejected subscriptions are not retried; `stop()` cancels the remaining attempts.
+- A session report states an unavailable or lost network capture in its own panel with the requested mode, the active mode, the status, the policy, the failure category, stage and listener, the start attempts and the root cause. `network-summary.json` of a Failure Bundle carries `availability`, `failureCategory`, `failureStage`, `startAttempts` and `failureMessage`.
+
+### Changed
+
+- Step-centric HTML reports. The main section of a session report is the test flow: stages, steps and operations in execution order as a tree of native disclosures. Each step shows its status, duration, operations and counters; its diagnostics are grouped below it as **Network / BiDi**, **Locator diagnostics**, **Screenshots & artifacts**, **Exception details** and **Retry & recovery**, and only sections with data are rendered. A failed report opens with the failed step and operation expanded, the cause visible and the failure screenshot shown next to the explanation and inside the failed operation. Passed steps of a failed test start collapsed. The toolbar offers **Expand all**, **Collapse all**, **Failures only**, **Retries only**, **Diagnostics**, **Network events** and a search over step names, operations and selectors.
+- Network events are assigned by execution context instead of proximity. A request is stored once, under the innermost step that was open on its thread when it started; operations it overlapped and the step in which it finished only reference it. A request seen while steps of more than one thread were open, or outside every step, is listed under **Background / Unassigned events**. A collapsed **Session telemetry** view lists every request chronologically with a filter and a search, and links to and from the owning step.
+- "Why it failed" explains the operation before any network observation: what the test tried, on which element, what it expected, what was observed and why it failed. A failed request is labeled *Potentially related* when it overlapped the failed operation and *Time correlation only* otherwise, and neither is presented as the cause. The headline no longer mentions a request.
+- Suite reports group sessions as Test → Attempt and show the test flow of each attempt.
+- The archive `failure-bundle.zip` contains a report written for the layout of the archive, with `assets/` and `report.manifest.json`, so it opens after unzipping anywhere. Entries of earlier versions keep their names.
+- Recorded network exchanges are no longer repeated in the Timeline of Technical details; they are listed with the step that issued them and in Session telemetry.
+- An inconclusive or rejected validation now fails the Managed Auth State validation stage itself, so the trace shows one failed stage instead of a passed stage followed by a separate failure.
+- A failed BiDi listener registration is classified by its cause. A command that got no answer or a broken connection, such as the `TimeoutException` of `session.subscribe` behind `BiDi.addListener`, is `TRANSPORT_ERROR`; a subscription the browser rejected stays `PROTOCOL_ERROR`. The diagnostics name the listener that failed (`failedListener`), how many were registered before it (`registeredListeners`) and `listenerCount`. Previously every registration failure was `PROTOCOL_ERROR` without the listener.
+- Network lifecycle log entries carry the metadata `captureStatus`, `availability` and `captureStartAttempts` next to `requestedMode` and `activeMode`. The event of a lost capture also carries `lossDetectedBy` (`EVENT`, `WAIT`, `ASSERTION` or `STOP`), and the capture state keeps the reason of the loss in its message after `stop()`. `PERFORMANCE_LOGS` now reports the failure category `UNSUPPORTED` like every other unavailable capture. Under `REQUIRED` an unavailable or lost capture is logged at `ERROR` with status `FAILED`; under `OPTIONAL` it stays a `WARN`, as before.
+- The exception attached to a failed step is a bounded copy. `UiStepOptions.messagePreviewLimit` applies to its message, to every cause including the root cause, to every suppressed exception and to its structured details; without `UiStepOptions.includeStackTrace` no stack frame is attached, and with it the leading frames that fit the limit are kept. At most 12 causes, 4 suppressed exceptions per exception and 24 exceptions in total are attached. The exception thrown to the test is unchanged.
+
+### Fixed
+
+- Paths of generated files are bounded, so reports open from nested CI work directories on Windows, where browsers open paths of at most 259 characters. The files of a session add at most 150 characters to `outputRoot`. A readable directory name above 48 characters and a screenshot label above 60 characters are cut and end with a short digest. A screenshot whose label exceeded the file name limit of the file system used to fail.
+- Reports no longer contain links to machine-specific paths such as `C:/test-failures/...` or `file:///...`. A screenshot captured outside the report directory used to be linked with its absolute path, which broke as soon as the report was copied, downloaded from CI or opened on another machine. Absolute paths, drive letters, `file:` URLs and `..` are no longer accepted as report links.
+- A report no longer links a file that does not exist: the archive link appears only after the archive was written, and a missing, empty, failed or disabled screenshot is shown with its status.
+- `report.html` inside `failure-bundle.zip` no longer points to `failure-bundle/...` paths that do not exist in the flattened archive.
+- `ManagedAuthStateException` and other wrappers no longer hide the failed operation. Previously only the wrapper's message was recorded, and the report fell back to the first failed request of the step, for example `GET /css`.
+- Two screenshots with the same name taken at the same moment, for example by tests running in parallel, no longer overwrite each other.
+- A request known only from its response is placed at its real start, one measured duration before the response, when it is assigned to a step.
+- A network capture that failed while the test was running is released. Its listeners and, for a remote session, the BiDi connection Lens opened for it used to stay open until the driver quit, because the end of the session stopped only a capture that was still started. `stop()` and the end of the session now release it, and the reason of the failure stays readable in `captureState()`.
+- A `LinkageError` raised while closing a capture no longer escapes `start(...)` or `stop()`.
+
+### Security
+
+- Selectors, exception messages, cause messages and artifact metadata pass through the session redaction policy before they are stored. Machine directories recorded in event metadata are removed from the HTML report. A failed write is recorded by its exception type, without the path.
+- A screenshot whose required visual redaction failed is never written, packaged or linked. Disabled captures are reported as skipped and are not worked around.
+- The failure text of a failed step is redacted as a whole before it is shortened. In 0.7.0 the `failure` metadata of a `STEP_FAILED` entry was shortened to `messagePreviewLimit` first, so a cut through a secret left its first characters outside the reach of the redaction policy in the log and the trace. The exception of the entry, its causes, suppressed exceptions and details are handled the same way, and a text whose redaction fails is replaced by `[REDACTION_FAILED]`.
+- Capture state, the message and the cause of `NetworkDiagnosticsException`, and the capture panel of the report pass through the central redaction policy; a hub URL with credentials is not part of them.
+
+### Compatibility
+
+- Java 17 and Selenium 4.39.0 remain the compile and minimum baselines. No dependency versions changed.
+- The public API changed by additions only, all marked `@since 0.7.1`. Existing signatures, default timeouts, retry policy and the order of WebDriver commands are unchanged.
+- `TraceHtmlExportOptions.collapsePassedEvents` keeps its default (`false`). In a failed report passed steps start collapsed regardless of it; in a passed report they start expanded unless the option is set.
+- Reports exported to a string contain no local file links, because there is no directory to resolve them against. Export to a file, or use `embedArtifacts(true)`.
+- Observable differences from 0.7.0 that a consumer parsing traces, messages or output directories may notice:
+  - Locator wait events are named after the public method, for example `action=locator.waitUntilVisible` instead of `locator.wait`, and state changes are recorded instead of every poll.
+  - The message of a `UiLocatorException` thrown by a wait lists the method, the expected condition, the timeout, the elapsed time and the last observed state. Its type and the cause are unchanged.
+  - The messages of a new-window wait and an alert wait end with `(timeout=N ms)`.
+  - A report written to a file copies artifacts that live outside its directory into `assets/` and writes `<report>.manifest.json` next to itself. Set `packageArtifacts(false)` to write the HTML file only.
+  - With `overwriteExisting(false)` a screenshot whose name was claimed by a concurrent capture is published under a unique sibling name instead of failing. `ScreenshotCaptureResult.artifact()` returns the artifact as the session stored it, after redaction.
+  - The summary counts only screenshots that were produced; a record of a failed, skipped or missing screenshot is not counted.
+- TestNG: a session is a further attempt only when TestNG reported the previous execution as retried (`RetryAnalyzer`). DataProvider rows and `invocationCount` repetitions are tests of their own.
+- The Lens JAR built against Selenium 4.39.0 was verified with the same-JAR matrix through Selenium 4.55.0, which was added to `consumer-tests/selenium-bidi/matrix.json`. The minimum version is unchanged.
+- Network capture keeps the defaults of 0.7.0: `start(...)` does not throw for an unavailable `BIDI` or `AUTO` capture unless `availability(REQUIRED)` is set, a start is attempted once unless `maxStartAttempts` is raised, and there is no CDP fallback.
+- Further observable differences from 0.7.0:
+  - The HTML structure of reports changed with the step-centric layout. A request is an entry `li.tl-net` in the test flow and a row of `table.tl-telemetry-table`; the 0.7.0 waterfall selectors `tr.tl-row` and `.tl-op-name` no longer exist. Read `trace.json` instead of scraping HTML.
+  - `failureCategory` of a failed BiDi listener registration can be `TRANSPORT_ERROR` where 0.7.0 reported `PROTOCOL_ERROR`.
+  - The exception of a `STEP_FAILED` log entry is a bounded, redacted copy that keeps the type of the original through `TraceFailureDetails.traceFailureType()`; a custom sink that read its full stack trace needs `includeStackTrace(true)` and a larger `messagePreviewLimit` on the step.
+
 ## [0.7.0] - 2026-12-08
 
 ### Added
@@ -398,7 +469,8 @@ Test Engineering Studio remains experimental and has been temporarily withdrawn 
 - Central Publisher Portal publication remains a manual, reviewed operation.
 - Legacy browser runtime aliases are still maintained for compatibility.
 
-[Unreleased]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/Test-Lens/selenium-test-lens/compare/v0.5.1...v0.5.2

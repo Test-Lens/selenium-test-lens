@@ -49,6 +49,23 @@ FailureBundleOptions bundle = FailureBundleOptions.builder()
 
 Browser logs are read once through `driver.manage().logs().get(LogType.BROWSER)` and may consume the current Selenium log buffer. Firefox may report this collector as `UNSUPPORTED`; no BiDi/CDP fallback is attempted. Page source is read exactly once from the current frame context and no HTTP request is made.
 
+## Opening the report from the archive (0.7.1)
+
+The files of a session are relative to each other, so the session directory can be copied, downloaded as a CI
+artifact or moved between Windows and Linux, and `report.html` still shows its screenshots.
+
+`failure-bundle.zip` is self-contained as well. Its `report.html` is written for the layout of the archive: the
+failure screenshots are linked as `failure-diagnostic.png` and `failure-clean.png` next to it, screenshots the test
+captured elsewhere are included under `assets/`, and `report.manifest.json` lists every artifact with its status,
+size and SHA-256. Unzip the archive anywhere and open `report.html`; no HTTP server is needed. The archive keeps the
+entries of earlier versions (`manifest.json`, `trace.json`, `report.html`, `failure-diagnostic.png`,
+`failure-clean.png` and the component files) at the same names.
+
+The report in the session directory links `failure-bundle.zip` only when the archive was actually written. A
+screenshot that was disabled, failed to capture, failed its required redaction or could not be written is listed with
+that status and a reason, never as a link to a missing file. See
+[Report package and artifact integrity](reports.md#report-package-and-artifact-integrity-071).
+
 ## Manifest and resilience
 
 Every component is described as `CAPTURED`, `EMPTY`, `SKIPPED`, `UNSUPPORTED`, `FAILED`, `TRUNCATED`, or `SKIPPED_TOO_LARGE`. The default text limit is 5 MiB and console limit is 1000 entries. Exceeding a limit is explicit; data is never silently shortened.

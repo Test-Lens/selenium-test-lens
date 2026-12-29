@@ -9,6 +9,12 @@ import java.util.regex.Pattern;
 public final class NetworkDiagnosticsOptions {
     /** Default maximum number of captured request, response, and fetch-error events. */
     public static final int DEFAULT_MAX_CAPTURED_EVENTS = 10_000;
+    /**
+     * Largest accepted value of {@link Builder#maxStartAttempts(int)}.
+     *
+     * @since 0.7.1
+     */
+    public static final int MAX_START_ATTEMPTS = 3;
 
     private final NetworkCaptureMode captureMode;
     private final boolean includeHeaders;
@@ -17,6 +23,8 @@ public final class NetworkDiagnosticsOptions {
     private final List<Pattern> ignoredUrlPatterns;
     private final int maxCapturedEvents;
     private final NetworkHudFilter hudFilter;
+    private final NetworkCaptureAvailability availability;
+    private final int maxStartAttempts;
 
     private NetworkDiagnosticsOptions(Builder builder) {
         this.captureMode = builder.captureMode == null ? NetworkCaptureMode.MANUAL : builder.captureMode;
@@ -26,6 +34,8 @@ public final class NetworkDiagnosticsOptions {
         this.ignoredUrlPatterns = Collections.unmodifiableList(new ArrayList<>(builder.ignoredUrlPatterns));
         this.maxCapturedEvents = builder.maxCapturedEvents;
         this.hudFilter = builder.hudFilter == null ? NetworkHudFilter.defaults() : builder.hudFilter;
+        this.availability = builder.availability == null ? NetworkCaptureAvailability.OPTIONAL : builder.availability;
+        this.maxStartAttempts = builder.maxStartAttempts;
     }
 
     public static NetworkDiagnosticsOptions defaults() {
@@ -64,6 +74,22 @@ public final class NetworkDiagnosticsOptions {
     /** Presentation-only rules for raw network entries shown in the HUD. */
     public NetworkHudFilter hudFilter() { return hudFilter; }
 
+    /**
+     * What happens when the requested capture cannot be provided. The default is
+     * {@link NetworkCaptureAvailability#OPTIONAL}, which is the behavior of 0.7.0.
+     *
+     * @since 0.7.1
+     */
+    public NetworkCaptureAvailability availability() { return availability; }
+
+    /**
+     * How many times a start may try to open the browser capture before it is reported as failed. The default is
+     * {@code 1}: one attempt and no retry, as in 0.7.0.
+     *
+     * @since 0.7.1
+     */
+    public int maxStartAttempts() { return maxStartAttempts; }
+
     public boolean isIgnored(String url) {
         String safe = url == null ? "" : url;
         return ignoredUrlPatterns.stream().anyMatch(pattern -> pattern.matcher(safe).matches());
@@ -77,6 +103,8 @@ public final class NetworkDiagnosticsOptions {
         private final List<Pattern> ignoredUrlPatterns = new ArrayList<>();
         private int maxCapturedEvents = DEFAULT_MAX_CAPTURED_EVENTS;
         private NetworkHudFilter hudFilter = NetworkHudFilter.defaults();
+        private NetworkCaptureAvailability availability = NetworkCaptureAvailability.OPTIONAL;
+        private int maxStartAttempts = 1;
 
         private Builder() {}
 
@@ -119,6 +147,36 @@ public final class NetworkDiagnosticsOptions {
         /** Sets HUD-only filtering; {@code null} restores {@link NetworkHudFilter#defaults()}. */
         public Builder hudFilter(NetworkHudFilter value) {
             this.hudFilter = value == null ? NetworkHudFilter.defaults() : value;
+            return this;
+        }
+
+        /**
+         * Sets whether an unavailable capture is an error ({@link NetworkCaptureAvailability#REQUIRED}) or a reported
+         * condition the test continues with ({@link NetworkCaptureAvailability#OPTIONAL}, the default). {@code null}
+         * restores the default. The policy does not depend on {@code ObservabilityMode} and never selects another
+         * capture source.
+         *
+         * @since 0.7.1
+         */
+        public Builder availability(NetworkCaptureAvailability value) {
+            this.availability = value == null ? NetworkCaptureAvailability.OPTIONAL : value;
+            return this;
+        }
+
+        /**
+         * Allows a start to open the browser capture again after a transient failure, such as a BiDi command that
+         * timed out or a remote endpoint that could not be reached. Every failed attempt releases its listeners and
+         * the connection it created before the next one begins. Failures that another attempt cannot change, such as
+         * an unsupported session or an incompatible Selenium version, are never retried. Accepts {@code 1} to
+         * {@link #MAX_START_ATTEMPTS}; the default {@code 1} does not retry.
+         *
+         * @since 0.7.1
+         */
+        public Builder maxStartAttempts(int value) {
+            if (value < 1 || value > MAX_START_ATTEMPTS) {
+                throw new IllegalArgumentException("maxStartAttempts must be between 1 and " + MAX_START_ATTEMPTS);
+            }
+            this.maxStartAttempts = value;
             return this;
         }
 

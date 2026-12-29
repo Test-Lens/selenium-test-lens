@@ -27,7 +27,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -49,7 +48,7 @@ class JUnit5ExtensionBrowserIT {
         UiTestLensSession session = CURRENT_SESSION.getAndSet(null);
         TrackedBrowser browser = CURRENT_BROWSER.getAndSet(null);
         assertEquals(TraceStatus.PASSED, session.metadata().status());
-        Path reportDirectory = OUTPUT_ROOT.resolve(sanitize(session.metadata().name())).resolve(session.id());
+        Path reportDirectory = sessionDirectory(OUTPUT_ROOT, session);
         assertTrue(Files.isRegularFile(reportDirectory.resolve("trace.json")));
         assertTrue(Files.isRegularFile(reportDirectory.resolve("report.html")));
         assertEquals(1, browser.quitCalls.get(), "extension must own and close the browser exactly once");
@@ -111,11 +110,13 @@ class JUnit5ExtensionBrowserIT {
         return BrowserTestHarness.browserName();
     }
 
-    private static String sanitize(String value) {
-        String safe = value.trim().toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9._-]+", "-").replaceAll("-+", "-")
-                .replaceAll("(^[-.]+|[-.]+$)", "");
-        return safe.isBlank() ? "session" : safe;
+    /** The session id names the directory; the readable directory above it can be shortened. */
+    private static Path sessionDirectory(Path outputRoot, UiTestLensSession session) {
+        try (var paths = Files.find(outputRoot, 2, (path, attributes) -> path.endsWith(session.id()))) {
+            return paths.findFirst().orElseThrow(() -> new AssertionError("No directory for session " + session.id()));
+        } catch (java.io.IOException unreadable) {
+            throw new java.io.UncheckedIOException(unreadable);
+        }
     }
 
     private static void serve(HttpExchange exchange) throws IOException {

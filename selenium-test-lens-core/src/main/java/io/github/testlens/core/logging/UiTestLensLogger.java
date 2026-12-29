@@ -111,7 +111,7 @@ public final class UiTestLensLogger {
         Map<String, String> metadata = new LinkedHashMap<>(redactMap(entry.metadata()));
         metadata.remove(EXCEPTION_TYPE_METADATA);
         if (entry.throwable() != null) {
-            metadata.put(EXCEPTION_TYPE_METADATA, entry.throwable().getClass().getName());
+            metadata.put(EXCEPTION_TYPE_METADATA, originalType(entry.throwable()));
         }
         TargetDescriptor safeTarget = target == null ? TargetDescriptor.none() : new TargetDescriptor(
                 redact(target.selector()), redact(target.label()), redact(target.tagName()), redact(target.text()), targetMetadata);
@@ -140,8 +140,8 @@ public final class UiTestLensLogger {
     private Throwable redactThrowable(Throwable throwable, int depth) {
         if (throwable == null || depth >= 16) return null;
         Throwable cause = redactThrowable(throwable.getCause(), depth + 1);
-        DiagnosticThrowable safe = new DiagnosticThrowable(throwable.getClass().getName(),
-                redact(throwable.getMessage()), cause);
+        DiagnosticThrowable safe = new DiagnosticThrowable(originalType(throwable),
+                redact(throwable.getMessage()), cause, redactedDetails(throwable));
         safe.setStackTrace(throwable.getStackTrace());
         for (Throwable suppressed : throwable.getSuppressed()) {
             Throwable redacted = redactThrowable(suppressed, depth + 1);
@@ -150,12 +150,40 @@ public final class UiTestLensLogger {
         return safe;
     }
 
-    private static final class DiagnosticThrowable extends RuntimeException {
+    private static String originalType(Throwable throwable) {
+        if (throwable instanceof io.github.testlens.core.trace.TraceFailureDetails provider) {
+            try {
+                String type = provider.traceFailureType();
+                if (type != null && !type.isBlank()) return type;
+            } catch (RuntimeException | LinkageError ignored) {
+                // Fall back to the runtime class.
+            }
+        }
+        return throwable.getClass().getName();
+    }
+
+    private Map<String, String> redactedDetails(Throwable throwable) {
+        if (!(throwable instanceof io.github.testlens.core.trace.TraceFailureDetails provider)) return Map.of();
+        try {
+            return redactMap(provider.traceFailureDetails());
+        } catch (RuntimeException | LinkageError ignored) {
+            return Map.of();
+        }
+    }
+
+    /** Redacted stand-in that keeps the type and the structured diagnostics of the exception it replaces. */
+    private static final class DiagnosticThrowable extends RuntimeException
+            implements io.github.testlens.core.trace.TraceFailureDetails {
         private final String originalType;
-        private DiagnosticThrowable(String originalType, String message, Throwable cause) {
+        private final Map<String, String> details;
+        private DiagnosticThrowable(String originalType, String message, Throwable cause,
+                                    Map<String, String> details) {
             super(message, cause, true, true);
             this.originalType = originalType;
+            this.details = details == null ? Map.of() : details;
         }
+        @Override public Map<String, String> traceFailureDetails() { return details; }
+        @Override public String traceFailureType() { return originalType; }
         @Override public String toString() { return originalType + (getMessage() == null ? "" : ": " + getMessage()); }
     }
 }

@@ -100,6 +100,35 @@ Screenshot artifacts include completed capture mode, pixel width/height, tile co
 
 Direct `UiTestLensSession.addEvent(...)` and artifact attachment store a redacted immutable copy, covering names, messages, attributes, failure text, and artifact diagnostic fields even when no logger is involved. Logger-originated trace events have already crossed the same policy before sink fan-out. Original runtime exceptions still control the test; trace failure data is a safe diagnostic copy. Its `exceptionType` is structural provenance captured from the original throwable before wrapping, while message, cause, suppressed, and stack text remain redacted. Avoid arbitrary personal data because central redaction recognizes structured/configured secrets rather than every sensitive value.
 
+### Additions in 0.7.1
+
+- **Cause chain.** `TraceFailure.causes()` lists the exceptions below the recorded failure, outermost first, as
+  `TraceFailure.Cause` records with the exception type and a redacted message; `rootCause()` returns the last one.
+  At most twelve causes are kept, each message bounded to 2000 characters. A wrapper such as `ManagedAuthStateException` therefore no longer hides the Selenium
+  exception underneath. Failed steps carry their failure as well, bounded by `UiStepOptions.messagePreviewLimit` and
+  `includeStackTrace`; see [What a failed step records](../advanced/steps-business-assertions.md#what-a-failed-step-records-071).
+- **Failure details.** An exception that implements `TraceFailureDetails` contributes structured details to
+  `TraceFailure.details()`. `UiLocatorException` reports the operation (`operation.apiMethod`, `operation.selector`,
+  `operation.expected`, `operation.timeoutMs`, `operation.elapsedMs`, `operation.outcome`, `operation.lastState`), and
+  `ManagedAuthStateException` reports `auth.stage` and `auth.reason`.
+- **Wait events.** A locator wait is one started and one terminal event with the action `locator.<public method>`,
+  for example `locator.waitUntilVisible`, and the metadata `apiMethod`, `expected`, `timeoutMs`, `elapsedMs`,
+  `waitOutcome`, `lastState`, `matchedElements` or `matchedElementsAtLeast`, `polls` and `stateHistory`. State changes
+  in between are separate events; identical consecutive polls are not recorded.
+- **Artifact integrity.** `TraceArtifact` has `id()`, `status()` (`TraceArtifactStatus`), `statusReason()`,
+  `purpose()`, `operationId()`, `sizeBytes()` and `sha256()`. `TraceArtifact.unavailable(...)` records an artifact
+  that was not produced.
+- **Test and attempt.** `UiTestLensSession.describeAttempt(testId, attempt)` labels a session with the test it
+  belongs to and the number of the attempt. The JUnit 5 extension and the TestNG listener set both. The attempt is the
+  n-th execution of the same test. With TestNG a further attempt exists only when TestNG reported the previous
+  execution as retried; DataProvider rows and `invocationCount` repetitions are tests of their own. Suite reports
+  group sessions by these labels.
+- **Thread.** Events recorded through the logger carry the id of the thread that produced them
+  (`TraceEvent.CONTEXT_THREAD`). Reports use it to keep operations of parallel threads in their own steps.
+
+All additions are optional fields. Events without them, such as those recorded through the 0.7.0 API, render as
+before, and consumers of `trace.json` that ignore unknown fields are unaffected.
+
 ## TraceJsonExporter
 
 Exports one session or suite to a string/default/custom path. `TraceJsonExportOptions` controls stack traces, artifact metadata, missing artifacts, and an optional artifact base directory. Stack traces and artifact paths can disclose local infrastructure.

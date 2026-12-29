@@ -15,6 +15,9 @@ public final class TraceHtmlExportOptions {
     private final boolean compactTimeline;
     private final HtmlReportTheme theme;
     private final int maxMessageLength;
+    private final boolean packageArtifacts;
+    private final boolean embedArtifacts;
+    private final long maxPackagedArtifactBytes;
 
     private TraceHtmlExportOptions(Builder builder) {
         this.title = builder.title == null || builder.title.isBlank() ? "Test Lens Trace" : builder.title.trim();
@@ -34,6 +37,12 @@ public final class TraceHtmlExportOptions {
             throw new IllegalArgumentException("maxMessageLength must not be negative");
         }
         this.maxMessageLength = builder.maxMessageLength;
+        if (builder.maxPackagedArtifactBytes < 0) {
+            throw new IllegalArgumentException("maxPackagedArtifactBytes must not be negative");
+        }
+        this.packageArtifacts = builder.packageArtifacts;
+        this.embedArtifacts = builder.embedArtifacts;
+        this.maxPackagedArtifactBytes = builder.maxPackagedArtifactBytes;
     }
 
     public static TraceHtmlExportOptions defaults() {
@@ -100,6 +109,38 @@ public final class TraceHtmlExportOptions {
         return maxMessageLength;
     }
 
+    /**
+     * Returns whether artifacts stored outside the report directory are copied into {@code assets/} when the report
+     * is written to a file. Enabled by default, so the report directory can be moved, zipped or published as a unit.
+     *
+     * @return {@code true} when external artifacts are copied into the report package
+     * @since 0.7.1
+     */
+    public boolean packageArtifacts() {
+        return packageArtifacts;
+    }
+
+    /**
+     * Returns whether images are embedded into the HTML as data URIs instead of being linked. An embedded report is
+     * one self-contained file.
+     *
+     * @return {@code true} for a self-contained report
+     * @since 0.7.1
+     */
+    public boolean embedArtifacts() {
+        return embedArtifacts;
+    }
+
+    /**
+     * Returns the largest artifact, in bytes, that is copied into the report package or embedded.
+     *
+     * @return the size limit in bytes
+     * @since 0.7.1
+     */
+    public long maxPackagedArtifactBytes() {
+        return maxPackagedArtifactBytes;
+    }
+
     public static final class Builder {
         private String title = "Test Lens Trace";
         private boolean includeJsonPayload = true;
@@ -115,6 +156,9 @@ public final class TraceHtmlExportOptions {
         private boolean compactTimeline = false;
         private HtmlReportTheme theme = HtmlReportTheme.AUTO;
         private int maxMessageLength = 1000;
+        private boolean packageArtifacts = true;
+        private boolean embedArtifacts = false;
+        private long maxPackagedArtifactBytes = 64L * 1024L * 1024L;
 
         private Builder() {
         }
@@ -186,6 +230,45 @@ public final class TraceHtmlExportOptions {
 
         public Builder maxMessageLength(int maxMessageLength) {
             this.maxMessageLength = maxMessageLength;
+            return this;
+        }
+
+        /**
+         * Controls whether artifacts stored outside the report directory are copied into {@code assets/}.
+         * When disabled, such artifacts are listed with their status and are not linked.
+         *
+         * @param packageArtifacts {@code true} to copy external artifacts into the report package
+         * @return this builder
+         * @since 0.7.1
+         */
+        public Builder packageArtifacts(boolean packageArtifacts) {
+            this.packageArtifacts = packageArtifacts;
+            return this;
+        }
+
+        /**
+         * Produces a self-contained report: images up to {@link #maxPackagedArtifactBytes(long)} are embedded as
+         * data URIs and no local file is linked.
+         *
+         * @param embedArtifacts {@code true} for a self-contained report
+         * @return this builder
+         * @since 0.7.1
+         */
+        public Builder embedArtifacts(boolean embedArtifacts) {
+            this.embedArtifacts = embedArtifacts;
+            return this;
+        }
+
+        /**
+         * Sets the largest artifact that is copied into the report package or embedded. Larger artifacts are
+         * listed with their status and are not linked.
+         *
+         * @param maxPackagedArtifactBytes size limit in bytes; must not be negative
+         * @return this builder
+         * @since 0.7.1
+         */
+        public Builder maxPackagedArtifactBytes(long maxPackagedArtifactBytes) {
+            this.maxPackagedArtifactBytes = maxPackagedArtifactBytes;
             return this;
         }
 

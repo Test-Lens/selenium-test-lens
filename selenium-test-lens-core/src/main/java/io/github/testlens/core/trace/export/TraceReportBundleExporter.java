@@ -118,7 +118,8 @@ public final class TraceReportBundleExporter {
                                                   List<String> warnings) {
         List<BundleArtifact> bundleArtifacts = new ArrayList<>();
         for (UiTestLensSession session : sessions) {
-            String sessionPrefix = TraceReportSupport.safeFileName(session.metadata().name(), "session");
+            String sessionPrefix = PackagedNames.bounded(
+                    TraceReportSupport.safeFileName(session.metadata().name(), "session"), PackagedNames.MAX_DIRECTORY);
             for (TraceArtifact artifact : session.artifacts()) {
                 if (artifact.path() == null || artifact.path().isBlank()) {
                     continue;
@@ -132,7 +133,7 @@ public final class TraceReportBundleExporter {
                 String fileName = source.getFileName() == null
                         ? TraceReportSupport.safeFileName(artifact.name(), "artifact")
                         : TraceReportSupport.safeFileName(source.getFileName().toString(), "artifact");
-                String baseEntry = "artifacts/" + sessionPrefix + "/" + fileName;
+                String baseEntry = "artifacts/" + sessionPrefix + "/" + PackagedNames.boundedFile(fileName);
                 String entryName = uniqueEntryName(baseEntry, usedEntries);
                 usedEntries.add(entryName);
                 artifactPathOverrides.put(artifact.path(), entryName);

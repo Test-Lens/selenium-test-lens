@@ -24,6 +24,12 @@ public final class UiTestLensSession {
     private final BoundedTraceStore traceStore;
     private final RetryOutcomePolicy retryOutcomePolicy;
     private final int allowedRetries;
+    /** Session label holding the stable identity of the test this session executes. @since 0.7.1 */
+    public static final String TEST_ID_LABEL = "testlens.test.id";
+    /** Session label holding the one-based attempt number of the test. @since 0.7.1 */
+    public static final String TEST_ATTEMPT_LABEL = "testlens.test.attempt";
+    private static final java.util.Set<String> LENS_ARTIFACT_KEYS = java.util.Set.of(TraceArtifact.ID,
+            TraceArtifact.STATUS, TraceArtifact.SESSION_ID, TraceArtifact.SIZE_BYTES, TraceArtifact.SHA256);
     private final RedactionPolicy redactionPolicy;
     private TraceMetadata metadata;
     private boolean retryDecisionRecorded;
@@ -31,6 +37,8 @@ public final class UiTestLensSession {
     private long retryCount;
     private SensorFailure sensorFailure;
     private final SessionStepContext stepContext = new SessionStepContext();
+    private final Map<String, Path> artifactFiles = new java.util.HashMap<>();
+    private int artifactFilePruneAt = 256;
     private final DurationAccumulator retryTime = new DurationAccumulator();
     private final Map<String, Long> retriesByAction = new TreeMap<>();
     private final Map<String, Long> retriesByLocator = new TreeMap<>();
@@ -224,17 +232,94 @@ public final class UiTestLensSession {
         if (artifact == null) {
             throw new IllegalArgumentException("artifact must not be null");
         }
-        TraceArtifact safe = redactArtifact(artifact);
+        Path source = sourceFile(artifact);
+        TraceArtifact safe = redactArtifact(identify(artifact, source));
         TraceArtifact retained = traceStore.addArtifact(safe);
         if (retained == null) return safe;
+        if (source != null) {
+            artifactFiles.put(retained.id(), source);
+            if (artifactFiles.size() > artifactFilePruneAt) {
+                // The store evicts artifacts within its bounds; their files are forgotten with them.
+                java.util.Set<String> kept = new java.util.HashSet<>();
+                for (TraceArtifact current : traceStore.artifacts()) kept.add(current.id());
+                artifactFiles.keySet().retainAll(kept);
+                artifactFilePruneAt = Math.max(256, artifactFiles.size() * 2);
+            }
+        }
+        safe = retained;
         addEvent(TraceEvent.builder(TraceEventType.ARTIFACT_ATTACHED, TraceStatus.INFO, safe.name())
                 .message("Artifact attached")
                 .attribute("artifactType", safe.type().name())
+                .attribute("artifactId", safe.id())
+                .attribute("artifactStatus", safe.status().name())
                 .attribute("path", safe.path())
                 .attribute("url", safe.url())
                 .artifact(safe)
                 .build());
         return safe;
+    }
+
+    /**
+     * Returns the file recorded for an artifact of this session, as it was supplied before report redaction.
+     * Report exporters use it to copy evidence into a portable report package; the path itself is never written
+     * to a report.
+     *
+     * @param artifact an artifact returned by this session
+     * @return the absolute source file, or empty for URL artifacts, unavailable artifacts and foreign artifacts
+     * @since 0.7.1
+     */
+    public synchronized java.util.Optional<Path> artifactFile(TraceArtifact artifact) {
+        if (artifact == null || artifact.id().isEmpty()) return java.util.Optional.empty();
+        return java.util.Optional.ofNullable(artifactFiles.get(artifact.id()));
+    }
+
+    /**
+     * Records which test and which attempt of that test this session represents, so reports can group repeated
+     * executions of one test instead of listing them as unrelated sessions.
+     *
+     * @param testId stable, report-safe identity of the test; blank values are ignored
+     * @param attempt one-based attempt number
+     * @since 0.7.1
+     */
+    public synchronized void describeAttempt(String testId, int attempt) {
+        if (testId == null || testId.isBlank()) return;
+        if (attempt < 1) throw new IllegalArgumentException("attempt must be positive");
+        metadata = metadata.toBuilder()
+                .label(TEST_ID_LABEL, redactionPolicy.redact(testId.trim()))
+                .label(TEST_ATTEMPT_LABEL, Integer.toString(attempt))
+                .build();
+    }
+
+    private static Path sourceFile(TraceArtifact artifact) {
+        if (artifact.path().isBlank()) return null;
+        try {
+            return Path.of(artifact.path()).toAbsolutePath().normalize();
+        } catch (RuntimeException invalid) {
+            return null;
+        }
+    }
+
+    private TraceArtifact identify(TraceArtifact artifact, Path source) {
+        TraceArtifact identified = artifact;
+        if (identified.id().isEmpty()) {
+            identified = identified.withMetadata(TraceArtifact.ID, UUID.randomUUID().toString());
+        }
+        identified = identified.withMetadata(TraceArtifact.SESSION_ID, metadata.sessionId());
+        if (!identified.metadata().containsKey(TraceEvent.CONTEXT_THREAD)) {
+            // The thread that produced the artifact: a report never attaches it to an operation of another thread.
+            identified = identified.withMetadata(TraceEvent.CONTEXT_THREAD, Long.toString(Thread.currentThread().getId()));
+        }
+        if (source != null && identified.sizeBytes() < 0) {
+            try {
+                if (java.nio.file.Files.isRegularFile(source)) {
+                    identified = identified.withMetadata(TraceArtifact.SIZE_BYTES,
+                            Long.toString(java.nio.file.Files.size(source)));
+                }
+            } catch (java.io.IOException | RuntimeException unreadable) {
+                // Size is optional integrity data; the report verifies the file again when it is generated.
+            }
+        }
+        return identified;
     }
 
     public TraceArtifact attachScreenshot(String name, Path path) {
@@ -428,12 +513,15 @@ public final class UiTestLensSession {
         Map<String, String> details = new java.util.LinkedHashMap<>();
         failure.details().forEach((key, value) -> details.put(key, redactionPolicy.redact(key, value)));
         return new TraceFailure(redactionPolicy.redact(failure.message()), failure.exceptionType(),
-                redactionPolicy.redact(failure.stackTrace()), details);
+                redactionPolicy.redact(failure.stackTrace()), details,
+                failure.causes().stream().map(cause -> new TraceFailure.Cause(cause.exceptionType(),
+                        TraceFailure.preview(redactionPolicy.redact(cause.message())))).toList());
     }
 
     private TraceArtifact redactArtifact(TraceArtifact artifact) {
         Map<String, String> metadata = new java.util.LinkedHashMap<>();
-        artifact.metadata().forEach((key, value) -> metadata.put(key, redactionPolicy.redact(key, value)));
+        artifact.metadata().forEach((key, value) -> metadata.put(key,
+                LENS_ARTIFACT_KEYS.contains(key) ? value : redactionPolicy.redact(key, value)));
         return TraceArtifact.of(redactionPolicy.redact(artifact.name()), artifact.type(),
                 redactionPolicy.redact(artifact.path()), redactionPolicy.redactUrl(artifact.url()),
                 redactionPolicy.redact(artifact.mediaType()), artifact.createdAt(), metadata);

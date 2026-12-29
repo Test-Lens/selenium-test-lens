@@ -1,6 +1,6 @@
 # Generated stable/advanced API compatibility manifest. Do not edit by hand.
-# Types: 299
-# Public callable methods/constructors: 2299
+# Types: 306
+# Public callable methods/constructors: 2378
 # Regenerate: mvn -DskipTests compile; ./scripts/check-public-api.ps1 -Update
 
 MODULE selenium-test-lens-core
@@ -129,6 +129,9 @@ TYPE io.github.testlens.core.logging.UiTestLensEventType
   public static final io.github.testlens.core.logging.UiTestLensEventType REACT
   public static final io.github.testlens.core.logging.UiTestLensEventType CLEANUP
   public static final io.github.testlens.core.logging.UiTestLensEventType ERROR
+  public static final io.github.testlens.core.logging.UiTestLensEventType AUTH_STATE_STAGE_STARTED
+  public static final io.github.testlens.core.logging.UiTestLensEventType AUTH_STATE_STAGE_PASSED
+  public static final io.github.testlens.core.logging.UiTestLensEventType AUTH_STATE_STAGE_FAILED
   public static io.github.testlens.core.logging.UiTestLensEventType[] values()
   public static io.github.testlens.core.logging.UiTestLensEventType valueOf(java.lang.String)
 TYPE io.github.testlens.core.logging.UiTestLensLogEntry$Builder
@@ -421,12 +424,29 @@ TYPE io.github.testlens.core.trace.SensorMetadata
   public java.lang.String description()
   public java.lang.String environment()
 TYPE io.github.testlens.core.trace.TraceArtifact
+  public static final java.lang.String ID
+  public static final java.lang.String STATUS
+  public static final java.lang.String STATUS_REASON
+  public static final java.lang.String PURPOSE
+  public static final java.lang.String OPERATION_ID
+  public static final java.lang.String SESSION_ID
+  public static final java.lang.String SIZE_BYTES
+  public static final java.lang.String SHA256
   public static io.github.testlens.core.trace.TraceArtifact screenshot(java.lang.String, java.nio.file.Path)
   public static io.github.testlens.core.trace.TraceArtifact video(java.lang.String, java.nio.file.Path)
   public static io.github.testlens.core.trace.TraceArtifact url(java.lang.String, io.github.testlens.core.trace.TraceArtifactType, java.lang.String)
   public static io.github.testlens.core.trace.TraceArtifact customFile(java.lang.String, java.nio.file.Path, java.lang.String)
   public static io.github.testlens.core.trace.TraceArtifact networkLog(java.lang.String, java.nio.file.Path)
+  public static io.github.testlens.core.trace.TraceArtifact unavailable(java.lang.String, io.github.testlens.core.trace.TraceArtifactType, io.github.testlens.core.trace.TraceArtifactStatus, java.lang.String)
   public io.github.testlens.core.trace.TraceArtifact withMetadata(java.lang.String, java.lang.String)
+  public io.github.testlens.core.trace.TraceArtifact withStatus(io.github.testlens.core.trace.TraceArtifactStatus, java.lang.String)
+  public java.lang.String id()
+  public io.github.testlens.core.trace.TraceArtifactStatus status()
+  public java.lang.String statusReason()
+  public java.lang.String purpose()
+  public java.lang.String operationId()
+  public long sizeBytes()
+  public java.lang.String sha256()
   public java.lang.String name()
   public io.github.testlens.core.trace.TraceArtifactType type()
   public java.lang.String path()
@@ -434,6 +454,16 @@ TYPE io.github.testlens.core.trace.TraceArtifact
   public java.lang.String mediaType()
   public java.time.Instant createdAt()
   public java.util.Map<java.lang.String, java.lang.String> metadata()
+TYPE io.github.testlens.core.trace.TraceArtifactStatus
+  public static final io.github.testlens.core.trace.TraceArtifactStatus CAPTURED
+  public static final io.github.testlens.core.trace.TraceArtifactStatus CAPTURE_FAILED
+  public static final io.github.testlens.core.trace.TraceArtifactStatus REDACTION_FAILED
+  public static final io.github.testlens.core.trace.TraceArtifactStatus WRITE_FAILED
+  public static final io.github.testlens.core.trace.TraceArtifactStatus MISSING
+  public static final io.github.testlens.core.trace.TraceArtifactStatus SKIPPED_BY_CONFIGURATION
+  public static io.github.testlens.core.trace.TraceArtifactStatus[] values()
+  public static io.github.testlens.core.trace.TraceArtifactStatus valueOf(java.lang.String)
+  public boolean published()
 TYPE io.github.testlens.core.trace.TraceArtifactType
   public static final io.github.testlens.core.trace.TraceArtifactType SCREENSHOT
   public static final io.github.testlens.core.trace.TraceArtifactType VIDEO
@@ -462,6 +492,7 @@ TYPE io.github.testlens.core.trace.TraceEvent$Builder
   public io.github.testlens.core.trace.TraceEvent$Builder attributes(java.util.Map<java.lang.String, java.lang.String>)
   public io.github.testlens.core.trace.TraceEvent build()
 TYPE io.github.testlens.core.trace.TraceEvent
+  public static final java.lang.String CONTEXT_THREAD
   public static io.github.testlens.core.trace.TraceEvent$Builder builder(io.github.testlens.core.trace.TraceEventType, io.github.testlens.core.trace.TraceStatus, java.lang.String)
   public static io.github.testlens.core.trace.TraceEvent started(io.github.testlens.core.trace.TraceEventType, java.lang.String)
   public static io.github.testlens.core.trace.TraceEvent passed(io.github.testlens.core.trace.TraceEventType, java.lang.String, java.time.Duration)
@@ -511,14 +542,27 @@ TYPE io.github.testlens.core.trace.TraceEventType
   public static final io.github.testlens.core.trace.TraceEventType CUSTOM
   public static io.github.testlens.core.trace.TraceEventType[] values()
   public static io.github.testlens.core.trace.TraceEventType valueOf(java.lang.String)
+TYPE io.github.testlens.core.trace.TraceFailure$Cause
+  public io.github.testlens.core.trace.TraceFailure$Cause(java.lang.String, java.lang.String)
+  public final java.lang.String toString()
+  public final int hashCode()
+  public final boolean equals(java.lang.Object)
+  public java.lang.String exceptionType()
+  public java.lang.String message()
 TYPE io.github.testlens.core.trace.TraceFailure
   public io.github.testlens.core.trace.TraceFailure(java.lang.String, java.lang.String, java.lang.String, java.util.Map<java.lang.String, java.lang.String>)
+  public io.github.testlens.core.trace.TraceFailure(java.lang.String, java.lang.String, java.lang.String, java.util.Map<java.lang.String, java.lang.String>, java.util.List<io.github.testlens.core.trace.TraceFailure$Cause>)
   public static io.github.testlens.core.trace.TraceFailure from(java.lang.Throwable, boolean)
   public io.github.testlens.core.trace.TraceFailure withDetail(java.lang.String, java.lang.String)
   public java.lang.String message()
   public java.lang.String exceptionType()
   public java.lang.String stackTrace()
   public java.util.Map<java.lang.String, java.lang.String> details()
+  public java.util.List<io.github.testlens.core.trace.TraceFailure$Cause> causes()
+  public java.util.Optional<io.github.testlens.core.trace.TraceFailure$Cause> rootCause()
+TYPE io.github.testlens.core.trace.TraceFailureDetails
+  public abstract java.util.Map<java.lang.String, java.lang.String> traceFailureDetails()
+  public default java.lang.String traceFailureType()
 TYPE io.github.testlens.core.trace.TraceJsonExportOptions$Builder
   public io.github.testlens.core.trace.TraceJsonExportOptions$Builder includeStackTraces(boolean)
   public io.github.testlens.core.trace.TraceJsonExportOptions$Builder includeArtifactMetadata(boolean)
@@ -610,6 +654,8 @@ TYPE io.github.testlens.core.trace.TraceTimeline
   public synchronized io.github.testlens.core.trace.TraceEvent add(io.github.testlens.core.trace.TraceEvent)
   public synchronized java.util.List<io.github.testlens.core.trace.TraceEvent> events()
 TYPE io.github.testlens.core.trace.UiTestLensSession
+  public static final java.lang.String TEST_ID_LABEL
+  public static final java.lang.String TEST_ATTEMPT_LABEL
   public static io.github.testlens.core.trace.UiTestLensSession start(java.lang.String)
   public static io.github.testlens.core.trace.UiTestLensSession start(java.lang.String, io.github.testlens.core.trace.RetryOutcomePolicy, int)
   public static io.github.testlens.core.trace.UiTestLensSession start(java.lang.String, io.github.testlens.core.trace.RetryOutcomePolicy, int, io.github.testlens.core.redaction.RedactionPolicy)
@@ -626,6 +672,8 @@ TYPE io.github.testlens.core.trace.UiTestLensSession
   public synchronized io.github.testlens.core.trace.RetrySummary retrySummary()
   public synchronized io.github.testlens.core.trace.TraceEvent addEvent(io.github.testlens.core.trace.TraceEvent)
   public synchronized io.github.testlens.core.trace.TraceArtifact attachArtifact(io.github.testlens.core.trace.TraceArtifact)
+  public synchronized java.util.Optional<java.nio.file.Path> artifactFile(io.github.testlens.core.trace.TraceArtifact)
+  public synchronized void describeAttempt(java.lang.String, int)
   public io.github.testlens.core.trace.TraceArtifact attachScreenshot(java.lang.String, java.nio.file.Path)
   public io.github.testlens.core.trace.TraceArtifact attachVideo(java.lang.String, java.nio.file.Path)
   public io.github.testlens.core.trace.TraceArtifact attachUrl(java.lang.String, io.github.testlens.core.trace.TraceArtifactType, java.lang.String)
@@ -684,6 +732,9 @@ TYPE io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder
   public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder compactTimeline(boolean)
   public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder theme(io.github.testlens.core.trace.export.HtmlReportTheme)
   public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder maxMessageLength(int)
+  public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder packageArtifacts(boolean)
+  public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder embedArtifacts(boolean)
+  public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder maxPackagedArtifactBytes(long)
   public io.github.testlens.core.trace.export.TraceHtmlExportOptions build()
 TYPE io.github.testlens.core.trace.export.TraceHtmlExportOptions
   public static io.github.testlens.core.trace.export.TraceHtmlExportOptions defaults()
@@ -702,6 +753,9 @@ TYPE io.github.testlens.core.trace.export.TraceHtmlExportOptions
   public boolean compactTimeline()
   public io.github.testlens.core.trace.export.HtmlReportTheme theme()
   public int maxMessageLength()
+  public boolean packageArtifacts()
+  public boolean embedArtifacts()
+  public long maxPackagedArtifactBytes()
 TYPE io.github.testlens.core.trace.export.TraceHtmlExporter
   public static final java.nio.file.Path DEFAULT_OUTPUT_PATH
   public io.github.testlens.core.trace.export.TraceHtmlExporter()
@@ -709,6 +763,7 @@ TYPE io.github.testlens.core.trace.export.TraceHtmlExporter
   public java.lang.String export(io.github.testlens.core.trace.UiTestLensSession, io.github.testlens.core.trace.export.TraceHtmlExportOptions)
   public java.nio.file.Path exportTo(io.github.testlens.core.trace.UiTestLensSession, java.nio.file.Path)
   public java.nio.file.Path exportTo(io.github.testlens.core.trace.UiTestLensSession, java.nio.file.Path, io.github.testlens.core.trace.export.TraceHtmlExportOptions)
+  public java.nio.file.Path exportPackagedTo(io.github.testlens.core.trace.UiTestLensSession, java.nio.file.Path, java.nio.file.Path, java.util.function.UnaryOperator<java.lang.String>, io.github.testlens.core.trace.export.TraceHtmlExportOptions)
   public java.nio.file.Path exportToDefault(io.github.testlens.core.trace.UiTestLensSession)
   public java.nio.file.Path exportToDefault(io.github.testlens.core.trace.UiTestLensSession, io.github.testlens.core.trace.export.TraceHtmlExportOptions)
   public java.lang.String exportSuite(java.util.List<io.github.testlens.core.trace.UiTestLensSession>)
@@ -1315,6 +1370,7 @@ TYPE io.github.testlens.TestLens
   public io.github.testlens.TestLens switchToWindow(java.lang.String)
   public io.github.testlens.TestLens switchToWindow(java.lang.String, java.lang.String)
   public java.lang.String waitForNewWindow(java.util.Set<java.lang.String>)
+  public java.lang.String waitForNewWindow(java.util.Set<java.lang.String>, java.time.Duration)
   public io.github.testlens.TestLens switchToNewWindow(java.util.Set<java.lang.String>, java.lang.String)
   public io.github.testlens.TestLensAlert alert()
   public io.github.testlens.selenium.network.NetworkDiagnostics network()
@@ -1324,6 +1380,7 @@ TYPE io.github.testlens.TestLens
   public io.github.testlens.TestLensFinalizationResult finishSkipped(java.lang.String)
 TYPE io.github.testlens.TestLensAlert
   public io.github.testlens.TestLensAlert waitUntilPresent()
+  public io.github.testlens.TestLensAlert waitUntilPresent(java.time.Duration)
   public java.lang.String text()
   public void accept()
   public void dismiss()
@@ -1774,7 +1831,11 @@ TYPE io.github.testlens.selenium.auth.AuthStorageType
   public static io.github.testlens.selenium.auth.AuthStorageType[] values()
   public static io.github.testlens.selenium.auth.AuthStorageType valueOf(java.lang.String)
 TYPE io.github.testlens.selenium.auth.ManagedAuthStateException
+  public static final java.lang.String STAGE
+  public static final java.lang.String REASON
   public io.github.testlens.selenium.auth.ManagedAuthStateFailureReason reason()
+  public io.github.testlens.selenium.auth.ManagedAuthStateStage stage()
+  public java.util.Map<java.lang.String, java.lang.String> traceFailureDetails()
 TYPE io.github.testlens.selenium.auth.ManagedAuthStateFailureReason
   public static final io.github.testlens.selenium.auth.ManagedAuthStateFailureReason LOGIN_FAILED
   public static final io.github.testlens.selenium.auth.ManagedAuthStateFailureReason VALIDATION_INCONCLUSIVE
@@ -1791,6 +1852,20 @@ TYPE io.github.testlens.selenium.auth.ManagedAuthStateFailureReason
   public static final io.github.testlens.selenium.auth.ManagedAuthStateFailureReason INVALIDATE_FAILED
   public static io.github.testlens.selenium.auth.ManagedAuthStateFailureReason[] values()
   public static io.github.testlens.selenium.auth.ManagedAuthStateFailureReason valueOf(java.lang.String)
+TYPE io.github.testlens.selenium.auth.ManagedAuthStateStage
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage REGISTRATION
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage LOCK
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage RESTORE
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage SESSION_VALIDATION
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage RECOVERY
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage LOGIN
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage RELOGIN
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage LOGIN_VALIDATION
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage CAPTURE
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage PERSIST
+  public static final io.github.testlens.selenium.auth.ManagedAuthStateStage INVALIDATE
+  public static io.github.testlens.selenium.auth.ManagedAuthStateStage[] values()
+  public static io.github.testlens.selenium.auth.ManagedAuthStateStage valueOf(java.lang.String)
 TYPE io.github.testlens.selenium.business.BusinessAssertionError
   public io.github.testlens.selenium.business.BusinessAssertionError(java.lang.String, java.util.List<io.github.testlens.selenium.business.BusinessAssertionResult>, io.github.testlens.selenium.business.BusinessAssertionOptions)
   public java.lang.String subject()
@@ -1900,6 +1975,8 @@ TYPE io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder
   public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder captureMode(io.github.testlens.selenium.evidence.ScreenshotCaptureMode)
   public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder maxPixelCount(long)
   public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder maxTileCount(int)
+  public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder purpose(java.lang.String)
+  public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder operationId(java.lang.String)
   public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions build()
 TYPE io.github.testlens.selenium.evidence.ScreenshotCaptureOptions
   public static final long DEFAULT_MAX_PIXEL_COUNT
@@ -1914,6 +1991,9 @@ TYPE io.github.testlens.selenium.evidence.ScreenshotCaptureOptions
   public io.github.testlens.selenium.evidence.ScreenshotCaptureMode captureMode()
   public long maxPixelCount()
   public int maxTileCount()
+  public java.lang.String purpose()
+  public java.lang.String operationId()
+  public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder toBuilder()
 TYPE io.github.testlens.selenium.evidence.ScreenshotCaptureResult
   public static io.github.testlens.selenium.evidence.ScreenshotCaptureResult captured(java.lang.String, java.nio.file.Path, io.github.testlens.core.trace.TraceArtifact, java.lang.String)
   public static io.github.testlens.selenium.evidence.ScreenshotCaptureResult failed(java.lang.String, java.nio.file.Path, java.lang.String, java.lang.Throwable)
@@ -1925,6 +2005,7 @@ TYPE io.github.testlens.selenium.evidence.ScreenshotCaptureResult
   public java.lang.String message()
   public java.lang.Throwable exception()
   public java.time.Instant capturedAt()
+  public io.github.testlens.core.trace.TraceArtifactStatus artifactStatus()
   public boolean isCaptured()
   public io.github.testlens.selenium.evidence.ScreenshotCaptureMode requestedMode()
   public io.github.testlens.selenium.evidence.ScreenshotCaptureMode capturedMode()
@@ -2228,6 +2309,18 @@ TYPE io.github.testlens.selenium.health.PageHealthState
   public static final io.github.testlens.selenium.health.PageHealthState UNKNOWN
   public static io.github.testlens.selenium.health.PageHealthState[] values()
   public static io.github.testlens.selenium.health.PageHealthState valueOf(java.lang.String)
+TYPE io.github.testlens.selenium.locator.UiElementState
+  public static final io.github.testlens.selenium.locator.UiElementState NOT_FOUND
+  public static final io.github.testlens.selenium.locator.UiElementState PRESENT
+  public static final io.github.testlens.selenium.locator.UiElementState VISIBLE
+  public static final io.github.testlens.selenium.locator.UiElementState NOT_VISIBLE
+  public static final io.github.testlens.selenium.locator.UiElementState DISABLED
+  public static final io.github.testlens.selenium.locator.UiElementState DETACHED
+  public static final io.github.testlens.selenium.locator.UiElementState STALE
+  public static final io.github.testlens.selenium.locator.UiElementState CONDITION_SATISFIED
+  public static final io.github.testlens.selenium.locator.UiElementState UNKNOWN
+  public static io.github.testlens.selenium.locator.UiElementState[] values()
+  public static io.github.testlens.selenium.locator.UiElementState valueOf(java.lang.String)
 TYPE io.github.testlens.selenium.locator.UiLocator
   public io.github.testlens.selenium.locator.UiLocator(org.openqa.selenium.WebDriver, org.openqa.selenium.By, java.lang.String, io.github.testlens.JsOverlayDebug, io.github.testlens.selenium.locator.UiLocatorOptions, io.github.testlens.core.OverlayLogger)
   public static io.github.testlens.selenium.locator.UiLocator withGeneratedDescription(org.openqa.selenium.WebDriver, org.openqa.selenium.By, java.lang.String, io.github.testlens.JsOverlayDebug, io.github.testlens.selenium.locator.UiLocatorOptions, io.github.testlens.core.OverlayLogger)
@@ -2268,12 +2361,19 @@ TYPE io.github.testlens.selenium.locator.UiLocator
   public io.github.testlens.selenium.locator.UiLocator filterHas(org.openqa.selenium.By)
   public io.github.testlens.selenium.locator.UiLocator filterHas(io.github.testlens.selenium.locator.UiLocator)
   public io.github.testlens.selenium.locator.UiLocator waitUntilCount(int)
+  public io.github.testlens.selenium.locator.UiLocator waitUntilCount(int, java.time.Duration)
   public io.github.testlens.selenium.locator.UiLocator waitUntilCountAtLeast(int)
+  public io.github.testlens.selenium.locator.UiLocator waitUntilCountAtLeast(int, java.time.Duration)
   public io.github.testlens.selenium.locator.UiLocator waitUntilCountAtMost(int)
+  public io.github.testlens.selenium.locator.UiLocator waitUntilCountAtMost(int, java.time.Duration)
   public io.github.testlens.selenium.locator.UiLocator waitUntilVisible()
+  public io.github.testlens.selenium.locator.UiLocator waitUntilVisible(java.time.Duration)
   public io.github.testlens.selenium.locator.UiLocator waitUntilHidden()
+  public io.github.testlens.selenium.locator.UiLocator waitUntilHidden(java.time.Duration)
   public io.github.testlens.selenium.locator.UiLocator waitUntilClickable()
+  public io.github.testlens.selenium.locator.UiLocator waitUntilClickable(java.time.Duration)
   public io.github.testlens.selenium.locator.UiLocator waitUntilText(java.lang.String)
+  public io.github.testlens.selenium.locator.UiLocator waitUntilText(java.lang.String, java.time.Duration)
   public io.github.testlens.selenium.assertions.UiExpect expect()
   public io.github.testlens.selenium.assertions.UiExpect expect(io.github.testlens.selenium.assertions.UiAssertionOptions)
   public org.openqa.selenium.WebElement resolve()
@@ -2288,10 +2388,22 @@ TYPE io.github.testlens.selenium.locator.UiLocator
   public io.github.testlens.selenium.locator.UiLocator focus()
   public io.github.testlens.selenium.locator.UiLocator scrollIntoView()
 TYPE io.github.testlens.selenium.locator.UiLocatorException
+  public static final java.lang.String API_METHOD
+  public static final java.lang.String SELECTOR
+  public static final java.lang.String EXPECTED
+  public static final java.lang.String TIMEOUT_MS
+  public static final java.lang.String ELAPSED_MS
+  public static final java.lang.String OUTCOME
+  public static final java.lang.String LAST_STATE
+  public static final java.lang.String STATE_HISTORY
   public io.github.testlens.selenium.locator.UiLocatorException(java.lang.String, java.lang.String, java.lang.String, java.lang.Throwable, java.lang.String)
+  public io.github.testlens.selenium.locator.UiLocatorException(java.lang.String, java.lang.String, java.lang.String, java.lang.Throwable, java.lang.String, java.util.Map<java.lang.String, java.lang.String>)
   public java.lang.String action()
   public java.lang.String locatorDescription()
   public java.lang.String actionabilitySummary()
+  public java.util.Map<java.lang.String, java.lang.String> diagnostics()
+  public io.github.testlens.selenium.locator.UiElementState lastObservedState()
+  public java.util.Map<java.lang.String, java.lang.String> traceFailureDetails()
 TYPE io.github.testlens.selenium.locator.UiLocatorOptions$Builder
   public io.github.testlens.selenium.locator.UiLocatorOptions$Builder actionabilityOptions(io.github.testlens.selenium.actionability.ActionabilityOptions)
   public io.github.testlens.selenium.locator.UiLocatorOptions$Builder timeout(java.time.Duration)
@@ -2320,6 +2432,11 @@ TYPE io.github.testlens.selenium.network.NetworkAssertionError
   public io.github.testlens.selenium.network.NetworkAssertionError(java.lang.String, io.github.testlens.selenium.network.NetworkSummary, io.github.testlens.selenium.network.NetworkWaitResult)
   public io.github.testlens.selenium.network.NetworkSummary summary()
   public io.github.testlens.selenium.network.NetworkWaitResult waitResult()
+TYPE io.github.testlens.selenium.network.NetworkCaptureAvailability
+  public static final io.github.testlens.selenium.network.NetworkCaptureAvailability REQUIRED
+  public static final io.github.testlens.selenium.network.NetworkCaptureAvailability OPTIONAL
+  public static io.github.testlens.selenium.network.NetworkCaptureAvailability[] values()
+  public static io.github.testlens.selenium.network.NetworkCaptureAvailability valueOf(java.lang.String)
 TYPE io.github.testlens.selenium.network.NetworkCaptureMode
   public static final io.github.testlens.selenium.network.NetworkCaptureMode OFF
   public static final io.github.testlens.selenium.network.NetworkCaptureMode MANUAL
@@ -2328,10 +2445,25 @@ TYPE io.github.testlens.selenium.network.NetworkCaptureMode
   public static final io.github.testlens.selenium.network.NetworkCaptureMode AUTO
   public static io.github.testlens.selenium.network.NetworkCaptureMode[] values()
   public static io.github.testlens.selenium.network.NetworkCaptureMode valueOf(java.lang.String)
+TYPE io.github.testlens.selenium.network.NetworkCaptureState
+  public io.github.testlens.selenium.network.NetworkCaptureMode requestedMode()
+  public java.util.Optional<io.github.testlens.selenium.network.NetworkCaptureMode> activeMode()
+  public io.github.testlens.selenium.network.NetworkDiagnosticsStatus status()
+  public io.github.testlens.selenium.network.NetworkCaptureAvailability availability()
+  public boolean available()
+  public java.lang.String message()
+  public java.lang.String failureCategory()
+  public java.lang.String failureStage()
+  public int startAttempts()
+  public java.util.Optional<java.lang.Throwable> failure()
+  public java.util.Map<java.lang.String, java.lang.String> diagnostics()
+  public java.lang.String describe()
+  public java.lang.String toString()
 TYPE io.github.testlens.selenium.network.NetworkDiagnostics
   public io.github.testlens.selenium.network.NetworkDiagnostics(org.openqa.selenium.WebDriver)
   public io.github.testlens.selenium.network.NetworkDiagnostics(org.openqa.selenium.WebDriver, io.github.testlens.core.OverlayLogger)
   public io.github.testlens.selenium.network.NetworkDiagnostics start(io.github.testlens.selenium.network.NetworkDiagnosticsOptions)
+  public io.github.testlens.selenium.network.NetworkCaptureState captureState()
   public io.github.testlens.selenium.network.NetworkDiagnostics stop()
   public boolean isStarted()
   public java.util.List<io.github.testlens.selenium.network.NetworkEvent> events()
@@ -2350,6 +2482,8 @@ TYPE io.github.testlens.selenium.network.NetworkDiagnostics
 TYPE io.github.testlens.selenium.network.NetworkDiagnosticsException
   public io.github.testlens.selenium.network.NetworkDiagnosticsException(java.lang.String)
   public io.github.testlens.selenium.network.NetworkDiagnosticsException(java.lang.String, java.lang.Throwable)
+  public java.util.Optional<io.github.testlens.selenium.network.NetworkCaptureState> captureState()
+  public java.util.Map<java.lang.String, java.lang.String> traceFailureDetails()
 TYPE io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder
   public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder captureMode(io.github.testlens.selenium.network.NetworkCaptureMode)
   public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder includeHeaders(boolean)
@@ -2358,9 +2492,12 @@ TYPE io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder
   public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder ignoreUrlPattern(java.lang.String)
   public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder maxCapturedEvents(int)
   public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder hudFilter(io.github.testlens.selenium.network.NetworkHudFilter)
+  public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder availability(io.github.testlens.selenium.network.NetworkCaptureAvailability)
+  public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder maxStartAttempts(int)
   public io.github.testlens.selenium.network.NetworkDiagnosticsOptions build()
 TYPE io.github.testlens.selenium.network.NetworkDiagnosticsOptions
   public static final int DEFAULT_MAX_CAPTURED_EVENTS
+  public static final int MAX_START_ATTEMPTS
   public static io.github.testlens.selenium.network.NetworkDiagnosticsOptions defaults()
   public static io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder builder()
   public io.github.testlens.selenium.network.NetworkCaptureMode captureMode()
@@ -2370,6 +2507,8 @@ TYPE io.github.testlens.selenium.network.NetworkDiagnosticsOptions
   public java.util.List<java.util.regex.Pattern> ignoredUrlPatterns()
   public int maxCapturedEvents()
   public io.github.testlens.selenium.network.NetworkHudFilter hudFilter()
+  public io.github.testlens.selenium.network.NetworkCaptureAvailability availability()
+  public int maxStartAttempts()
   public boolean isIgnored(java.lang.String)
 TYPE io.github.testlens.selenium.network.NetworkDiagnosticsResult
   public io.github.testlens.selenium.network.NetworkDiagnosticsResult(io.github.testlens.selenium.network.NetworkDiagnosticsStatus, java.lang.String, io.github.testlens.selenium.network.NetworkSummary, java.lang.Throwable, java.time.Duration)

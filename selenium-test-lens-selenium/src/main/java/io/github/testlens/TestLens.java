@@ -319,12 +319,29 @@ public final class TestLens {
                 () -> driver().switchTo().window(handle));
     }
     public String waitForNewWindow(Set<String> existingHandles) {
+        return waitForNewWindow(existingHandles, options.locatorOptions().timeout());
+    }
+
+    /**
+     * Waits for exactly one new window with a timeout that applies to this call only. The configured locator
+     * timeout and every other operation are unaffected.
+     *
+     * @param existingHandles the window handles that were open before the action that opens the new window
+     * @param timeout the longest time to wait for the new window
+     * @return the handle of the new window
+     * @throws IllegalArgumentException if {@code timeout} is negative
+     * @since 0.7.1
+     */
+    public String waitForNewWindow(Set<String> existingHandles, Duration timeout) {
+        java.util.Objects.requireNonNull(timeout, "timeout must not be null");
+        if (timeout.isNegative()) throw new IllegalArgumentException("timeout must not be negative");
         Set<String> before = existingHandles == null ? Set.of() : Set.copyOf(existingHandles);
-        emit("context.newWindow", "Waiting for one new window", io.github.testlens.core.logging.UiTestLensStatus.STARTED,
+        emit("context.newWindow", "Waiting for one new window (timeout=" + timeout.toMillis() + " ms)",
+                io.github.testlens.core.logging.UiTestLensStatus.STARTED,
                 io.github.testlens.core.logging.UiTestLensLogLevel.INFO, null);
         try {
-            Set<String> difference = new WebDriverWait(driver(), options.locatorOptions().timeout())
-                    .pollingEvery(options.locatorOptions().pollInterval())
+            Set<String> difference = new WebDriverWait(driver(), timeout)
+                    .pollingEvery(pollIntervalFor(timeout, options.locatorOptions()))
                     .until(webDriver -> {
                         Set<String> found = new LinkedHashSet<>(webDriver.getWindowHandles());
                         found.removeAll(before);
@@ -339,12 +356,23 @@ public final class TestLens {
                     io.github.testlens.core.logging.UiTestLensLogLevel.INFO, null);
             return handle;
         } catch (RuntimeException failure) {
-            emit("context.newWindow", "New window detection failed",
+            emit("context.newWindow", "New window detection failed (timeout=" + timeout.toMillis() + " ms)",
                     io.github.testlens.core.logging.UiTestLensStatus.FAILED,
                     io.github.testlens.core.logging.UiTestLensLogLevel.ERROR, failure);
             throw failure;
         }
     }
+    /**
+     * The configured timeout keeps the configured poll interval unchanged. Only a per-call timeout that is shorter
+     * than both the configured timeout and the poll interval polls at the timeout, so the wait still gets its final
+     * check at the deadline instead of overshooting it by one interval.
+     */
+    static Duration pollIntervalFor(Duration applied, io.github.testlens.selenium.locator.UiLocatorOptions locatorOptions) {
+        Duration interval = locatorOptions.pollInterval();
+        if (applied.compareTo(locatorOptions.timeout()) >= 0) return interval;
+        return !applied.isZero() && interval.compareTo(applied) > 0 ? applied : interval;
+    }
+
     public TestLens switchToNewWindow(Set<String> existingHandles, String label) {
         return switchToWindow(waitForNewWindow(existingHandles), label);
     }
@@ -485,6 +513,8 @@ public final class TestLens {
                 bundle.captureRemaining(effectiveFailure, predictedPolicyViolation != null);
             } else if (options.screenshotOnFailure()) {
                 screenshotPath = captureLegacyFailureScreenshot(directory, diagnostics);
+            } else {
+                recordFailureScreenshotDisabled(session);
             }
         }
 
@@ -507,6 +537,8 @@ public final class TestLens {
                     bundle.captureRemaining(cleanupFailure, false);
                 } else if (options.screenshotOnFailure()) {
                     screenshotPath = captureLegacyFailureScreenshot(directory, diagnostics);
+                } else {
+                    recordFailureScreenshotDisabled(session);
                 }
             }
         }
@@ -658,6 +690,19 @@ public final class TestLens {
         return safe;
     }
 
+    /** States in the trace that no failure screenshot exists because the configuration disabled it. */
+    private static void recordFailureScreenshotDisabled(UiTestLensSession session) {
+        try {
+            session.attachArtifact(io.github.testlens.core.trace.TraceArtifact.unavailable("Failure diagnostic",
+                            io.github.testlens.core.trace.TraceArtifactType.SCREENSHOT,
+                            io.github.testlens.core.trace.TraceArtifactStatus.SKIPPED_BY_CONFIGURATION,
+                            "Disabled by screenshotOnFailure=false")
+                    .withMetadata(io.github.testlens.core.trace.TraceArtifact.PURPOSE, "failure-diagnostic"));
+        } catch (RuntimeException ignored) {
+            // The record is diagnostic only.
+        }
+    }
+
     private Path captureLegacyFailureScreenshot(Path directory, List<Throwable> diagnostics) {
         try {
             ScreenshotCaptureResult screenshot = delegate.captureScreenshot("failure", ScreenshotCaptureOptions.builder()
@@ -666,6 +711,7 @@ public final class TestLens {
                     .includeTimestamp(false)
                     .overwriteExisting(false)
                     .attachToSession(true)
+                    .purpose("failure-diagnostic")
                     .build());
             if (!screenshot.isCaptured() && screenshot.exception() != null) diagnostics.add(screenshot.exception());
             return screenshot.path();
@@ -768,6 +814,8 @@ public final class TestLens {
         delegate.emitConsumerOperation(action, description, status, level, failure);
     }
 
+    private static final int MAX_READABLE_DIRECTORY = 48;
+
     private Path sessionOutputDirectory(UiTestLensSession session) {
         return options.outputRoot().resolve(sanitize(session.metadata().name())).resolve(session.id());
     }
@@ -776,6 +824,11 @@ public final class TestLens {
         String safe = value == null ? "session" : value.trim().toLowerCase(java.util.Locale.ROOT)
                 .replaceAll("[^a-z0-9._-]+", "-").replaceAll("-+", "-")
                 .replaceAll("(^[-.]+|[-.]+$)", "");
-        return safe.isBlank() ? "session" : safe;
+        if (safe.isBlank()) return "session";
+        // The session id below this directory keeps sessions apart; this part is for the reader. It is bounded because
+        // browsers on Windows cannot open the report files of a long path. The digest separates equal prefixes.
+        if (safe.length() <= MAX_READABLE_DIRECTORY) return safe;
+        String digest = java.util.UUID.nameUUIDFromBytes(safe.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return safe.substring(0, MAX_READABLE_DIRECTORY - 9).replaceAll("[-._]+$", "") + "-" + digest.substring(0, 8);
     }
 }

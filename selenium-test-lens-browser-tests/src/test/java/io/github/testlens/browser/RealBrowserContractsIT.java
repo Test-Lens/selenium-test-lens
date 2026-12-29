@@ -2166,7 +2166,7 @@ class RealBrowserContractsIT {
     void realStaleRecoveryCanFailPassedOutcomeAfterWritingReports() throws Exception {
         open("/clicks");
         TestLens lens = retryLens(RetryOutcomePolicy.FAIL_ON_ANY_RETRY);
-        UiTestLensSession session = lens.startSession("real-stale-policy-failure-" + UUID.randomUUID());
+        UiTestLensSession session = lens.startSession("stale-policy-" + UUID.randomUUID().toString().substring(0, 8));
 
         lens.locator(staleOnce(By.id("count-button")), "Stale once button").click();
         awaitClickCount(1);

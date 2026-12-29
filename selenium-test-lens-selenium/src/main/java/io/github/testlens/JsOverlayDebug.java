@@ -434,7 +434,9 @@ public final class JsOverlayDebug {
 
     void stopNetworkDiagnostics() {
         NetworkDiagnostics current = networkDiagnostics;
-        if (current != null && current.isStarted()) {
+        // Also when the capture is no longer started: a capture that failed while it was running still holds its
+        // listeners and, for a remote session, its own BiDi connection. stop() releases them and is a no-op otherwise.
+        if (current != null) {
             current.stop();
         }
     }
@@ -529,10 +531,10 @@ public final class JsOverlayDebug {
         );
         try {
             UiStepResult result = runStepWithDiagnostics(scope, name, options, body, session);
-            captureFailedStepScreenshotIfNeeded(name, options, result);
+            captureFailedStepScreenshotIfNeeded(name, options, result, scope.lastOperationId());
             return result;
         } catch (RuntimeException | Error originalFailure) {
-            captureFailedStepScreenshotBestEffort(name, options, originalFailure);
+            captureFailedStepScreenshotBestEffort(name, options, originalFailure, scope.lastOperationId());
             throw originalFailure;
         }
     }
@@ -557,24 +559,37 @@ public final class JsOverlayDebug {
         }
     }
 
-    private void captureFailedStepScreenshotBestEffort(String stepName, UiStepOptions options, Throwable originalFailure) {
+    /** The failed-step screenshot belongs to the step that failed, not to whatever runs when it is captured. */
+    private static ScreenshotCaptureOptions failedStepOptions(UiStepOptions options, String stepOperationId) {
+        ScreenshotCaptureOptions configured = options.screenshotCaptureOptions();
+        ScreenshotCaptureOptions.Builder builder = (configured == null ? ScreenshotCaptureOptions.defaults() : configured).toBuilder();
+        if (configured == null || configured.purpose().isEmpty()) builder.purpose("failed-step");
+        if (configured == null || configured.operationId().isEmpty()) builder.operationId(stepOperationId);
+        return builder.build();
+    }
+
+    private void captureFailedStepScreenshotBestEffort(String stepName, UiStepOptions options, Throwable originalFailure,
+                                                       String stepOperationId) {
         UiStepOptions effectiveOptions = options == null ? UiStepOptions.defaults() : options;
         if (!effectiveOptions.captureScreenshotOnFailure()) return;
         try {
-            ScreenshotCaptureResult result = captureScreenshot("failed-step-" + safeString(stepName), effectiveOptions.screenshotCaptureOptions());
+            ScreenshotCaptureResult result = captureScreenshot("failed-step-" + safeString(stepName),
+                    failedStepOptions(effectiveOptions, stepOperationId));
             if (!result.isCaptured() && result.exception() != null) originalFailure.addSuppressed(result.exception());
         } catch (RuntimeException diagnosticFailure) {
             originalFailure.addSuppressed(diagnosticFailure);
         }
     }
 
-    private void captureFailedStepScreenshotIfNeeded(String stepName, UiStepOptions options, UiStepResult result) {
+    private void captureFailedStepScreenshotIfNeeded(String stepName, UiStepOptions options, UiStepResult result,
+                                                     String stepOperationId) {
         UiStepOptions effectiveOptions = options == null ? UiStepOptions.defaults() : options;
         if (!effectiveOptions.captureScreenshotOnFailure() || result == null || result.status() != UiStepStatus.FAILED) {
             return;
         }
         try {
-            ScreenshotCaptureResult screenshot = captureScreenshot("failed-step-" + safeString(stepName), effectiveOptions.screenshotCaptureOptions());
+            ScreenshotCaptureResult screenshot = captureScreenshot("failed-step-" + safeString(stepName),
+                    failedStepOptions(effectiveOptions, stepOperationId));
             if (!screenshot.isCaptured() && screenshot.exception() != null && result.failure() != null && result.failure().cause() != null) {
                 result.failure().cause().addSuppressed(screenshot.exception());
             }
@@ -787,6 +802,7 @@ public final class JsOverlayDebug {
                 .metadata("requestedMode", result.requestedMode().name())
                 .metadata("capturedMode", result.capturedMode() == null ? "" : result.capturedMode().name())
                 .metadata("captureStatus", result.status().name())
+                .metadata("artifactStatus", result.artifactStatus().name())
                 .metadata("width", String.valueOf(result.width()))
                 .metadata("height", String.valueOf(result.height()))
                 .metadata("tileCount", String.valueOf(result.tileCount()))

@@ -195,8 +195,7 @@ final class LegacyReportSections {
             StringBuilder out,
             List<UiTestLensSession> sessions,
             TraceHtmlExportOptions options,
-            Path artifactBaseDirectory,
-            Map<String, String> artifactPathOverrides) {
+            ReportArtifacts artifacts) {
         out.append("<section><h2>Test details</h2>");
         if (sessions.isEmpty()) {
             out.append("<p class=\"muted\">No session details available.</p></section>");
@@ -229,15 +228,10 @@ final class LegacyReportSections {
             appendFailureSummary(out, session.events(), options, eventScope);
             appendRetention(out, session);
             appendFlakiness(out, session);
-            appendFailureBundle(out, session.events());
+            appendFailureBundle(out, session.events(), artifacts);
             appendTimeline(out, session.events(), options, eventScope);
             if (options.includeArtifacts()) {
-                appendArtifacts(
-                        out,
-                        session.artifacts(),
-                        options,
-                        artifactBaseDirectory,
-                        artifactPathOverrides);
+                appendArtifacts(out, session, options, artifacts);
             }
             out.append("</article>");
         }
@@ -440,7 +434,7 @@ final class LegacyReportSections {
         out.append("</tbody></table></div>");
     }
 
-    void appendFailureBundle(StringBuilder out, List<TraceEvent> events) {
+    void appendFailureBundle(StringBuilder out, List<TraceEvent> events, ReportArtifacts artifacts) {
         List<TraceEvent> captures =
                 events.stream()
                         .filter(event -> event.type() == TraceEventType.FAILURE_BUNDLE)
@@ -448,12 +442,13 @@ final class LegacyReportSections {
         if (captures.isEmpty()) return;
         String archive = captures.get(0).attributes().getOrDefault("archive", "failure-bundle.zip");
         out.append("<section><h2>Failure bundle</h2><p>");
-        if (safeArtifactLink(archive)) {
+        String archiveLink = artifacts.component(archive);
+        if (archiveLink != null) {
             out.append("<a class=\"mono\" href=\"")
-                    .append(escape(archive))
+                    .append(escape(archiveLink))
                     .append("\">Download failure-bundle.zip</a>");
         } else {
-            out.append("<span class=\"mono\">").append(escape(archive)).append("</span>");
+            out.append("<span class=\"mono\">failure-bundle.zip</span> <span class=\"muted\">not part of this report package</span>");
         }
         out.append("</p><div class=\"table-wrap\"><table><thead><tr>")
                 .append(
@@ -482,11 +477,20 @@ final class LegacyReportSections {
                                                         event.attributes()
                                                                 .getOrDefault("sizeBytes", "")))
                                         .append("</td><td class=\"mono\">")
-                                        .append(escape(event.attributes().getOrDefault("path", "")))
+                                        .append(componentPath(event.attributes().getOrDefault("path", ""), artifacts))
                                         .append("</td><td>")
                                         .append(escape(event.message()))
                                         .append("</td></tr>"));
         out.append("</tbody></table></div></section>");
+    }
+
+    /** A component file is linked through the report package; a file outside it is named, not linked. */
+    private String componentPath(String recorded, ReportArtifacts artifacts) {
+        if (recorded == null || recorded.isBlank()) return "";
+        String link = artifacts.component(recorded);
+        if (link == null) return escape(recorded);
+        String label = java.net.URLDecoder.decode(link.replace("+", "%2B"), java.nio.charset.StandardCharsets.UTF_8);
+        return "<a href=\"" + escape(link) + "\">" + escape(label) + "</a>";
     }
 
     void appendTimeline(
@@ -495,6 +499,15 @@ final class LegacyReportSections {
             TraceHtmlExportOptions options,
             String eventScope) {
         out.append("<section><h2>Timeline</h2>");
+        // A recorded request has one place in the report: the step that issued it, indexed by session telemetry.
+        // Repeating thousands of them here would only make the report heavier.
+        long exchanges = events.stream().filter(LegacyReportSections::recordedExchange).count();
+        if (exchanges > 0) {
+            events = events.stream().filter(event -> !recordedExchange(event)).toList();
+            out.append("<p class=\"muted\">").append(exchanges).append(exchanges == 1 ? " network event is" : " network events are")
+                    .append(" listed with the step that issued them and in <a href=\"#").append(escape(eventScope))
+                    .append("tl-telemetry\">Session telemetry</a>, not repeated here.</p>");
+        }
         if (options.groupTimelineByCategory()) {
             Map<EventCategory, List<TraceEvent>> grouped =
                     groupedEvents(filteredTimelineEvents(events, options));
@@ -510,6 +523,13 @@ final class LegacyReportSections {
             appendTimelineTable(out, filteredTimelineEvents(events, options), options, eventScope);
         }
         out.append("</section>");
+    }
+
+    private static boolean recordedExchange(TraceEvent event) {
+        if (event.type() != TraceEventType.NETWORK_EVENT) return false;
+        String type = event.attributes().getOrDefault("uiEventType", "");
+        return type.equals("NETWORK_REQUEST_RECORDED") || type.equals("NETWORK_RESPONSE_RECORDED")
+                || type.equals("NETWORK_FAILURE_RECORDED");
     }
 
     List<TraceEvent> filteredTimelineEvents(
@@ -733,84 +753,52 @@ final class LegacyReportSections {
         out.append("</div></section>");
     }
 
-    void appendArtifacts(
-            StringBuilder out,
-            List<TraceArtifact> artifacts,
-            TraceHtmlExportOptions options,
-            Path artifactBaseDirectory,
-            Map<String, String> artifactPathOverrides) {
+    /**
+     * Lists every artifact with its verified status. A file is linked only through the report package; the path
+     * recorded on the machine that produced the artifact is never written.
+     */
+    void appendArtifacts(StringBuilder out, UiTestLensSession session, TraceHtmlExportOptions options,
+                         ReportArtifacts artifacts) {
+        List<TraceArtifact> recorded = session.artifacts();
         out.append("<section><h2>Artifacts</h2>");
-        if (artifacts.isEmpty()) {
+        if (recorded.isEmpty()) {
             out.append("<p class=\"muted\">No artifacts attached.</p></section>");
             return;
         }
-        if (options.includeArtifactPreview()) {
-            out.append("<div class=\"artifact-grid\">");
-            for (TraceArtifact artifact : artifacts) {
-                out.append("<article class=\"artifact-card\"><div class=\"event-title\"><strong>")
-                        .append(escape(artifact.name()))
-                        .append("</strong>")
-                        .append(artifactBadge(artifact.type()))
-                        .append("</div><p class=\"muted\">")
-                        .append(escape(artifact.mediaType()))
-                        .append("</p>");
-                appendArtifactFileLink(
-                        out, "Path", artifact.path(), artifactBaseDirectory, artifactPathOverrides);
-                appendArtifactLink(out, "URL", artifact.url());
-                appendDetailsMap(out, "Metadata", artifact.metadata());
-                out.append("</article>");
+        out.append("<div class=\"table-wrap\"><table class=\"tl-artifact-table\"><thead><tr>")
+                .append("<th>Name</th><th>Type</th><th>Status</th><th>File in report package</th><th>Size</th>")
+                .append("<th>SHA-256</th><th>Created</th><th>Details</th></tr></thead><tbody>");
+        for (TraceArtifact artifact : recorded) {
+            if (artifact == null) continue;
+            ReportArtifacts.Entry entry = artifacts.entry(session, artifact);
+            out.append("<tr data-artifact-id=\"").append(escape(artifact.id())).append("\"><td>").append(escape(artifact.name()))
+                    .append("</td><td>").append(artifactBadge(artifact.type())).append("</td><td>");
+            if (entry.linkable()) {
+                out.append("<span class=\"tl-ev-status captured\" data-artifact-status=\"CAPTURED\">")
+                        .append(entry.embedded() ? "Captured, embedded" : "Captured").append("</span>");
+            } else {
+                out.append(ArtifactMarkup.status(entry));
             }
-            out.append("</div>");
-        } else {
-            out.append("<div class=\"table-wrap\"><table><thead><tr>")
-                    .append(
-                            "<th>Name</th><th>Type</th><th>Path</th><th>URL</th><th>Media type</th><th>Created</th><th>Metadata</th>")
-                    .append("</tr></thead><tbody>");
-            for (TraceArtifact artifact : artifacts) {
-                out.append("<tr><td>")
-                        .append(escape(artifact.name()))
-                        .append("</td>")
-                        .append("<td>")
-                        .append(artifactBadge(artifact.type()))
-                        .append("</td>")
-                        .append("<td>")
-                        .append(
-                                fileLinkOrText(
-                                        artifact.path(),
-                                        artifactBaseDirectory,
-                                        artifactPathOverrides))
-                        .append("</td>")
-                        .append("<td>")
-                        .append(linkOrText(artifact.url()))
-                        .append("</td>")
-                        .append("<td>")
-                        .append(escape(artifact.mediaType()))
-                        .append("</td>")
-                        .append("<td>")
-                        .append(escape(shortInstant(artifact.createdAt())))
-                        .append("</td><td>");
-                appendDetailsMap(out, "Metadata", artifact.metadata());
-                out.append("</td></tr>");
+            out.append("</td><td>");
+            if (entry.linkable() && !entry.embedded()) {
+                String label = entry.packagePath().isEmpty() ? entry.href() : entry.packagePath();
+                out.append("<a class=\"mono\" href=\"").append(escape(entry.href())).append("\">").append(escape(label)).append("</a>");
+                if (entry.image() && options.includeArtifactPreview()) {
+                    out.append("<img class=\"artifact-thumb\" src=\"").append(escape(entry.href())).append("\" alt=\"")
+                            .append(escape("Screenshot " + artifact.name())).append("\" loading=\"lazy\">");
+                }
+            } else {
+                out.append("<span class=\"muted\">-</span>");
             }
-            out.append("</tbody></table></div>");
+            out.append("</td><td>").append(escape(ArtifactMarkup.sizeLabel(entry.sizeBytes()))).append("</td><td class=\"mono\">")
+                    .append(escape(entry.sha256().isEmpty() ? "" : entry.sha256().substring(0, Math.min(16, entry.sha256().length())) + "…"))
+                    .append("</td><td>").append(escape(shortInstant(artifact.createdAt()))).append("</td><td>");
+            Map<String, String> details = new java.util.TreeMap<>(artifact.metadata());
+            if (!artifact.mediaType().isBlank()) details.put("mediaType", artifact.mediaType());
+            appendDetailsMap(out, "Metadata", details);
+            out.append("</td></tr>");
         }
-        out.append("</section>");
-    }
-
-    void appendArtifactFileLink(
-            StringBuilder out,
-            String label,
-            String value,
-            Path artifactBaseDirectory,
-            Map<String, String> artifactPathOverrides) {
-        if (value == null || value.isBlank()) {
-            return;
-        }
-        out.append("<p><span class=\"muted\">")
-                .append(escape(label))
-                .append(":</span> ")
-                .append(fileLinkOrText(value, artifactBaseDirectory, artifactPathOverrides))
-                .append("</p>");
+        out.append("</tbody></table></div></section>");
     }
 
     void appendArtifactLink(StringBuilder out, String label, String value) {
@@ -937,20 +925,23 @@ final class LegacyReportSections {
                 + "</span>";
     }
 
+    /**
+     * Accepts web links and links that stay inside the report package. Absolute local paths, drive letters,
+     * {@code file:} URLs, parent-directory escapes and executable schemes are never linked: they either do not
+     * exist on the reader's machine or do not belong in a report.
+     */
     static boolean safeArtifactLink(String value) {
         // Browsers strip ASCII whitespace/control characters when parsing URL schemes.
         String normalized = value.replaceAll("[\\x00-\\x20]", "").replace('\\', '/');
+        if (normalized.isEmpty() || normalized.startsWith("/")) return false;
         int colon = normalized.indexOf(':');
         int slash = normalized.indexOf('/');
-        if (colon < 0 || slash >= 0 && slash < colon) return true;
+        if (colon < 0 || slash >= 0 && slash < colon) {
+            return !normalized.equals("..") && !normalized.startsWith("../") && !normalized.contains("/../")
+                    && !normalized.endsWith("/..");
+        }
         String scheme = normalized.substring(0, colon).toLowerCase(java.util.Locale.ROOT);
-        return scheme.equals("http")
-                || scheme.equals("https")
-                || scheme.equals("file")
-                || scheme.length() == 1
-                        && Character.isLetter(scheme.charAt(0))
-                        && colon + 1 < normalized.length()
-                        && normalized.charAt(colon + 1) == '/';
+        return scheme.equals("http") || scheme.equals("https");
     }
 
     String linkOrText(String value) {
@@ -962,61 +953,6 @@ final class LegacyReportSections {
         return "<a class=\"mono\" href=\"" + escaped + "\">" + escaped + "</a>";
     }
 
-    String fileLinkOrText(String value, Path artifactBaseDirectory) {
-        return fileLinkOrText(value, artifactBaseDirectory, Map.of());
-    }
-
-    String fileLinkOrText(
-            String value, Path artifactBaseDirectory, Map<String, String> artifactPathOverrides) {
-        if (value == null || value.isBlank()) {
-            return "<span class=\"muted\">-</span>";
-        }
-
-        Path artifactPath;
-        try {
-            artifactPath = Path.of(value);
-        } catch (RuntimeException e) {
-            return linkOrText(value);
-        }
-
-        String override =
-                artifactPathOverrides == null ? "" : artifactPathOverrides.getOrDefault(value, "");
-        Path absolutePath =
-                artifactPath.isAbsolute()
-                        ? artifactPath.normalize()
-                        : Path.of("").toAbsolutePath().resolve(artifactPath).normalize();
-        boolean exists = Files.exists(absolutePath);
-        String href = override == null || override.isBlank() ? value : override;
-        if ((override == null || override.isBlank()) && artifactBaseDirectory != null) {
-            try {
-                href =
-                        artifactBaseDirectory
-                                .toAbsolutePath()
-                                .normalize()
-                                .relativize(absolutePath)
-                                .toString();
-            } catch (IllegalArgumentException ignored) {
-                href = value;
-            }
-        }
-        href = href.replace('\\', '/');
-        if (!safeArtifactLink(href)) return "<span class=\"mono\">" + escape(value) + "</span>";
-        String escapedHref = escape(href);
-        String escapedLabel = escape(override == null || override.isBlank() ? value : href);
-        String link = "<a class=\"mono\" href=\"" + escapedHref + "\">" + escapedLabel + "</a>";
-        if (!exists) {
-            return link + " <span class=\"artifact-warning\">missing file</span>";
-        }
-        if (isImagePath(value)) {
-            return link
-                    + "<img class=\"artifact-thumb\" src=\""
-                    + escapedHref
-                    + "\" alt=\""
-                    + escapedLabel
-                    + "\">";
-        }
-        return link;
-    }
 
     Map<EventCategory, List<TraceEvent>> groupedEvents(List<TraceEvent> events) {
         Map<EventCategory, List<TraceEvent>> grouped = new EnumMap<>(EventCategory.class);

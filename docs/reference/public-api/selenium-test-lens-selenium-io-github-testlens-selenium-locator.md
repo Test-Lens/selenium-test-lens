@@ -7,6 +7,28 @@ search:
 
 Generated binary-surface details. For behavior and examples, return to the [functional reference](../index.md) or follow the mapped documentation link.
 
+## `io.github.testlens.selenium.locator.UiElementState` {#io-github-testlens-selenium-locator-uielementstate}
+
+- Artifact/module: `selenium-test-lens-selenium`
+- Package: `io.github.testlens.selenium.locator`
+- Classification: `USER_API`
+- Type kind: `enum`
+- Functional documentation: [docs/elements/waiting.md](../../elements/waiting.md)
+
+```java
+public static final io.github.testlens.selenium.locator.UiElementState NOT_FOUND
+public static final io.github.testlens.selenium.locator.UiElementState PRESENT
+public static final io.github.testlens.selenium.locator.UiElementState VISIBLE
+public static final io.github.testlens.selenium.locator.UiElementState NOT_VISIBLE
+public static final io.github.testlens.selenium.locator.UiElementState DISABLED
+public static final io.github.testlens.selenium.locator.UiElementState DETACHED
+public static final io.github.testlens.selenium.locator.UiElementState STALE
+public static final io.github.testlens.selenium.locator.UiElementState CONDITION_SATISFIED
+public static final io.github.testlens.selenium.locator.UiElementState UNKNOWN
+public static io.github.testlens.selenium.locator.UiElementState[] values()
+public static io.github.testlens.selenium.locator.UiElementState valueOf(java.lang.String)
+```
+
 ## `io.github.testlens.selenium.locator.UiLocator` {#io-github-testlens-selenium-locator-uilocator}
 
 - Artifact/module: `selenium-test-lens-selenium`
@@ -55,12 +77,19 @@ public io.github.testlens.selenium.locator.UiLocator filterByAttribute(java.lang
 public io.github.testlens.selenium.locator.UiLocator filterHas(org.openqa.selenium.By)
 public io.github.testlens.selenium.locator.UiLocator filterHas(io.github.testlens.selenium.locator.UiLocator)
 public io.github.testlens.selenium.locator.UiLocator waitUntilCount(int)
+public io.github.testlens.selenium.locator.UiLocator waitUntilCount(int, java.time.Duration)
 public io.github.testlens.selenium.locator.UiLocator waitUntilCountAtLeast(int)
+public io.github.testlens.selenium.locator.UiLocator waitUntilCountAtLeast(int, java.time.Duration)
 public io.github.testlens.selenium.locator.UiLocator waitUntilCountAtMost(int)
+public io.github.testlens.selenium.locator.UiLocator waitUntilCountAtMost(int, java.time.Duration)
 public io.github.testlens.selenium.locator.UiLocator waitUntilVisible()
+public io.github.testlens.selenium.locator.UiLocator waitUntilVisible(java.time.Duration)
 public io.github.testlens.selenium.locator.UiLocator waitUntilHidden()
+public io.github.testlens.selenium.locator.UiLocator waitUntilHidden(java.time.Duration)
 public io.github.testlens.selenium.locator.UiLocator waitUntilClickable()
+public io.github.testlens.selenium.locator.UiLocator waitUntilClickable(java.time.Duration)
 public io.github.testlens.selenium.locator.UiLocator waitUntilText(java.lang.String)
+public io.github.testlens.selenium.locator.UiLocator waitUntilText(java.lang.String, java.time.Duration)
 public io.github.testlens.selenium.assertions.UiExpect expect()
 public io.github.testlens.selenium.assertions.UiExpect expect(io.github.testlens.selenium.assertions.UiAssertionOptions)
 public org.openqa.selenium.WebElement resolve()
@@ -100,10 +129,22 @@ public java.lang.String toString()
 - Functional documentation: [docs/reference/result-types.md](../../reference/result-types.md)
 
 ```java
+public static final java.lang.String API_METHOD
+public static final java.lang.String SELECTOR
+public static final java.lang.String EXPECTED
+public static final java.lang.String TIMEOUT_MS
+public static final java.lang.String ELAPSED_MS
+public static final java.lang.String OUTCOME
+public static final java.lang.String LAST_STATE
+public static final java.lang.String STATE_HISTORY
 public io.github.testlens.selenium.locator.UiLocatorException(java.lang.String, java.lang.String, java.lang.String, java.lang.Throwable, java.lang.String)
+public io.github.testlens.selenium.locator.UiLocatorException(java.lang.String, java.lang.String, java.lang.String, java.lang.Throwable, java.lang.String, java.util.Map<java.lang.String, java.lang.String>)
 public java.lang.String action()
 public java.lang.String locatorDescription()
 public java.lang.String actionabilitySummary()
+public java.util.Map<java.lang.String, java.lang.String> diagnostics()
+public io.github.testlens.selenium.locator.UiElementState lastObservedState()
+public java.util.Map<java.lang.String, java.lang.String> traceFailureDetails()
 ```
 
 ## `io.github.testlens.selenium.locator.UiLocatorOptions$Builder` {#io-github-testlens-selenium-locator-uilocatoroptions-builder}

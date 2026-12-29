@@ -103,6 +103,43 @@ int tileCount()
 
 `status()` is `CAPTURED`, `FAILED`, or `SKIPPED`, and `isCaptured()` is true only for `CAPTURED`. The result distinguishes requested and completed modes and reports final PNG dimensions and tile count; a viewport capture uses one tile. `capturedMode()` is null and dimensions are zero when no image was completed. `name()`, `message()`, and `capturedAt()` are never null. `path()` is null for skipped results and can be null when failure happens before a destination is determined. `artifact()` is non-null only when capture succeeded and attachment to a non-null session was requested.
 
+### Artifact status and identity (0.7.1)
+
+<!-- API SIGNATURES: io.github.testlens.selenium.evidence.ScreenshotCaptureResult -->
+```java
+TraceArtifactStatus artifactStatus()
+```
+
+`artifactStatus()` says where in its lifecycle a screenshot ended:
+
+| Status | Meaning |
+| --- | --- |
+| `CAPTURED` | The image was written and the file was verified to exist and to be non-empty. |
+| `CAPTURE_FAILED` | The browser did not return an image, or the driver cannot take screenshots. |
+| `REDACTION_FAILED` | A required [visual mask](../security/visual-redaction.md) could not be applied. The image is not written. |
+| `WRITE_FAILED` | The directory or the file could not be written. |
+| `MISSING` | The artifact was recorded, but its file was not found when the report was generated. |
+| `SKIPPED_BY_CONFIGURATION` | The capture is disabled, for example `screenshotOnFailure(false)`. |
+
+A screenshot attached to a session gets a unique id, the session id, its size and, in the report manifest, a SHA-256
+checksum. A capture that did not produce a file is still recorded, with its status and a reason and without a path,
+so the report can say why there is no screenshot. Reports link only files they verified; see
+[Report package and artifact integrity](reports.md#report-package-and-artifact-integrity-071).
+
+<!-- API SIGNATURES: io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder -->
+```java
+ScreenshotCaptureOptions.Builder purpose(String purpose)
+ScreenshotCaptureOptions.Builder operationId(String operationId)
+```
+
+`purpose` labels what a screenshot is for; the report uses it when a test has several screenshots. Test Lens sets
+`failure-diagnostic`, `failure-clean` and `failed-step` for its own captures. `operationId` links a screenshot to the
+step or operation it belongs to, so the report shows it inside that step instead of guessing from timestamps.
+
+Two captures with the same name no longer overwrite each other when `overwriteExisting` is `false`. The file is
+published atomically, and a capture that finds its name taken, including by a test running in parallel, gets a
+unique name instead.
+
 ## VideoEvidence
 
 Video evidence links a video produced by Selenium Grid, a cloud provider, CI, or another recorder to the Test Lens trace. It is opt-in: Test Lens does **not** record video.

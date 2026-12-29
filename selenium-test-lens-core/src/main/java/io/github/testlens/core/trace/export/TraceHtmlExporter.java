@@ -28,15 +28,19 @@ public final class TraceHtmlExporter {
     }
 
     public String export(UiTestLensSession session, TraceHtmlExportOptions options) {
-        return export(session, options, null);
+        return export(session, options, null, "");
     }
 
     private String export(
-            UiTestLensSession session, TraceHtmlExportOptions options, Path artifactBaseDirectory) {
+            UiTestLensSession session, TraceHtmlExportOptions options, Path artifactBaseDirectory, String reportFile) {
         if (session == null) {
             return emptyReport(options);
         }
-        return new SessionReportRenderer(options, artifactBaseDirectory, Map.of()).render(session);
+        TraceHtmlExportOptions effective = options == null ? TraceHtmlExportOptions.defaults() : options;
+        ReportArtifacts artifacts = ReportArtifacts.forExport(artifactBaseDirectory, Map.of(), effective);
+        String html = new SessionReportRenderer(effective, artifacts).render(session);
+        writeManifest(artifacts, artifactBaseDirectory, reportFile);
+        return html;
     }
 
     public Path exportTo(UiTestLensSession session, Path outputPath) {
@@ -55,8 +59,45 @@ public final class TraceHtmlExporter {
             }
             Files.writeString(
                     outputPath,
-                    export(session, options, parent),
+                    export(session, options, parent, outputPath.getFileName().toString()),
                     java.nio.charset.StandardCharsets.UTF_8);
+            return outputPath;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Writes the report for a package that stores the files of {@code sourceDirectory} under other names — for
+     * example an archive that flattens a sub-directory. Nothing is copied. A file is linked only when it exists in
+     * {@code sourceDirectory} and {@code layout} returns its path inside the package, relative to the report;
+     * returning {@code null} leaves the file out, and the report then states that it is not part of the package
+     * instead of linking it. The integrity manifest is written next to the report as
+     * {@code <name>.manifest.json}.
+     *
+     * @param outputPath where to write the report
+     * @param sourceDirectory directory that currently holds the report files
+     * @param layout maps a {@code /}-separated path relative to {@code sourceDirectory} to its path in the package
+     * @since 0.7.1
+     */
+    public Path exportPackagedTo(UiTestLensSession session, Path outputPath, Path sourceDirectory,
+                                 java.util.function.UnaryOperator<String> layout, TraceHtmlExportOptions options) {
+        if (outputPath == null) throw new IllegalArgumentException("outputPath must not be null");
+        if (sourceDirectory == null) throw new IllegalArgumentException("sourceDirectory must not be null");
+        TraceHtmlExportOptions effective = options == null ? TraceHtmlExportOptions.defaults() : options;
+        try {
+            Path parent = outputPath.toAbsolutePath().getParent();
+            if (parent != null) Files.createDirectories(parent);
+            String reportFile = outputPath.getFileName().toString();
+            String html;
+            if (session == null) {
+                html = emptyReport(effective);
+            } else {
+                ReportArtifacts artifacts = ReportArtifacts.relocated(sourceDirectory, layout, effective);
+                html = new SessionReportRenderer(effective, artifacts).render(session);
+                writeManifest(artifacts, parent, reportFile);
+            }
+            Files.writeString(outputPath, html, java.nio.charset.StandardCharsets.UTF_8);
             return outputPath;
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -90,7 +131,7 @@ public final class TraceHtmlExporter {
             List<UiTestLensSession> sessions,
             TraceHtmlExportOptions options,
             Path artifactBaseDirectory) {
-        return exportSuite(sessions, options, artifactBaseDirectory, Map.of());
+        return exportSuite(sessions, options, artifactBaseDirectory, Map.of(), "");
     }
 
     private String exportSuite(
@@ -98,9 +139,50 @@ public final class TraceHtmlExporter {
             TraceHtmlExportOptions options,
             Path artifactBaseDirectory,
             Map<String, String> artifactPathOverrides) {
+        return exportSuite(sessions, options, artifactBaseDirectory, artifactPathOverrides, "");
+    }
+
+    private String exportSuite(
+            List<UiTestLensSession> sessions,
+            TraceHtmlExportOptions options,
+            Path artifactBaseDirectory,
+            Map<String, String> artifactPathOverrides,
+            String reportFile) {
         List<UiTestLensSession> safeSessions =
                 sessions == null ? List.of() : sessions.stream().filter(Objects::nonNull).toList();
-        return new SuiteReportRenderer(options, artifactBaseDirectory, artifactPathOverrides).render(safeSessions);
+        TraceHtmlExportOptions effective = options == null ? TraceHtmlExportOptions.defaults() : options;
+        ReportArtifacts artifacts = ReportArtifacts.forExport(artifactBaseDirectory, artifactPathOverrides, effective);
+        String html = new SuiteReportRenderer(effective, artifacts).render(safeSessions);
+        writeManifest(artifacts, artifactBaseDirectory, reportFile);
+        return html;
+    }
+
+    /**
+     * Writes the integrity manifest next to the report: one record per artifact with its status, package-relative
+     * path, size and checksum. The report is the source of the links; the manifest lets a pipeline verify them.
+     */
+    private static void writeManifest(ReportArtifacts artifacts, Path directory, String reportFile) {
+        if (directory == null || reportFile == null || reportFile.isBlank()) return;
+        String stem = reportFile.contains(".") ? reportFile.substring(0, reportFile.lastIndexOf('.')) : reportFile;
+        Path manifest = directory.resolve(stem + ".manifest.json");
+        try {
+            Path temporary = Files.createTempFile(directory, stem + ".manifest", ".part");
+            try {
+                Files.writeString(temporary, TraceJsonWriter.write(artifacts.manifest(reportFile)),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                Files.move(temporary, manifest, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
+        } catch (IOException | RuntimeException unwritable) {
+            // The manifest describes the report; it must not cost the report itself. A manifest that could not be
+            // replaced is removed so that a stale one does not describe a newer report.
+            try {
+                Files.deleteIfExists(manifest);
+            } catch (IOException | RuntimeException ignored) {
+                // Nothing more can be done without failing the export.
+            }
+        }
     }
 
     public Path exportSuiteTo(List<UiTestLensSession> sessions, Path outputPath) {
@@ -119,7 +201,7 @@ public final class TraceHtmlExporter {
             }
             Files.writeString(
                     outputPath,
-                    exportSuite(sessions, options, parent),
+                    exportSuite(sessions, options, parent, Map.of(), outputPath.getFileName().toString()),
                     java.nio.charset.StandardCharsets.UTF_8);
             return outputPath;
         } catch (IOException e) {

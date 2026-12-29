@@ -9,7 +9,10 @@ import io.github.testlens.TestLensOptions;
 import io.github.testlens.core.trace.TraceStatus;
 import io.github.testlens.core.redaction.RedactionPolicy;
 import io.github.testlens.selenium.evidence.FailureBundleOptions;
+import io.github.testlens.selenium.network.NetworkCaptureAvailability;
 import io.github.testlens.selenium.network.NetworkCaptureMode;
+import io.github.testlens.selenium.network.NetworkCaptureState;
+import io.github.testlens.selenium.network.NetworkDiagnosticsException;
 import io.github.testlens.selenium.network.NetworkAssertionError;
 import io.github.testlens.selenium.network.NetworkDiagnostics;
 import io.github.testlens.selenium.network.NetworkDiagnosticsOptions;
@@ -160,11 +163,148 @@ class NetworkBiDiBrowserIT {
         }
     }
 
+    /**
+     * Opt-in diagnosis of redirect correlation, not a CI test: {@code -Dstress.redirects=N} follows N redirect chains
+     * and compares, for every chain, what the browser really received (the {@code fetch} of the page saw 200), what
+     * the browser reported over BiDi to an independent raw listener, and what Lens recorded.
+     * {@code -Dstress.load=T} keeps T threads of this JVM busy meanwhile. An anomaly is classified by where the final
+     * response got lost: {@code BROWSER} when the raw listener never saw a completed 200 for the final hop, and
+     * {@code LENS} when the raw listener saw it and Lens did not record it. The raw listener does not subscribe to
+     * responseStarted, for the reason given in the main test.
+     */
+    @Test
+    void redirectChainsUnderStressAreClassifiedByWhereTheFinalResponseWasLost() throws Exception {
+        int chains = Integer.getInteger("stress.redirects", 0);
+        org.junit.jupiter.api.Assumptions.assumeTrue(chains > 0, "opt-in diagnosis");
+        int loadThreads = Integer.getInteger("stress.load", 0);
+        java.util.concurrent.atomic.AtomicBoolean busy = new java.util.concurrent.atomic.AtomicBoolean(true);
+        for (int index = 0; index < loadThreads; index++) {
+            Thread spinner = new Thread(() -> {
+                long sink = 0;
+                while (busy.get()) sink += System.nanoTime() % 7;
+                if (sink == Long.MIN_VALUE) System.out.print("");
+            }, "stress-load-" + index);
+            spinner.setDaemon(true);
+            spinner.start();
+        }
+        WebDriver driver = createBiDiDriver();
+        Network raw = null;
+        NetworkDiagnostics network = null;
+        java.util.List<String> rawEvents = new java.util.concurrent.CopyOnWriteArrayList<>();
+        int browserAnomalies = 0;
+        int lensAnomalies = 0;
+        int outOfOrder = 0;
+        java.util.List<String> details = new java.util.ArrayList<>();
+        try {
+            raw = new Network(driver);
+            raw.onBeforeRequestSent(event -> rawEvents.add("request|" + event.getRequest().getRequestId() + "|"
+                    + event.getRedirectCount() + "|" + safePath(event.getRequest().getUrl()) + "||"));
+            raw.onResponseCompleted(event -> rawEvents.add(rawResponse("completed", event)));
+            network = new NetworkDiagnostics(driver).start(NetworkDiagnosticsOptions.builder()
+                    .captureMode(NetworkCaptureMode.BIDI).maxCapturedEvents(Math.max(10_000, chains * 20)).build());
+            driver.get(baseUrl + "/network-page");
+            for (int chain = 0; chain < chains; chain++) {
+                int rawBefore = rawEvents.size();
+                int lensBefore = network.events().size();
+                Object answer = fetch(driver, "/redirect", false);
+                assertEquals(200, ((Number) ((java.util.Map<?, ?>) answer).get("status")).intValue(),
+                        "the page itself received the final response");
+                long deadline = System.nanoTime() + Duration.ofSeconds(3).toNanos();
+                boolean lensFinal = false;
+                boolean rawFinal = false;
+                while (System.nanoTime() < deadline && !(lensFinal && rawFinal)) {
+                    lensFinal = network.events().stream().skip(lensBefore).anyMatch(event -> event.response() != null
+                            && event.response().status() == 200 && safePath(event.url()).equals("/api/final"));
+                    rawFinal = rawEvents.stream().skip(rawBefore).anyMatch(row -> row.startsWith("completed|")
+                            && row.endsWith("|/api/final|200"));
+                    if (!(lensFinal && rawFinal)) Thread.sleep(10);
+                }
+                java.util.List<String> chainRaw = java.util.List.copyOf(rawEvents.subList(rawBefore, rawEvents.size()));
+                java.util.List<Integer> requestHops = chainRaw.stream().filter(row -> row.startsWith("request|"))
+                        .map(row -> Integer.parseInt(row.split("\\|")[2])).toList();
+                if (!requestHops.equals(requestHops.stream().sorted().toList())) outOfOrder++;
+                if (lensFinal && rawFinal) continue;
+                if (!rawFinal) browserAnomalies++;
+                else lensAnomalies++;
+                if (details.size() < 5) {
+                    java.util.List<NetworkEvent> lensEvents = network.events();
+                    details.add("chain " + chain + " lost in " + (!rawFinal ? "BROWSER" : "LENS") + System.lineSeparator()
+                            + "  raw BiDi events (type|requestId|redirectCount|request path|response path|status):"
+                            + System.lineSeparator() + "    " + String.join(System.lineSeparator() + "    ", chainRaw)
+                            + System.lineSeparator() + "  Lens events:" + System.lineSeparator()
+                            + redirectDiagnostic(lensEvents.subList(Math.min(lensBefore, lensEvents.size()), lensEvents.size())));
+                }
+            }
+        } finally {
+            busy.set(false);
+            if (network != null) network.stop();
+            try {
+                if (raw != null) raw.close();
+            } finally {
+                driver.quit();
+            }
+        }
+        System.out.println("REDIRECT_STRESS browser=" + browserName() + " chains=" + chains + " loadThreads=" + loadThreads
+                + " processors=" + Runtime.getRuntime().availableProcessors() + " lostInBrowser=" + browserAnomalies
+                + " lostInLens=" + lensAnomalies + " chainsWithOutOfOrderRequestEvents=" + outOfOrder);
+        details.forEach(detail -> System.out.println("REDIRECT_STRESS_DETAIL " + detail));
+        assertEquals(0, lensAnomalies, "Lens lost a final response that the browser reported:\n" + String.join("\n", details));
+        assertEquals(0, browserAnomalies, "The browser did not report the final response over BiDi:\n" + String.join("\n", details));
+    }
+
+    private static String rawResponse(String type, org.openqa.selenium.bidi.network.ResponseDetails event) {
+        return type + "|" + event.getRequest().getRequestId() + "|" + event.getRedirectCount() + "|"
+                + safePath(event.getRequest().getUrl()) + "|" + safePath(event.getResponseData().getUrl()) + "|"
+                + event.getResponseData().getStatus();
+    }
+
+    /**
+     * A test that quits its driver before Lens stops the capture: the capture is released without an exception and
+     * within Selenium's command timeout, and its state says that the capture was found lost instead of pretending it
+     * was stopped while healthy.
+     */
+    @Test
+    void captureStoppedAfterTheDriverQuitIsReleasedWithoutAnExceptionAndReportedAsLost() {
+        WebDriver driver = createBiDiDriver();
+        NetworkDiagnostics network;
+        try {
+            network = new NetworkDiagnostics(driver).start(NetworkDiagnosticsOptions.builder()
+                    .captureMode(NetworkCaptureMode.BIDI).availability(NetworkCaptureAvailability.REQUIRED).build());
+            driver.get(baseUrl + "/network-page");
+            assertEquals(NetworkWaitStatus.MATCHED, network.waitForResponse("/network-page", 200).status());
+        } finally {
+            driver.quit();
+        }
+
+        long before = System.nanoTime();
+        NetworkDiagnostics stopped = org.junit.jupiter.api.Assertions.assertDoesNotThrow(network::stop);
+        long elapsedMillis = (System.nanoTime() - before) / 1_000_000;
+
+        NetworkCaptureState state = stopped.captureState();
+        System.out.println("STOP_AFTER_QUIT browser=" + browserName() + " elapsedMs=" + elapsedMillis + " " + state.describe());
+        assertFalse(network.isStarted());
+        assertEquals(io.github.testlens.selenium.network.NetworkDiagnosticsStatus.STOPPED, state.status());
+        assertTrue(state.activeMode().isEmpty());
+        assertFalse(state.failureCategory().isEmpty(), "the session was gone when the capture was checked: " + state.describe());
+        assertTrue(state.message().startsWith("Network diagnostics stopped after the capture was lost"), state.describe());
+        assertTrue(elapsedMillis < 40_000, "stop is bounded by Selenium's BiDi command timeout: " + elapsedMillis + " ms");
+        assertTrue(network.summary().totalResponses() >= 1, "what was captured before the driver quit is kept");
+    }
+
     @Test
     void bidiCapturesRealTrafficWaitsRedirectsLimitsLifecycleAndFailureBundle() throws Exception {
         WebDriver driver = createBiDiDriver();
         ExecutorService executor = Executors.newSingleThreadExecutor();
+        // What the browser itself reported for the redirect chain, through a listener that is independent of Lens.
+        // It is used only in the failure message, to tell a browser defect from a Lens defect. It listens only to
+        // responseCompleted: Selenium 4.39.0 cannot decode a responseStarted event whose bodySize is null, which is
+        // what Chrome sends for a response that has not finished, and a listener that fails to decode would disturb
+        // the delivery of that event to other listeners.
+        List<String> rawRedirectEvents = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Network rawProbe = null;
         try {
+            rawProbe = new Network(driver);
+            rawProbe.onResponseCompleted(event -> { if (redirectHop(event)) rawRedirectEvents.add(rawResponse("completed", event)); });
             Path output = Path.of("target", "ui-test-lens", browserName(), "bidi-network");
             TestLens lens = TestLens.attach(driver, TestLensOptions.builder()
                     .overlayConfig(OverlayConfig.builder().enabled(false).build())
@@ -206,7 +346,7 @@ class NetworkBiDiBrowserIT {
             assertTrue(network.summary().failedResponses() >= 1);
             assertTrue(network.summary().failedRequests() >= 1);
 
-            RedirectCorrelation redirect = awaitRedirectCorrelation(network);
+            RedirectCorrelation redirect = awaitRedirectCorrelation(network, rawRedirectEvents);
             long redirectElapsedMs = Duration.ofNanos(System.nanoTime() - redirectStarted).toMillis();
             System.out.println("BiDi redirect diagnostic (sanitized, elapsed=" + redirectElapsedMs + "ms):\n"
                     + redirectDiagnostic(network.events()));
@@ -246,6 +386,94 @@ class NetworkBiDiBrowserIT {
             assertFalse(driver.getTitle().isBlank(), "Lens finalization must leave the driver alive");
         } finally {
             executor.shutdownNow();
+            try {
+                if (rawProbe != null) rawProbe.close();
+            } catch (RuntimeException ignored) {
+                // The probe is diagnostic only.
+            } finally {
+                driver.quit();
+            }
+        }
+    }
+
+    @Test
+    void requiredCaptureStartsOnARealBiDiSessionAndReportsItsState() {
+        WebDriver driver = createBiDiDriver();
+        try {
+            TestLens lens = TestLens.attach(driver, TestLensOptions.builder()
+                    .overlayConfig(OverlayConfig.builder().enabled(false).build())
+                    .screenshotOnFailure(false)
+                    .outputRoot(Path.of("target", "ui-test-lens", browserName(), "capture-required")).build());
+            lens.startSession("required-capture-available");
+            NetworkDiagnostics network = lens.network().start(NetworkDiagnosticsOptions.builder()
+                    .captureMode(NetworkCaptureMode.BIDI)
+                    .availability(NetworkCaptureAvailability.REQUIRED)
+                    .maxStartAttempts(NetworkDiagnosticsOptions.MAX_START_ATTEMPTS)
+                    .build());
+
+            NetworkCaptureState state = network.captureState();
+            assertTrue(state.available(), state.describe());
+            assertEquals(NetworkCaptureMode.BIDI, state.activeMode().orElseThrow());
+            assertEquals(NetworkCaptureAvailability.REQUIRED, state.availability());
+            assertEquals(1, state.startAttempts(), "a healthy session starts at the first attempt");
+            driver.get(baseUrl + "/network-page");
+            fetch(driver, "/api/success", false);
+            assertEquals(NetworkWaitStatus.MATCHED, network.waitForResponse("/api/success", 201).status());
+            lens.finishPassed();
+            assertEquals("STOPPED", network.captureState().status().name());
+        } finally {
+            driver.quit();
+        }
+    }
+
+    @Test
+    void missingCaptureIsAnErrorOnlyWhenRequiredAndNeverStopsTheBrowserWorkWhenOptional() throws Exception {
+        // A session started without the BiDi capability: the requested capture cannot exist for it.
+        WebDriver driver = BrowserTestHarness.createDriver();
+        try {
+            Path output = Path.of("target", "ui-test-lens", browserName(), "capture-availability");
+            TestLens lens = TestLens.attach(driver, TestLensOptions.builder()
+                    .overlayConfig(OverlayConfig.builder().enabled(false).build())
+                    .screenshotOnFailure(false).outputRoot(output).build());
+            lens.startSession("optional-capture-unavailable");
+
+            NetworkDiagnostics network = lens.network().start(NetworkDiagnosticsOptions.builder()
+                    .captureMode(NetworkCaptureMode.BIDI).maxStartAttempts(3).build());
+            NetworkCaptureState optional = network.captureState();
+            assertFalse(optional.available());
+            assertEquals(NetworkCaptureMode.BIDI, optional.requestedMode());
+            assertTrue(optional.activeMode().isEmpty(), "no other capture source is selected");
+            assertEquals(NetworkCaptureAvailability.OPTIONAL, optional.availability());
+            assertEquals(1, optional.startAttempts(), "a session without BiDi is not retried");
+
+            lens.step("Open the page and call the API", () -> {
+                driver.get(baseUrl + "/network-page");
+                Object answer = fetch(driver, "/api/success", false);
+                assertEquals(201, ((Number) ((java.util.Map<?, ?>) answer).get("status")).intValue(),
+                        "the application request itself works without the capture");
+            });
+            assertThrows(NetworkAssertionError.class, network::assertNoFailedRequests);
+            assertEquals(NetworkWaitStatus.FAILED, network.waitForResponse(NetworkWaitCondition.builder()
+                    .urlContains("/api/success").status(201).timeout(Duration.ofMillis(300)).build()).status());
+
+            NetworkDiagnosticsException required = assertThrows(NetworkDiagnosticsException.class, () ->
+                    lens.network().start(NetworkDiagnosticsOptions.builder().captureMode(NetworkCaptureMode.BIDI)
+                            .availability(NetworkCaptureAvailability.REQUIRED).build()));
+            NetworkCaptureState state = required.captureState().orElseThrow();
+            assertEquals(NetworkCaptureMode.BIDI, state.requestedMode());
+            assertTrue(state.activeMode().isEmpty());
+            assertEquals(optional.status(), state.status());
+            assertTrue(required.getMessage().startsWith("Required network capture is unavailable: requested=BIDI, active=NONE"),
+                    required.getMessage());
+            lens.step("The browser session is still usable", () ->
+                    assertTrue(driver.getCurrentUrl().endsWith("/network-page")));
+
+            TestLensFinalizationResult result = lens.finishPassed();
+            assertEquals(TraceStatus.PASSED, result.session().metadata().status());
+            String report = Files.readString(result.htmlReport());
+            assertTrue(report.contains("Network capture unavailable"));
+            assertTrue(report.contains("<dt>Requested mode</dt><dd>BIDI</dd>"));
+        } finally {
             driver.quit();
         }
     }
@@ -542,7 +770,25 @@ class NetworkBiDiBrowserIT {
         });
     }
 
-    private static RedirectCorrelation awaitRedirectCorrelation(NetworkDiagnostics network) {
+    private static boolean redirectHop(org.openqa.selenium.bidi.network.ResponseDetails event) {
+        String path = safePath(event.getRequest().getUrl());
+        return path.contains("redirect") || path.equals("/api/final");
+    }
+
+    /** Says where the final response of the redirect chain got lost, from the events of the independent listener. */
+    private static String redirectClassification(List<String> rawEvents) {
+        boolean browserReportedFinal = rawEvents.stream()
+                .anyMatch(row -> row.startsWith("completed|") && row.endsWith("|/api/final|200"));
+        return System.lineSeparator() + "raw BiDi events of an independent listener "
+                + "(type|requestId|redirectCount|request path|response path|status):" + System.lineSeparator()
+                + String.join(System.lineSeparator(), rawEvents) + System.lineSeparator()
+                + (browserReportedFinal
+                ? "CLASSIFICATION: LENS - the browser reported a completed 200 for the final hop and Lens did not match it"
+                : "CLASSIFICATION: BROWSER - the browser reported no completed 200 for the final hop over BiDi; "
+                + "Lens recorded what it was sent") + System.lineSeparator();
+    }
+
+    private static RedirectCorrelation awaitRedirectCorrelation(NetworkDiagnostics network, List<String> rawEvents) {
         NetworkWaitResult result = network.waitForResponse(NetworkWaitCondition.builder()
                 .urlContains("/api/final")
                 .method("GET")
@@ -551,7 +797,8 @@ class NetworkBiDiBrowserIT {
                 .build());
         assertEquals(NetworkWaitStatus.MATCHED, result.status(),
                 () -> "Final redirect response was not correlated through its BiDi RequestData:\n"
-                        + redirectDiagnostic(network.events()) + result.message() + "; cause=" + result.exception()
+                        + redirectDiagnostic(network.events()) + redirectClassification(rawEvents)
+                        + result.message() + "; cause=" + result.exception()
                         + "; nested=" + (result.exception() == null ? null : result.exception().getCause())
                         + "; origin=" + (result.exception() == null || result.exception().getCause() == null
                         || result.exception().getCause().getStackTrace().length == 0 ? ""

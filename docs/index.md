@@ -10,9 +10,9 @@ hide:
 
 <img class="lens-home-logo" src="assets/brand/test-lens-logo-horizontal.png" alt="Test Lens" width="720" height="184">
 
-<span class="lens-release-badge">Current stable release: 0.7.0</span>
+<span class="lens-release-badge">Current stable release: 0.7.1</span>
 
-Version 0.7.0 redesigns the HTML report: a failed test explains itself on the first screen with a "Why it failed" panel, a step waterfall and the failure screenshot.
+Version 0.7.1 makes a failed locator, a failed login and a missing network capture explain themselves, in a report that follows the steps of the test.
 
 # Test Lens — Selenium observability and diagnostic evidence
 
@@ -26,7 +26,7 @@ Adopt it gradually: keep your runner, WebDriver factory, Page Objects, raw Selen
 [AI Integration Prompt Builder](ai-assisted-integration.md){ .md-button }
 [Explore capabilities](#product-capabilities){ .md-button }
 
-<small>This source targets versioned release 0.7.0; the production `latest` alias is changed only by the separate documentation publication step. [Read what changes in 0.7.0](whats-new-0.7.0.md) or [browse exact public signatures](reference/public-api-catalog.md).</small>
+<small>This source targets versioned release 0.7.1; the production `latest` alias is changed only by the separate documentation publication step. [Read what changes in 0.7.1](whats-new-0.7.1.md) or [browse exact public signatures](reference/public-api-catalog.md).</small>
 
 </div>
 
@@ -257,7 +257,7 @@ The [AI Integration Builder](ai-assisted-integration.md) creates a version-bound
 
 | Surface | Requirement and boundary |
 |---|---|
-| Base library | Java 17+, the `io.github.test-lens:selenium-test-lens:0.7.0` artifact, and Selenium kept as an explicit consumer dependency. Lens attaches to a caller-owned driver. |
+| Base library | Java 17+, the `io.github.test-lens:selenium-test-lens:0.7.1` artifact, and Selenium kept as an explicit consumer dependency. Lens attaches to a caller-owned driver. |
 | JUnit 5 / TestNG | Optional published adapter artifacts. Use them only when the adapter should own the configured driver/session lifecycle. |
 | Allure | Optional `selenium-test-lens-allure` artifact and an active Allure lifecycle. It publishes finalized evidence; it is not the evidence collector. |
 | React/SPA | Optional `selenium-test-lens-react` artifact. Detection is based on observable DOM states and known markup conventions. |
@@ -267,16 +267,30 @@ The [AI Integration Builder](ai-assisted-integration.md) creates a version-bound
 
 Selector/application tooling artifacts are separately published implementation dependencies in 0.5.1; their technical Java surfaces are not all stable USER API. Compatibility tooling, migration tooling, Selector Lab, examples, and browser-test modules remain unpublished. [See the maintained product capability inventory](maintainers/product-capability-map.md) for the release boundary and evidence behind this overview.
 
-## What's new in 0.7.0
+## What's new in 0.7.1
 
-Release 0.7.0 redesigns the [HTML report](observability/reports.md#reading-the-html-report). A failed report
+A failed locator wait reports the method that was called, the redacted selector, the expected condition, the timeout,
+the elapsed time and the last observed element state. Every locator wait accepts a per-call timeout. The HTML report
+follows the test: stages, steps and operations in execution order, each with the requests it issued. A report written
+to a file is a portable package with its artifacts in `assets/`.
+
+A BiDi network capture that could not start or was lost is stated in the report, and `NetworkCaptureAvailability`
+decides whether a missing capture is an error. Exceptions attached to failed steps respect the preview limit and are
+redacted before they are shortened. Java 17 and Selenium 4.39.0 remain the baseline, and existing public signatures are
+unchanged.
+
+![Failed session report in 0.7.1](assets/media/reports-0.7.1/failed-light.png)
+
+[Read what changes in 0.7.1](whats-new-0.7.1.md) | [Migrate from 0.7.0](migrating-0.7.0-to-0.7.1.md) | [Read the changelog](https://github.com/Test-Lens/selenium-test-lens/blob/main/CHANGELOG.md)
+
+## Release 0.7.0
+
+Release 0.7.0 redesigned the [HTML report](observability/reports.md#reading-the-html-report). A failed report
 opens with *Why it failed*: one sentence naming the failed assertion, action or wait and its timeout, the failed step,
 the last passed action, the exception and the failure screenshot. Page Health Guard and sensor final-failure data extend
 the same panel; a failed request from the same step is labeled as a time correlation, never as the cause. A step
 waterfall with filters, Flakiness and Evidence cards and a suite overview of failed, flaky and slowest tests follow.
-Each report remains one self-contained file with light, dark and automatic themes.
-
-![Failed session report in 0.7.0](assets/media/reports-0.7.0/failed-light.png)
+Reports have light, dark and automatic themes. Release 0.7.1 replaced the waterfall with the test flow.
 
 [Read the 0.7.0 changes and upgrade guide](whats-new-0.7.0.md) | [Read the changelog](https://github.com/Test-Lens/selenium-test-lens/blob/main/CHANGELOG.md)
 

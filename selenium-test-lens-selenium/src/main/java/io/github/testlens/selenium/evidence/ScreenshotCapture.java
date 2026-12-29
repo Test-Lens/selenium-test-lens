@@ -1,6 +1,8 @@
 package io.github.testlens.selenium.evidence;
 
 import io.github.testlens.core.trace.TraceArtifact;
+import io.github.testlens.core.trace.TraceArtifactStatus;
+import io.github.testlens.core.trace.TraceArtifactType;
 import io.github.testlens.core.trace.UiTestLensSession;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.OutputType;
@@ -15,6 +17,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -72,21 +75,26 @@ public final class ScreenshotCapture {
         ScreenshotCaptureMode requestedMode = effective.captureMode();
         String effectiveName = name == null || name.isBlank() ? "Screenshot" : name.trim();
         if (!(driver instanceof TakesScreenshot takesScreenshot)) {
-            return ScreenshotCaptureResult.failed(effectiveName, null,
-                    "WebDriver does not implement TakesScreenshot", null, requestedMode);
+            return unavailable(session, effective, TraceArtifactStatus.CAPTURE_FAILED, ScreenshotCaptureResult.failed(
+                    effectiveName, null, "WebDriver does not implement TakesScreenshot", null, requestedMode,
+                    TraceArtifactStatus.CAPTURE_FAILED));
         }
         if (requestedMode == ScreenshotCaptureMode.FULL_PAGE && !(driver instanceof JavascriptExecutor)) {
-            return ScreenshotCaptureResult.failed(effectiveName, null,
-                    "Full-page capture requires JavascriptExecutor", null, requestedMode);
+            return unavailable(session, effective, TraceArtifactStatus.CAPTURE_FAILED, ScreenshotCaptureResult.failed(
+                    effectiveName, null, "Full-page capture requires JavascriptExecutor", null, requestedMode,
+                    TraceArtifactStatus.CAPTURE_FAILED));
         }
 
         Path destination = null;
         Path temporary = null;
         long started = System.nanoTime();
+        // Which part of the lifecycle a failure belongs to: preparing or writing the file, or taking the image.
+        TraceArtifactStatus phase = TraceArtifactStatus.WRITE_FAILED;
         try {
             Path output = prepareOutputDirectory(effective.outputDirectory());
             destination = EvidencePathStrategy.screenshotPath(effectiveName, effective).toAbsolutePath().normalize();
             validateDestination(output, destination);
+            phase = TraceArtifactStatus.CAPTURE_FAILED;
             VisualRedactionController masks = new VisualRedactionController(driver, visualRedaction);
             CaptureData captured;
             Throwable captureFailure = null;
@@ -104,26 +112,30 @@ public final class ScreenshotCapture {
                 masks.remove(captureFailure);
             }
 
+            phase = TraceArtifactStatus.WRITE_FAILED;
             temporary = Files.createTempFile(output, destination.getFileName().toString(), ".part");
             if (!ImageIO.write(captured.image(), "png", temporary.toFile())) {
                 throw new IOException("No PNG writer is available");
             }
-            publish(temporary, destination, effective.overwriteExisting());
+            destination = publish(temporary, destination, effective.overwriteExisting());
             temporary = null;
+            if (!Files.isRegularFile(destination, LinkOption.NOFOLLOW_LINKS) || Files.size(destination) == 0L) {
+                throw new IOException("Screenshot file was not written");
+            }
 
             TraceArtifact artifact = null;
             String message = masks.warnings().isEmpty() ? "Screenshot captured"
                     : "Screenshot captured with visual-redaction warning(s): " + String.join("; ", masks.warnings());
             if (effective.attachToSession()) {
                 if (session != null) {
-                    artifact = TraceArtifact.screenshot(effectiveName, destination)
+                    artifact = describe(TraceArtifact.screenshot(effectiveName, destination), effective)
                             .withMetadata("capturedAt", Instant.now().toString())
                             .withMetadata("captureMode", captured.mode().name())
                             .withMetadata("width", String.valueOf(captured.image().getWidth()))
                             .withMetadata("height", String.valueOf(captured.image().getHeight()))
                             .withMetadata("tileCount", String.valueOf(captured.tileCount()))
                             .withMetadata("durationMs", String.valueOf(elapsedMillis(started)));
-                    session.attachArtifact(artifact);
+                    artifact = session.attachArtifact(artifact);
                 } else {
                     message = message + "; no UiTestLensSession attached";
                 }
@@ -131,15 +143,69 @@ public final class ScreenshotCapture {
             return ScreenshotCaptureResult.captured(effectiveName, destination, artifact, message,
                     captured.mode(), captured.image().getWidth(), captured.image().getHeight(), captured.tileCount());
         } catch (UnsupportedContextException unsupported) {
-            return ScreenshotCaptureResult.skipped(effectiveName, unsupported.getMessage(), requestedMode);
+            return unavailable(session, effective, TraceArtifactStatus.CAPTURE_FAILED,
+                    ScreenshotCaptureResult.skipped(effectiveName, unsupported.getMessage(), requestedMode));
         } catch (IOException | RuntimeException failure) {
-            return ScreenshotCaptureResult.failed(effectiveName, destination,
-                    "Screenshot capture failed: " + messageFor(failure), failure, requestedMode);
+            // A screenshot whose required masking failed is never published, whatever else went wrong.
+            TraceArtifactStatus status = redactionFailure(failure) ? TraceArtifactStatus.REDACTION_FAILED : phase;
+            return unavailable(session, effective, status, ScreenshotCaptureResult.failed(effectiveName, destination,
+                    "Screenshot capture failed: " + messageFor(failure), failure, requestedMode, status));
         } finally {
             if (temporary != null) {
                 try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }
             }
         }
+    }
+
+    private static TraceArtifact describe(TraceArtifact artifact, ScreenshotCaptureOptions options) {
+        TraceArtifact described = artifact;
+        if (!options.purpose().isEmpty()) described = described.withMetadata(TraceArtifact.PURPOSE, options.purpose());
+        if (!options.operationId().isEmpty()) {
+            described = described.withMetadata(TraceArtifact.OPERATION_ID, options.operationId());
+        }
+        return described;
+    }
+
+    /**
+     * Records why a requested screenshot does not exist, so a report states the status and reason instead of
+     * linking a file nobody wrote. The record carries no path.
+     */
+    private static ScreenshotCaptureResult unavailable(UiTestLensSession session, ScreenshotCaptureOptions options,
+                                                       TraceArtifactStatus status, ScreenshotCaptureResult result) {
+        if (session == null || !options.attachToSession()) return result;
+        try {
+            session.attachArtifact(describe(TraceArtifact.unavailable(result.name(), TraceArtifactType.SCREENSHOT,
+                    status, recordedReason(status, result)), options)
+                    .withMetadata("requestedMode", result.requestedMode().name()));
+        } catch (RuntimeException recordingFailure) {
+            // Recording the absence is diagnostic only and must not replace the capture result.
+            LOGGER.log(Level.FINE, "Could not record the unavailable screenshot", recordingFailure);
+        }
+        return result;
+    }
+
+    /**
+     * The reason stored with the artifact record. File-system failures are described by their type only, because
+     * their messages are paths of the machine that ran the test.
+     */
+    private static String recordedReason(TraceArtifactStatus status, ScreenshotCaptureResult result) {
+        Throwable failure = result.exception();
+        if (status != TraceArtifactStatus.WRITE_FAILED || failure == null) return result.message();
+        Throwable root = failure;
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        while (root.getCause() != null && seen.add(root)) root = root.getCause();
+        return "The screenshot file could not be written (" + root.getClass().getSimpleName() + ")";
+    }
+
+    private static boolean redactionFailure(Throwable failure) {
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Throwable current = failure; current != null && seen.add(current); current = current.getCause()) {
+            if (current instanceof VisualRedactionException) return true;
+            for (Throwable suppressed : current.getSuppressed()) {
+                if (suppressed instanceof VisualRedactionException) return true;
+            }
+        }
+        return false;
     }
 
     private CaptureData captureViewport(TakesScreenshot screenshots) throws IOException {
@@ -724,17 +790,57 @@ public final class ScreenshotCapture {
         if (Files.isSymbolicLink(destination)) throw new IOException("Screenshot destination must not be a symbolic link");
     }
 
-    private static void publish(Path source, Path destination, boolean overwrite) throws IOException {
-        if (!overwrite && Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("Screenshot destination already exists");
+    /**
+     * Publishes the finished image and returns the path it ended at. Without {@code overwrite}, a destination that
+     * another capture claimed in the meantime (same name in the same millisecond, for example from parallel tests)
+     * is never replaced: the image is published under a unique sibling name instead of being discarded.
+     */
+    private static Path publish(Path source, Path destination, boolean overwrite) throws IOException {
+        if (overwrite) {
+            try {
+                Files.move(source, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(source, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return destination;
         }
-        try {
-            if (overwrite) Files.move(source, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            else Files.move(source, destination, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException unsupported) {
-            if (overwrite) Files.move(source, destination, StandardCopyOption.REPLACE_EXISTING);
-            else Files.move(source, destination);
+        Path target = destination;
+        for (int attempt = 0; attempt < 5; attempt++) {
+            try {
+                // Hard-linking fails when the name is taken, so two writers can never share one destination.
+                Files.createLink(target, source);
+                try {
+                    Files.deleteIfExists(source);
+                } catch (IOException | RuntimeException leftover) {
+                    // The image is published. A temporary name that cannot be removed right now, for example
+                    // because a scanner holds it, must not turn the capture into a failure or a second copy.
+                    source.toFile().deleteOnExit();
+                }
+                return target;
+            } catch (FileAlreadyExistsException taken) {
+                target = uniqueSibling(destination);
+            } catch (UnsupportedOperationException | IOException linkUnavailable) {
+                if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+                    target = uniqueSibling(destination);
+                    continue;
+                }
+                try {
+                    Files.move(source, target);
+                    return target;
+                } catch (FileAlreadyExistsException taken) {
+                    target = uniqueSibling(destination);
+                }
+            }
         }
+        throw new IOException("Screenshot destination already exists");
+    }
+
+    private static Path uniqueSibling(Path destination) {
+        String file = destination.getFileName().toString();
+        int dot = file.lastIndexOf('.');
+        String base = dot > 0 ? file.substring(0, dot) : file;
+        String extension = dot > 0 ? file.substring(dot) : "";
+        return destination.resolveSibling(base + "_" + java.util.UUID.randomUUID() + extension);
     }
 
     private static long elapsedMillis(long started) { return Math.max(0, (System.nanoTime() - started) / 1_000_000L); }

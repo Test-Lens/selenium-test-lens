@@ -21,6 +21,20 @@ public io.github.testlens.selenium.network.NetworkSummary summary()
 public io.github.testlens.selenium.network.NetworkWaitResult waitResult()
 ```
 
+## `io.github.testlens.selenium.network.NetworkCaptureAvailability` {#io-github-testlens-selenium-network-networkcaptureavailability}
+
+- Artifact/module: `selenium-test-lens-selenium`
+- Package: `io.github.testlens.selenium.network`
+- Classification: `ADVANCED_API`
+- Type kind: `enum`
+
+```java
+public static final io.github.testlens.selenium.network.NetworkCaptureAvailability REQUIRED
+public static final io.github.testlens.selenium.network.NetworkCaptureAvailability OPTIONAL
+public static io.github.testlens.selenium.network.NetworkCaptureAvailability[] values()
+public static io.github.testlens.selenium.network.NetworkCaptureAvailability valueOf(java.lang.String)
+```
+
 ## `io.github.testlens.selenium.network.NetworkCaptureMode` {#io-github-testlens-selenium-network-networkcapturemode}
 
 - Artifact/module: `selenium-test-lens-selenium`
@@ -38,6 +52,29 @@ public static io.github.testlens.selenium.network.NetworkCaptureMode[] values()
 public static io.github.testlens.selenium.network.NetworkCaptureMode valueOf(java.lang.String)
 ```
 
+## `io.github.testlens.selenium.network.NetworkCaptureState` {#io-github-testlens-selenium-network-networkcapturestate}
+
+- Artifact/module: `selenium-test-lens-selenium`
+- Package: `io.github.testlens.selenium.network`
+- Classification: `ADVANCED_API`
+- Type kind: `class`
+
+```java
+public io.github.testlens.selenium.network.NetworkCaptureMode requestedMode()
+public java.util.Optional<io.github.testlens.selenium.network.NetworkCaptureMode> activeMode()
+public io.github.testlens.selenium.network.NetworkDiagnosticsStatus status()
+public io.github.testlens.selenium.network.NetworkCaptureAvailability availability()
+public boolean available()
+public java.lang.String message()
+public java.lang.String failureCategory()
+public java.lang.String failureStage()
+public int startAttempts()
+public java.util.Optional<java.lang.Throwable> failure()
+public java.util.Map<java.lang.String, java.lang.String> diagnostics()
+public java.lang.String describe()
+public java.lang.String toString()
+```
+
 ## `io.github.testlens.selenium.network.NetworkDiagnostics` {#io-github-testlens-selenium-network-networkdiagnostics}
 
 - Artifact/module: `selenium-test-lens-selenium`
@@ -49,6 +86,7 @@ public static io.github.testlens.selenium.network.NetworkCaptureMode valueOf(jav
 public io.github.testlens.selenium.network.NetworkDiagnostics(org.openqa.selenium.WebDriver)
 public io.github.testlens.selenium.network.NetworkDiagnostics(org.openqa.selenium.WebDriver, io.github.testlens.core.OverlayLogger)
 public io.github.testlens.selenium.network.NetworkDiagnostics start(io.github.testlens.selenium.network.NetworkDiagnosticsOptions)
+public io.github.testlens.selenium.network.NetworkCaptureState captureState()
 public io.github.testlens.selenium.network.NetworkDiagnostics stop()
 public boolean isStarted()
 public java.util.List<io.github.testlens.selenium.network.NetworkEvent> events()
@@ -76,6 +114,8 @@ public java.lang.String exportJson()
 ```java
 public io.github.testlens.selenium.network.NetworkDiagnosticsException(java.lang.String)
 public io.github.testlens.selenium.network.NetworkDiagnosticsException(java.lang.String, java.lang.Throwable)
+public java.util.Optional<io.github.testlens.selenium.network.NetworkCaptureState> captureState()
+public java.util.Map<java.lang.String, java.lang.String> traceFailureDetails()
 ```
 
 ## `io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder` {#io-github-testlens-selenium-network-networkdiagnosticsoptions-builder}
@@ -93,6 +133,8 @@ public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder fai
 public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder ignoreUrlPattern(java.lang.String)
 public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder maxCapturedEvents(int)
 public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder hudFilter(io.github.testlens.selenium.network.NetworkHudFilter)
+public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder availability(io.github.testlens.selenium.network.NetworkCaptureAvailability)
+public io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder maxStartAttempts(int)
 public io.github.testlens.selenium.network.NetworkDiagnosticsOptions build()
 ```
 
@@ -105,6 +147,7 @@ public io.github.testlens.selenium.network.NetworkDiagnosticsOptions build()
 
 ```java
 public static final int DEFAULT_MAX_CAPTURED_EVENTS
+public static final int MAX_START_ATTEMPTS
 public static io.github.testlens.selenium.network.NetworkDiagnosticsOptions defaults()
 public static io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder builder()
 public io.github.testlens.selenium.network.NetworkCaptureMode captureMode()
@@ -114,6 +157,8 @@ public int failedStatusThreshold()
 public java.util.List<java.util.regex.Pattern> ignoredUrlPatterns()
 public int maxCapturedEvents()
 public io.github.testlens.selenium.network.NetworkHudFilter hudFilter()
+public io.github.testlens.selenium.network.NetworkCaptureAvailability availability()
+public int maxStartAttempts()
 public boolean isIgnored(java.lang.String)
 ```
 

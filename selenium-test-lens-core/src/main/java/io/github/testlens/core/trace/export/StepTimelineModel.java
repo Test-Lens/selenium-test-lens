@@ -26,17 +26,27 @@ import java.util.Objects;
  * terminal event only; an operation that was never measured has no duration instead of a synthetic 0 ms.
  */
 final class StepTimelineModel {
-    enum Kind { STEP, ACTION, ASSERTION, WAIT, NETWORK, SCREENSHOT, PAGE_HEALTH }
+    enum Kind { STEP, STAGE, ACTION, ASSERTION, WAIT, NETWORK, SCREENSHOT, PAGE_HEALTH }
 
     static final class Row {
         final String id;
         final Kind kind;
         final Row parent;
         final int depth;
+        int ordinal;
         final List<TraceEvent> events = new ArrayList<>();
         final List<Row> children = new ArrayList<>();
         final List<TraceEvent> retryEvents = new ArrayList<>();
         final List<TraceArtifact> screenshots = new ArrayList<>();
+        /** Requests whose canonical place is this step: they started while it was the innermost open step. */
+        final List<Row> network = new ArrayList<>();
+        /** Requests stored elsewhere that overlap this row; rendered as references only. */
+        final List<Row> networkRefs = new ArrayList<>();
+        /** For a network row: the step that owns it, or null when it could not be assigned. */
+        Row owner;
+        /** For an unassigned network row: why no step owns it. */
+        String unassignedReason = "";
+        String thread = "";
         TraceEvent primary;
         TraceEvent terminal;
         Instant start;
@@ -53,10 +63,10 @@ final class StepTimelineModel {
             this.depth = parent == null ? 0 : parent.depth + 1;
         }
 
-        /** Recovery retries of this row, or of its children for a step. */
+        /** Recovery retries of this row, or of its children for a step or a stage. */
         int retries() {
             int own = retryEvents.size();
-            if (kind != Kind.STEP) return own;
+            if (!container()) return own;
             int total = own;
             for (Row child : children) total += child.retries();
             return total;
@@ -65,12 +75,53 @@ final class StepTimelineModel {
         Duration retryTimeLost() {
             Duration lost = Duration.ZERO;
             for (TraceEvent retry : retryEvents) lost = lost.plus(retry.duration());
-            if (kind == Kind.STEP) for (Row child : children) lost = lost.plus(child.retryTimeLost());
+            if (container()) for (Row child : children) lost = lost.plus(child.retryTimeLost());
             return lost;
         }
 
         boolean failed() {
             return status == TraceStatus.FAILED || status == TraceStatus.ERROR;
+        }
+
+        /** Steps and lifecycle stages group the operations executed while they are open. */
+        boolean container() {
+            return kind == Kind.STEP || kind == Kind.STAGE;
+        }
+
+        /** Whether this row or any row below it failed. */
+        boolean subtreeFailed() {
+            if (failed()) return true;
+            for (Row child : children) if (child.subtreeFailed()) return true;
+            return false;
+        }
+
+        /** Requests owned by this row and by the steps below it. */
+        int networkTotal() {
+            int total = network.size();
+            for (Row child : children) total += child.networkTotal();
+            return total;
+        }
+
+        int networkFailed() {
+            int total = 0;
+            for (Row request : network) if (request.failed()) total++;
+            for (Row child : children) total += child.networkFailed();
+            return total;
+        }
+
+        /** Public API method recorded for the operation, or an empty string for traces that predate it. */
+        String apiMethod() {
+            return attribute("metadata.apiMethod");
+        }
+
+        /** State changes a wait recorded while polling, oldest first. */
+        List<TraceEvent> stateEvents() {
+            List<TraceEvent> states = new ArrayList<>();
+            for (TraceEvent event : events) {
+                String state = event.attributes().get("metadata.waitState");
+                if (state != null && !state.isBlank()) states.add(event);
+            }
+            return states;
         }
 
         String operationId() {
@@ -96,16 +147,38 @@ final class StepTimelineModel {
         String name() {
             return switch (kind) {
                 case STEP -> primary.name();
+                case STAGE -> stageName();
                 case ACTION -> join(verb(), targetLabel(), locator());
                 case ASSERTION -> join("Expect", targetLabel(), assertion());
-                case WAIT -> join("Wait", waitLabel());
+                case WAIT -> apiMethod().isEmpty() ? join("Wait", waitLabel()) : join(apiMethod(), targetLabel(), locator());
                 case NETWORK -> networkName();
                 case SCREENSHOT -> join("Screenshot", screenshots.isEmpty() ? "" : screenshots.get(0).name());
                 case PAGE_HEALTH -> join("Page health", pageHealthSummary());
             };
         }
 
+        String stageName() {
+            String stage = attribute("metadata.stage");
+            String label = switch (stage) {
+                case "RESTORE" -> "Restore saved state";
+                case "SESSION_VALIDATION" -> "Validate restored session";
+                case "RECOVERY" -> "Recovery: clear browser state";
+                case "LOGIN" -> "Login";
+                case "RELOGIN" -> "Re-login";
+                case "LOGIN_VALIDATION" -> "Validate session after login";
+                case "CAPTURE" -> "Capture authenticated state";
+                case "PERSIST" -> "Save state";
+                case "INVALIDATE" -> "Invalidate saved state";
+                case "LOCK" -> "Acquire state lock";
+                case "REGISTRATION" -> "Register state request";
+                default -> stage.isEmpty() ? primary.name() : stage;
+            };
+            return "Managed Auth State :: " + label;
+        }
+
         String verb() {
+            String api = apiMethod();
+            if (!api.isEmpty()) return api;
             String action = attribute("action");
             if (action.isEmpty()) action = primary.name();
             if (action.startsWith("locator.")) action = action.substring("locator.".length());
@@ -166,20 +239,28 @@ final class StepTimelineModel {
         }
 
         boolean monospace() {
-            return kind != Kind.STEP;
+            return !container();
         }
     }
 
     final Instant sessionStart;
     final Duration total;
     final List<Row> rows;
+    /** Top-level steps, stages and operations in execution order; network requests are stored on their owners. */
     final List<Row> roots;
+    /** Every request hop in chronological order: the session telemetry view. */
+    final List<Row> networkRows;
+    /** Requests that no step owns: nothing was open, or concurrent threads had steps open at the same time. */
+    final List<Row> unassignedNetwork;
 
-    private StepTimelineModel(Instant sessionStart, Duration total, List<Row> rows, List<Row> roots) {
+    private StepTimelineModel(Instant sessionStart, Duration total, List<Row> rows, List<Row> roots,
+                              List<Row> networkRows, List<Row> unassignedNetwork) {
         this.sessionStart = sessionStart;
         this.total = total;
         this.rows = List.copyOf(rows);
         this.roots = List.copyOf(roots);
+        this.networkRows = List.copyOf(networkRows);
+        this.unassignedNetwork = List.copyOf(unassignedNetwork);
     }
 
     static StepTimelineModel of(UiTestLensSession session) {
@@ -193,7 +274,7 @@ final class StepTimelineModel {
             if (event.timestamp() != null && (start == null || event.timestamp().isBefore(start))) start = event.timestamp();
         }
         if (start == null) start = Instant.EPOCH;
-        Builder builder = new Builder(start);
+        Builder builder = new Builder(start, browserClockOffset(safeEvents));
         for (TraceEvent event : safeEvents) builder.accept(event);
         List<Row> rows = builder.rows;
         Instant end = finishedAt != null && !finishedAt.isBefore(start) ? finishedAt : start;
@@ -201,10 +282,38 @@ final class StepTimelineModel {
             builder.finishTiming(row);
             if (row.end != null && row.end.isAfter(end)) end = row.end;
         }
-        attachScreenshots(rows, artifacts);
+        int ordinal = 0;
+        for (Row row : rows) {
+            row.ordinal = ordinal++;
+            // A step that never reported its end stayed open until the session ended.
+            if (row.container() && row.terminal == null) row.end = end;
+        }
+        attachScreenshots(rows, artifacts, builder.byKey);
+        List<Row> networkRows = rows.stream().filter(row -> row.kind == Kind.NETWORK).toList();
+        List<Row> unassigned = assignNetwork(rows, networkRows);
         Duration total = Duration.between(start, end);
         if (total.isZero() || total.isNegative()) total = Duration.ofMillis(1);
-        return new StepTimelineModel(start, total, rows, builder.roots);
+        return new StepTimelineModel(start, total, rows, builder.roots, networkRows, unassigned);
+    }
+
+    /** Event attribute: epoch milliseconds at which the browser observed a network event. */
+    static final String OBSERVED_AT = "metadata.observedAtEpochMs";
+
+    /**
+     * Offset between the browser clock and the clock of the trace, estimated as the smallest delay with which any
+     * network event of the session was recorded. It removes a clock difference between the test and a remote
+     * browser and keeps every event at or before the moment it was recorded.
+     */
+    private static Long browserClockOffset(List<TraceEvent> events) {
+        Long offset = null;
+        for (TraceEvent event : events) {
+            if (event.type() != TraceEventType.NETWORK_EVENT || event.timestamp() == null) continue;
+            long observed = parseLong(event.attributes().getOrDefault(OBSERVED_AT, ""));
+            if (observed <= 0) continue;
+            long delay = event.timestamp().toEpochMilli() - observed;
+            if (offset == null || delay < offset) offset = delay;
+        }
+        return offset;
     }
 
     long count(java.util.function.Predicate<Row> predicate) {
@@ -228,12 +337,27 @@ final class StepTimelineModel {
         private final List<Row> roots = new ArrayList<>();
         private final Map<String, Row> byKey = new HashMap<>();
         private final Map<String, Deque<Row>> pending = new LinkedHashMap<>();
-        private final Deque<Row> steps = new ArrayDeque<>();
-        private final Deque<Row> openOperations = new ArrayDeque<>();
+        // One stack per emitting thread: concurrent threads never nest their rows under each other.
+        private final Map<String, Deque<Row>> stepsByThread = new HashMap<>();
+        private final Map<String, Deque<Row>> operationsByThread = new HashMap<>();
         private int sequence;
+        /** Milliseconds to add to a browser timestamp to express it on the clock of the trace; null when unknown. */
+        private final Long browserClockOffset;
 
-        Builder(Instant sessionStart) {
+        Builder(Instant sessionStart, Long browserClockOffset) {
             this.sessionStart = sessionStart;
+            this.browserClockOffset = browserClockOffset;
+        }
+
+        /**
+         * When a network event happened. The browser reports the time of the event itself; the trace timestamp is
+         * the time the event was processed, which lags when many events arrive at once.
+         */
+        private Instant happenedAt(TraceEvent event) {
+            if (event == null) return null;
+            long observed = browserClockOffset == null ? -1L
+                    : parseLong(event.attributes().getOrDefault(OBSERVED_AT, ""));
+            return observed > 0 ? Instant.ofEpochMilli(observed + browserClockOffset) : event.timestamp();
         }
 
         void accept(TraceEvent event) {
@@ -264,18 +388,37 @@ final class StepTimelineModel {
         }
 
         private Row open(Kind kind, TraceEvent event, String key) {
-            Row parent = steps.peek();
+            String thread = thread(event);
+            // A request is not executed by a test thread; its owner is resolved from intervals once all rows are timed.
+            Row parent = kind == Kind.NETWORK ? null : steps(thread).peek();
             Row row = new Row("row-" + (++sequence), kind, parent);
             row.primary = event;
+            row.thread = thread;
             row.start = event.timestamp();
             rows.add(row);
-            if (parent == null) roots.add(row); else parent.children.add(row);
+            if (kind != Kind.NETWORK) {
+                if (parent == null) roots.add(row); else parent.children.add(row);
+            }
             if (!key.isEmpty()) byKey.put(key, row);
             if (key.isEmpty() && event.status() == TraceStatus.STARTED) {
                 pending.computeIfAbsent(pairKey(kind, event), ignored -> new ArrayDeque<>()).addLast(row);
             }
-            if (kind == Kind.STEP) steps.push(row); else if (kind != Kind.NETWORK && kind != Kind.PAGE_HEALTH) openOperations.push(row);
+            if (row.container()) steps(thread).push(row);
+            else if (kind != Kind.NETWORK && kind != Kind.PAGE_HEALTH) operations(thread).push(row);
             return row;
+        }
+
+        private Deque<Row> steps(String thread) {
+            return stepsByThread.computeIfAbsent(thread, ignored -> new ArrayDeque<>());
+        }
+
+        private Deque<Row> operations(String thread) {
+            return operationsByThread.computeIfAbsent(thread, ignored -> new ArrayDeque<>());
+        }
+
+        private static String thread(TraceEvent event) {
+            String thread = event.attributes().get(TraceEvent.CONTEXT_THREAD);
+            return thread == null ? "" : thread;
         }
 
         private void add(Row row, TraceEvent event) {
@@ -299,8 +442,8 @@ final class StepTimelineModel {
             if (resolveOnly && row.primary.type() != TraceEventType.LOCATOR_RESOLVE) return;
             row.terminal = event;
             row.status = event.status() == TraceStatus.ERROR ? TraceStatus.FAILED : event.status();
-            if (row.kind == Kind.STEP) steps.remove(row);
-            openOperations.remove(row);
+            if (row.container()) steps(row.thread).remove(row);
+            operations(row.thread).remove(row);
         }
 
         private void acceptNetwork(Row row, TraceEvent event) {
@@ -320,8 +463,8 @@ final class StepTimelineModel {
         private void attachRetry(TraceEvent retry) {
             String operationId = operationId(retry);
             Row row = operationId.isEmpty() ? null : byKey.get("op:" + operationId);
-            if (row == null) row = openOperations.peek();
-            if (row == null) row = steps.peek();
+            if (row == null) row = operations(thread(retry)).peek();
+            if (row == null) row = steps(thread(retry)).peek();
             if (row != null) {
                 row.retryEvents.add(retry);
                 row.events.add(retry);
@@ -342,11 +485,23 @@ final class StepTimelineModel {
             if (measured != null && terminal != null && terminal.timestamp() != null && row.kind != Kind.NETWORK) {
                 start = terminal.timestamp().minus(measured);
             }
+            Instant responded = null;
+            if (row.kind == Kind.NETWORK) {
+                Instant requested = happenedAt(row.primary);
+                responded = terminal == null ? null : happenedAt(terminal);
+                if (requested != null) start = requested;
+                if (measured != null && responded != null && row.primary == terminal) {
+                    // Only the response was recorded: the request started one measured duration earlier.
+                    start = responded.minus(measured);
+                }
+            }
             if (start.isBefore(sessionStart)) start = sessionStart;
             row.start = start;
             row.offset = Duration.between(sessionStart, start);
             if (measured != null) {
                 row.end = start.plus(measured);
+            } else if (responded != null) {
+                row.end = responded.isBefore(start) ? start : responded;
             } else {
                 Instant last = start;
                 for (TraceEvent event : row.events) {
@@ -357,13 +512,80 @@ final class StepTimelineModel {
         }
     }
 
-    private static void attachScreenshots(List<Row> rows, List<TraceArtifact> artifacts) {
+    /**
+     * Stores every request under the innermost step that was open when the request started. A request is left
+     * unassigned when no step was open or when steps of more than one thread were open, because nothing in the
+     * trace says which of them issued it. Operations only reference the requests that overlap them.
+     */
+    private static List<Row> assignNetwork(List<Row> rows, List<Row> networkRows) {
+        List<Row> containers = rows.stream().filter(Row::container).toList();
+        List<Row> operations = rows.stream()
+                .filter(row -> row.kind == Kind.ACTION || row.kind == Kind.ASSERTION || row.kind == Kind.WAIT).toList();
+        List<Row> unassigned = new ArrayList<>();
+        for (Row request : networkRows) {
+            Instant at = request.start;
+            Row owner = null;
+            boolean ambiguous = false;
+            if (at != null) {
+                for (Row container : containers) {
+                    if (!covers(container, at)) continue;
+                    if (owner != null && !owner.thread.equals(container.thread)) {
+                        ambiguous = true;
+                        break;
+                    }
+                    if (owner == null || container.depth >= owner.depth) owner = container;
+                }
+            }
+            if (ambiguous || owner == null) {
+                request.unassignedReason = ambiguous
+                        ? "Steps of more than one thread were open when the request started"
+                        : "No step was open when the request started";
+                unassigned.add(request);
+            } else {
+                request.owner = owner;
+                owner.network.add(request);
+            }
+            if (ambiguous || at == null) continue;
+            Instant until = request.end == null ? at : request.end;
+            for (Row operation : operations) {
+                if (operation.start == null || operation.end == null) continue;
+                if (owner != null && !operation.thread.equals(owner.thread)) continue;
+                if (!operation.start.isAfter(until) && !operation.end.isBefore(at)) operation.networkRefs.add(request);
+            }
+            // A request that started in one step and finished in another is referenced where it finished.
+            if (owner != null && request.end != null && !covers(owner, request.end)) {
+                Row finishedIn = null;
+                for (Row container : containers) {
+                    if (!container.thread.equals(owner.thread) || !covers(container, request.end)) continue;
+                    if (finishedIn == null || container.depth >= finishedIn.depth) finishedIn = container;
+                }
+                if (finishedIn != null && finishedIn != owner) finishedIn.networkRefs.add(request);
+            }
+        }
+        return unassigned;
+    }
+
+    private static boolean covers(Row row, Instant at) {
+        return row.start != null && row.end != null && !at.isBefore(row.start) && !at.isAfter(row.end);
+    }
+
+    private static void attachScreenshots(List<Row> rows, List<TraceArtifact> artifacts, Map<String, Row> byKey) {
         if (artifacts == null) return;
         for (TraceArtifact artifact : artifacts) {
-            if (artifact == null || !isScreenshot(artifact) || isFailureScreenshot(artifact) || artifact.createdAt() == null) continue;
+            if (artifact == null || !isScreenshot(artifact) || isFailureScreenshot(artifact)) continue;
+            // An explicit operation link wins over the capture time.
+            Row linked = artifact.operationId().isEmpty() ? null : byKey.get("op:" + artifact.operationId());
+            if (linked != null) {
+                linked.screenshots.add(artifact);
+                continue;
+            }
+            if (artifact.createdAt() == null) continue;
+            // Otherwise the operation that was running, on the same thread, when the screenshot was captured.
+            String thread = artifact.metadata().getOrDefault(TraceEvent.CONTEXT_THREAD, "");
             Row best = null;
             for (Row row : rows) {
                 if (row.start == null || row.end == null) continue;
+                if (!thread.isEmpty() && !row.thread.isEmpty() && !thread.equals(row.thread)) continue;
                 boolean inside = !artifact.createdAt().isBefore(row.start)
                         && !artifact.createdAt().isAfter(row.end.plusMillis(20));
                 if (!inside) continue;
@@ -376,7 +598,7 @@ final class StepTimelineModel {
     private static int rank(Row row) {
         return switch (row.kind) {
             case SCREENSHOT -> 3;
-            case STEP -> 1;
+            case STEP, STAGE -> 1;
             case NETWORK, PAGE_HEALTH -> 0;
             default -> 2;
         };
@@ -389,6 +611,7 @@ final class StepTimelineModel {
     static boolean isFailureScreenshot(TraceArtifact artifact) {
         String file = ReportFormat.lower(ReportFormat.fileName(artifact.path()));
         String name = ReportFormat.lower(artifact.name());
+        if (artifact.purpose().startsWith("failure-")) return true;
         return file.startsWith("failure-diagnostic") || file.startsWith("failure-clean")
                 || name.equals("failure diagnostic") || name.equals("failure clean");
     }
@@ -413,6 +636,7 @@ final class StepTimelineModel {
             case SCREENSHOT -> Kind.SCREENSHOT;
             case CUSTOM -> {
                 if ("true".equals(event.attributes().get("metadata.pageHealth"))) yield Kind.PAGE_HEALTH;
+                if (uiType.startsWith("AUTH_STATE_STAGE_")) yield Kind.STAGE;
                 yield uiType.equals("WAIT") ? Kind.WAIT : null;
             }
             default -> null;
@@ -457,8 +681,10 @@ final class StepTimelineModel {
     }
 
     private static String pairKey(Kind kind, TraceEvent event) {
+        // The thread keeps an event without an operation id from closing the pending row of a parallel thread.
         return kind + "|" + event.type() + "|" + event.name() + "|"
-                + event.attributes().getOrDefault("metadata.waitKind", "");
+                + event.attributes().getOrDefault("metadata.waitKind", "") + "|"
+                + event.attributes().getOrDefault(TraceEvent.CONTEXT_THREAD, "");
     }
 
     static String shortLocator(String locator) {

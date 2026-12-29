@@ -37,14 +37,12 @@ final class SessionReportRenderer {
             Map.entry("pageSource", "Page source"));
 
     private final TraceHtmlExportOptions options;
-    private final Path base;
-    private final Map<String, String> overrides;
+    private final ReportArtifacts artifacts;
     private final LegacyReportSections legacy = new LegacyReportSections();
 
-    SessionReportRenderer(TraceHtmlExportOptions options, Path base, Map<String, String> overrides) {
+    SessionReportRenderer(TraceHtmlExportOptions options, ReportArtifacts artifacts) {
         this.options = options == null ? TraceHtmlExportOptions.defaults() : options;
-        this.base = base;
-        this.overrides = overrides == null ? Map.of() : overrides;
+        this.artifacts = artifacts == null ? ReportArtifacts.unpackaged() : artifacts;
     }
 
     String render(UiTestLensSession session) {
@@ -54,9 +52,12 @@ final class SessionReportRenderer {
         StepTimelineModel model = StepTimelineModel.of(session);
         FailureExplanation explanation = failed ? FailureExplanation.of(session, model, options.maxMessageLength()) : null;
         List<TraceEvent> bundle = session.events().stream().filter(event -> event.type() == TraceEventType.FAILURE_BUNDLE).toList();
-        List<TraceArtifact> images = options.includeArtifacts() ? images(session, failed) : List.of();
+        // Every artifact is verified and packaged before a single link is written.
+        artifacts.resolveAll(session);
+        List<ReportArtifacts.Entry> shots = options.includeArtifacts() ? screenshots(session) : List.of();
+        List<ReportArtifacts.Entry> failureShots = shots.stream()
+                .filter(entry -> StepTimelineModel.isFailureScreenshot(entry.artifact())).toList();
         String total = totalDuration(metadata);
-
         StringBuilder out = new StringBuilder(96_000);
         ReportParts.head(out, options);
         out.append("<body>");
@@ -65,8 +66,8 @@ final class SessionReportRenderer {
             out.append("<button type=\"button\" class=\"tl-btn tl-js-only\" data-copy-target=\"tl-copy-text\" data-copy-status=\"tl-copy-status\">Copy failure summary</button>");
         }
         if (!bundle.isEmpty()) {
-            String archive = bundle.get(0).attributes().getOrDefault("archive", "failure-bundle.zip");
-            if (LegacyReportSections.safeArtifactLink(archive)) {
+            String archive = artifacts.component(bundle.get(0).attributes().getOrDefault("archive", "failure-bundle.zip"));
+            if (archive != null) {
                 out.append("<a class=\"tl-btn tl-btn-strong\" href=\"").append(escape(archive))
                         .append("\" download>Download evidence (.zip)</a>");
             }
@@ -74,25 +75,47 @@ final class SessionReportRenderer {
         ReportParts.topbarEnd(out);
         out.append("<main class=\"tl-main\" id=\"main\">");
         appendHeader(out, session, total);
+        Row focus = null;
         if (explanation != null) {
-            appendWhy(out, session, model, explanation);
+            focus = explanation.failedRow != null ? explanation.failedRow : explanation.failedStep;
+            appendWhy(out, session, model, explanation, failureShots);
             out.append("<pre id=\"tl-copy-text\" hidden>")
                     .append(escape(explanation.plainSummary(session, total, options.maxMessageLength()))).append("</pre>")
                     .append("<span id=\"tl-copy-status\" class=\"tl-sr\" role=\"status\" aria-live=\"polite\"></span>");
         } else {
             appendResult(out, session, total);
-            appendGallery(out, model, images, false);
         }
         out.append("<div class=\"tl-grid\">");
-        appendSteps(out, model);
+        FlowRenderer flow = new FlowRenderer(options, artifacts, "");
+        flow.render(out, session, model, focus, failureShots, explanation == null ? "" : "tl-why-shot", true);
         appendFlakiness(out, session, model);
         if (!bundle.isEmpty()) appendEvidence(out, bundle, session);
         appendTechnicalDetails(out, session);
         out.append("</div>");
-        // Failure screenshots already sit in "Why it failed"; below the grid only the remaining captures are listed.
-        if (explanation != null) appendGallery(out, model, images.stream().filter(image -> !StepTimelineModel.isFailureScreenshot(image)).toList(), true);
-        out.append("</main>").append(ReportScript.script()).append("</body></html>");
-        return out.toString();
+        // Failure screenshots already sit in "Why it failed"; the gallery lists the remaining captures.
+        appendGallery(out, model, explanation == null ? shots
+                : shots.stream().filter(entry -> !StepTimelineModel.isFailureScreenshot(entry.artifact())).toList());
+        NetworkCaptureNotice.of(session).ifPresent(notice -> notice.render(out, ""));
+        appendTelemetry(out, model, flow, "");
+        out.append(ZOOM_DIALOG).append("</main>").append(ReportScript.script()).append("</body></html>");
+        return artifacts.portable(out.toString());
+    }
+
+    static final String ZOOM_DIALOG = "<dialog class=\"tl-lightbox\" id=\"tl-lightbox\" aria-label=\"Screenshot\">"
+            + "<form method=\"dialog\"><button type=\"submit\" class=\"tl-btn\">Close</button></form>"
+            + "<img alt=\"\"></dialog>";
+
+    /** Screenshots of the session, resolved once: failure screenshots first. */
+    private List<ReportArtifacts.Entry> screenshots(UiTestLensSession session) {
+        List<ReportArtifacts.Entry> failure = new ArrayList<>();
+        List<ReportArtifacts.Entry> other = new ArrayList<>();
+        for (TraceArtifact artifact : session.artifacts()) {
+            if (artifact == null || !StepTimelineModel.isScreenshot(artifact)) continue;
+            ReportArtifacts.Entry entry = artifacts.entry(session, artifact);
+            if (StepTimelineModel.isFailureScreenshot(artifact)) failure.add(entry); else other.add(entry);
+        }
+        failure.addAll(other);
+        return failure;
     }
 
     private void appendHeader(StringBuilder out, UiTestLensSession session, String total) {
@@ -103,6 +126,9 @@ final class SessionReportRenderer {
         if (!total.isEmpty()) out.append("<li><strong>").append(escape(total)).append("</strong> total</li>");
         for (String label : ReportParts.runtimeLabels(session)) out.append("<li>").append(escape(label)).append("</li>");
         if (metadata.startedAt() != null) out.append("<li>").append(ReportFormat.time(metadata.startedAt())).append("</li>");
+        // Which execution of the test this is, when the runner reported it: a rerun is not mistaken for the first run.
+        String attempt = metadata.labels().getOrDefault(UiTestLensSession.TEST_ATTEMPT_LABEL, "");
+        if (attempt.matches("\\d{1,6}")) out.append("<li class=\"tl-meta-attempt\">Attempt ").append(attempt).append("</li>");
         long retries = retrySummary(session).totalRetries();
         if (retries > 0) {
             out.append("<li class=\"tl-meta-retry\">").append(escape(ReportFormat.plural(retries, "recovery retry", "recovery retries"))).append("</li>");
@@ -135,12 +161,9 @@ final class SessionReportRenderer {
         out.append("</p></section>");
     }
 
-    private void appendWhy(StringBuilder out, UiTestLensSession session, StepTimelineModel model, FailureExplanation explanation) {
-        List<TraceArtifact> failureShots = options.includeArtifacts()
-                ? session.artifacts().stream().filter(artifact -> artifact != null && StepTimelineModel.isScreenshot(artifact)
-                        && StepTimelineModel.isFailureScreenshot(artifact)).toList()
-                : List.of();
-        out.append("<section class=\"tl-panel tl-why\" aria-labelledby=\"tl-why-title\"")
+    private void appendWhy(StringBuilder out, UiTestLensSession session, StepTimelineModel model, FailureExplanation explanation,
+                           List<ReportArtifacts.Entry> failureShots) {
+        out.append("<section class=\"tl-panel tl-why\" id=\"tl-why\" aria-labelledby=\"tl-why-title\"")
                 .append(options.includeArtifacts() ? "" : " style=\"grid-template-columns:minmax(0,1fr)\"")
                 .append("><div class=\"tl-why-main\"><h2 class=\"tl-eyebrow\" id=\"tl-why-title\">Why it failed</h2>")
                 .append("<p class=\"tl-sentence\">").append(explanation.sentenceHtml).append("</p>");
@@ -173,9 +196,13 @@ final class SessionReportRenderer {
                         .append(escape(stack)).append("</pre></details>");
             }
         }
+        Row target = explanation.failedRow != null ? explanation.failedRow : explanation.failedStep;
+        if (target != null) {
+            out.append("<p class=\"tl-why-jump\"><a href=\"#tl-").append(target.id).append("\">Show in the test flow</a></p>");
+        }
         out.append("</div>");
         if (options.includeArtifacts()) {
-            out.append("<div class=\"tl-why-side\">");
+            out.append("<div class=\"tl-why-side\" id=\"tl-why-shot\">");
             appendFailureScreenshots(out, session, model, explanation, failureShots);
             out.append("</div>");
         }
@@ -183,26 +210,36 @@ final class SessionReportRenderer {
     }
 
     private void appendFailureScreenshots(StringBuilder out, UiTestLensSession session, StepTimelineModel model,
-                                          FailureExplanation explanation, List<TraceArtifact> shots) {
-        TraceArtifact hud = shots.stream().filter(shot -> !StepTimelineModel.isCleanFailureScreenshot(shot)).findFirst().orElse(null);
-        TraceArtifact clean = shots.stream().filter(StepTimelineModel::isCleanFailureScreenshot).findFirst().orElse(null);
+                                          FailureExplanation explanation, List<ReportArtifacts.Entry> shots) {
+        ReportArtifacts.Entry hud = shots.stream().filter(shot -> !StepTimelineModel.isCleanFailureScreenshot(shot.artifact())).findFirst().orElse(null);
+        ReportArtifacts.Entry clean = shots.stream().filter(shot -> StepTimelineModel.isCleanFailureScreenshot(shot.artifact())).findFirst().orElse(null);
+        boolean hudShown = hud != null && hud.linkable();
+        boolean cleanShown = clean != null && clean.linkable();
         out.append("<div class=\"tl-shot-head\"><h2>Screenshot at failure</h2>");
-        if (hud != null && clean != null && options.includeArtifactPreview()) {
+        if (hudShown && cleanShown && options.includeArtifactPreview()) {
             out.append("<div class=\"tl-seg tl-js-only\" role=\"group\" aria-label=\"Screenshot variant\" data-shot-group=\"why\">")
                     .append("<button type=\"button\" data-variant=\"hud\" aria-pressed=\"true\">With HUD</button>")
                     .append("<button type=\"button\" data-variant=\"clean\" aria-pressed=\"false\">Clean</button></div>");
         }
         out.append("</div>");
         if (hud == null && clean == null) {
-            out.append("<p class=\"muted\">No failure screenshot was captured.</p>");
+            out.append("<p class=\"muted\" data-artifact-status=\"NOT_RECORDED\">").append(escape(noScreenshotReason(session))).append("</p>");
             return;
         }
-        List<TraceArtifact> ordered = new ArrayList<>();
+        List<ReportArtifacts.Entry> ordered = new ArrayList<>();
         if (hud != null) ordered.add(hud);
         if (clean != null) ordered.add(clean);
+        // An artifact that is not available is explained with its status and reason; it is never linked.
+        for (ReportArtifacts.Entry shot : ordered) {
+            if (shot.linkable()) continue;
+            out.append("<p class=\"tl-artifact-missing\"><strong>").append(escape(shot.artifact().name())).append("</strong> ")
+                    .append(ArtifactMarkup.status(shot)).append("</p>");
+        }
+        List<ReportArtifacts.Entry> available = ordered.stream().filter(ReportArtifacts.Entry::linkable).toList();
+        if (available.isEmpty()) return;
         if (!options.includeArtifactPreview()) {
             out.append("<ul class=\"tl-gallery-links\" style=\"padding:0\">");
-            for (TraceArtifact shot : ordered) out.append("<li>").append(fileLink(shot)).append("</li>");
+            for (ReportArtifacts.Entry shot : available) out.append("<li>").append(ArtifactMarkup.link(shot)).append("</li>");
             out.append("</ul>");
             return;
         }
@@ -210,172 +247,48 @@ final class SessionReportRenderer {
         out.append("<div class=\"tl-frame\"><div class=\"tl-frame-bar\" aria-hidden=\"true\"><span class=\"tl-dot\"></span><span class=\"tl-dot\"></span>");
         if (!url.isEmpty()) out.append("<span class=\"tl-frame-url\">").append(escape(url)).append("</span>");
         out.append("</div>");
-        for (TraceArtifact shot : ordered) {
-            ReportParts.Link link = ReportParts.artifactLink(shot.path(), base, overrides);
+        for (ReportArtifacts.Entry shot : available) {
             String variant = shot == clean ? "clean" : "hud";
             String alt = shot == clean ? "Screenshot at failure without the Test Lens HUD" : "Screenshot at failure with the Test Lens HUD";
-            if (link == null || !link.exists()) {
-                out.append("<p class=\"tl-shot muted\" data-shot-group=\"why\" data-variant=\"").append(variant).append("\" style=\"padding:12px\">")
-                        .append(fileLink(shot)).append("</p>");
-                continue;
+            if (shot.embedded()) {
+                out.append("<button type=\"button\" class=\"tl-shot tl-zoom\" data-zoom data-shot-group=\"why\" data-variant=\"").append(variant)
+                        .append("\" aria-label=\"Zoom screenshot\"><img src=\"").append(escape(shot.href())).append("\" alt=\"")
+                        .append(escape(alt)).append("\"></button>");
+            } else {
+                out.append("<a class=\"tl-shot tl-zoom\" data-zoom data-shot-group=\"why\" data-variant=\"").append(variant).append("\" href=\"")
+                        .append(escape(shot.href())).append("\"><img src=\"").append(escape(shot.href())).append("\" alt=\"")
+                        .append(escape(alt)).append("\"></a>");
             }
-            out.append("<a class=\"tl-shot\" data-shot-group=\"why\" data-variant=\"").append(variant).append("\" href=\"")
-                    .append(escape(link.href())).append("\"><img src=\"").append(escape(link.href())).append("\" alt=\"")
-                    .append(escape(alt)).append("\"></a>");
         }
         out.append("</div><p class=\"tl-shot-caption\">");
-        for (int index = 0; index < ordered.size(); index++) {
+        for (int index = 0; index < available.size(); index++) {
+            ReportArtifacts.Entry shot = available.get(index);
             if (index > 0) out.append(" &middot; ");
-            out.append("<span data-shot-name data-shot-group=\"why\" data-variant=\"")
-                    .append(ordered.get(index) == clean ? "clean" : "hud").append("\">")
-                    .append(escape(ReportFormat.fileName(ordered.get(index).path()))).append("</span>");
+            out.append("<span data-shot-name data-shot-group=\"why\" data-variant=\"").append(shot == clean ? "clean" : "hud").append("\">");
+            String label = ArtifactMarkup.purposeLabel(shot);
+            String owner = ArtifactMarkup.ownerLabel(shot);
+            if (shot.embedded()) out.append(escape(label));
+            else out.append("<a href=\"").append(escape(shot.href())).append("\">").append(escape(label)).append("</a>");
+            if (!owner.isEmpty()) out.append(" &middot; ").append(escape(owner));
+            out.append("</span>");
         }
         out.append("</p>");
     }
 
-    private void appendSteps(StringBuilder out, StepTimelineModel model) {
-        out.append("<section class=\"tl-panel tl-steps-panel\" aria-labelledby=\"tl-steps-title\"><div class=\"tl-steps-head\">")
-                .append("<h2 class=\"tl-h2\" id=\"tl-steps-title\">Steps</h2>");
-        if (model.rows.isEmpty()) {
-            out.append("</div><p class=\"tl-empty\">No steps or operations were recorded.</p></section>");
-            return;
+    /** Why no failure screenshot exists, taken from the failure-bundle component status when one was recorded. */
+    private static String noScreenshotReason(UiTestLensSession session) {
+        for (TraceEvent event : session.events()) {
+            if (event.type() != TraceEventType.FAILURE_BUNDLE) continue;
+            if (!"diagnosticScreenshot".equals(event.attributes().get("component"))) continue;
+            String status = event.attributes().getOrDefault("componentStatus", "");
+            String message = event.message() == null ? "" : event.message().strip();
+            if (status.equals("SKIPPED")) return "No failure screenshot: skipped by configuration" + (message.isEmpty() ? "." : " (" + message + ").");
+            if (!status.isEmpty() && !status.equals("CAPTURED")) {
+                return "No failure screenshot: " + status.toLowerCase(java.util.Locale.ROOT).replace('_', ' ')
+                        + (message.isEmpty() ? "." : " (" + message + ").");
+            }
         }
-        long failures = model.count(Row::failed);
-        long retries = model.count(row -> row.retries() > 0);
-        long network = model.count(row -> row.kind == Kind.NETWORK);
-        out.append("<div class=\"tl-chips tl-js-only\" role=\"group\" aria-label=\"Filter steps\">");
-        chip(out, "all", "All", model.rows.size(), true);
-        chip(out, "failures", "Failures", failures, false);
-        chip(out, "retries", "Retries", retries, false);
-        chip(out, "network", "Network", network, false);
-        out.append("</div></div><div class=\"tl-steps-scroll\"><table class=\"tl-steps\" id=\"tl-steps-table\">")
-                .append("<caption class=\"tl-sr\">Steps and operations with status, duration and position on the session timeline</caption>")
-                .append("<thead><tr><th scope=\"col\" class=\"c-name\">Step / action</th><th scope=\"col\" class=\"c-status\">Status</th>")
-                .append("<th scope=\"col\" class=\"c-time\">Time</th><th scope=\"col\" class=\"c-bar\"><span class=\"tl-sr\">Timeline</span>")
-                .append("<span class=\"tl-axis\" aria-hidden=\"true\"><span>0 s</span><span>")
-                .append(escape(ReportFormat.axisTick(model.total.dividedBy(2)))).append("</span><span>")
-                .append(escape(ReportFormat.axisTick(model.total))).append("</span></span></th></tr></thead><tbody>");
-        for (Row row : model.rows) appendRow(out, model, row);
-        out.append("</tbody></table></div></section>");
-    }
-
-    private void chip(StringBuilder out, String filter, String label, long count, boolean pressed) {
-        out.append("<button type=\"button\" class=\"tl-chip\" data-table=\"tl-steps-table\" data-filter=\"").append(filter)
-                .append("\" aria-pressed=\"").append(pressed).append("\"")
-                .append(count == 0 && !pressed ? " disabled" : "").append(">").append(escape(label))
-                .append(" <span class=\"tl-count\">").append(count).append("</span></button>");
-    }
-
-    private void appendRow(StringBuilder out, StepTimelineModel model, Row row) {
-        String status = ReportParts.statusKey(row.status);
-        boolean retried = row.retries() > 0;
-        List<String> parents = new ArrayList<>();
-        for (Row parent = row.parent; parent != null; parent = parent.parent) parents.add(0, rowId(parent));
-        boolean step = row.kind == Kind.STEP;
-        boolean collapsed = step && options.collapsePassedEvents() && row.status == TraceStatus.PASSED && !row.children.isEmpty();
-        out.append("<tr id=\"").append(rowId(row)).append("\" class=\"tl-row ").append(step ? "is-step" : "is-op").append(' ').append(status)
-                .append("\" data-parents=\"").append(String.join(" ", parents)).append("\" data-failed=\"").append(row.failed())
-                .append("\" data-retried=\"").append(retried).append("\" data-network=\"").append(row.kind == Kind.NETWORK).append('"');
-        if (collapsed) out.append(" data-collapsed=\"true\"");
-        out.append("><td class=\"c-name\"><div class=\"tl-name\" style=\"--depth:").append(row.depth).append("\">");
-        if (step && !row.children.isEmpty()) {
-            List<String> descendants = new ArrayList<>();
-            collectDescendants(row, descendants);
-            out.append("<button type=\"button\" class=\"tl-toggle\" aria-expanded=\"").append(!collapsed).append("\" aria-controls=\"")
-                    .append(String.join(" ", descendants)).append("\">").append(ReportParts.ICON_CHEVRON)
-                    .append("<span>").append(escape(row.name())).append("</span></button>");
-        } else if (step) {
-            out.append("<span>").append(escape(row.name())).append("</span>");
-        } else if (options.includeAttributes() && !options.compactTimeline()) {
-            out.append("<details class=\"tl-attrs\"><summary><span class=\"tl-op-name\">").append(escape(row.name()))
-                    .append("</span></summary>");
-            appendAttributes(out, model, row);
-            out.append("</details>");
-        } else {
-            out.append("<span class=\"tl-op-name\">").append(escape(row.name())).append("</span>");
-        }
-        for (TraceArtifact shot : row.screenshots) appendRowShot(out, shot);
-        out.append("</div></td><td class=\"c-status\"><span class=\"tl-status ").append(retried && row.status == TraceStatus.PASSED ? "retried" : status)
-                .append("\">").append(escape(statusText(row))).append("</span></td><td class=\"c-time tl-time\">");
-        if (row.duration == null) {
-            out.append("<span title=\"Not measured\">&mdash;</span><span class=\"tl-sr\">not measured</span>");
-        } else {
-            out.append(escape(ReportFormat.duration(row.duration)));
-        }
-        String barClass = row.kind == Kind.NETWORK ? "network" : retried && row.status == TraceStatus.PASSED ? "retried" : status;
-        out.append("</td><td class=\"c-bar\"><div class=\"tl-track\"><span class=\"tl-bar ").append(barClass)
-                .append(step ? " is-step" : "").append(row.duration == null ? " unmeasured" : "")
-                .append("\" style=\"left:").append(ReportFormat.percent(model.leftPercent(row)))
-                .append(";width:").append(ReportFormat.percent(model.widthPercent(row))).append("\"></span></div></td></tr>");
-    }
-
-    private static void collectDescendants(Row row, List<String> ids) {
-        for (Row child : row.children) {
-            ids.add(rowId(child));
-            collectDescendants(child, ids);
-        }
-    }
-
-    private static String rowId(Row row) {
-        return "tl-" + row.id;
-    }
-
-    private String statusText(Row row) {
-        String word = switch (row.status == null ? TraceStatus.STARTED : row.status) {
-            case PASSED -> "Passed";
-            case FAILED, ERROR -> "Failed";
-            case SKIPPED -> "Skipped";
-            case WARNING -> "Warning";
-            case INFO -> "Info";
-            case STARTED -> row.kind == Kind.NETWORK ? "Pending" : "Not finished";
-        };
-        int retries = row.retries();
-        return retries > 0 ? word + " · " + ReportFormat.plural(retries, "retry", "retries") : word;
-    }
-
-    private void appendAttributes(StringBuilder out, StepTimelineModel model, Row row) {
-        out.append("<dl class=\"tl-attr-list\">");
-        attribute(out, "Started", ReportFormat.offset(row.offset));
-        attribute(out, "Duration", row.duration == null ? "not measured" : ReportFormat.duration(row.duration));
-        TraceEvent source = row.terminal != null ? row.terminal : row.primary;
-        if (source.message() != null && !source.message().isBlank()) {
-            attribute(out, "Message", ReportFormat.preview(source.message(), options.maxMessageLength()));
-        }
-        if (source.failure() != null) {
-            attribute(out, "Failure", ReportFormat.preview(source.failure().message(), options.maxMessageLength()));
-            attribute(out, "Exception", source.failure().exceptionType());
-        }
-        for (TraceEvent retry : row.retryEvents) {
-            String exception = retry.attributes().getOrDefault("retry.exceptionType", "");
-            attribute(out, "Recovery retry", (exception.isEmpty() ? "retry" : exception) + " after " + ReportFormat.duration(retry.duration()));
-        }
-        Map<String, String> visible = legacy.visibleAttributes(source.attributes());
-        for (Map.Entry<String, String> entry : new TreeMap<>(visible).entrySet()) {
-            if (entry.getValue() == null || entry.getValue().isBlank()) continue;
-            attribute(out, entry.getKey(), entry.getValue());
-        }
-        out.append("</dl>");
-        boolean hasLocator = source.attributes().keySet().stream().anyMatch(key -> key.startsWith(LegacyReportSections.SELECTOR_PREFIX)
-                || key.startsWith(LegacyReportSections.DIRECT_SELECTOR_PREFIX));
-        if (hasLocator) legacy.appendLocatorObservation(out, source.attributes());
-    }
-
-    private static void attribute(StringBuilder out, String term, String value) {
-        out.append("<dt>").append(escape(term)).append("</dt><dd>").append(escape(value)).append("</dd>");
-    }
-
-    private void appendRowShot(StringBuilder out, TraceArtifact shot) {
-        ReportParts.Link link = ReportParts.artifactLink(shot.path(), base, overrides);
-        if (link == null) return;
-        out.append("<a class=\"tl-row-shot\" href=\"").append(escape(link.href())).append("\" title=\"")
-                .append(escape("Screenshot: " + shot.name())).append("\">").append(ReportParts.ICON_CAMERA);
-        if (options.includeArtifactPreview() && link.exists()) {
-            out.append("<img class=\"tl-row-thumb\" src=\"").append(escape(link.href())).append("\" alt=\"")
-                    .append(escape("Screenshot " + shot.name())).append("\" loading=\"lazy\">");
-        } else {
-            out.append("<span>").append(escape(shot.name())).append("</span>");
-        }
-        out.append("</a>");
+        return "No failure screenshot was recorded for this test.";
     }
 
     private void appendFlakiness(StringBuilder out, UiTestLensSession session, StepTimelineModel model) {
@@ -440,9 +353,9 @@ final class SessionReportRenderer {
             }
             TraceEvent component = components.get(key);
             if (component == null && key.equals("trace")) {
-                ReportParts.Link trace = ReportParts.componentLink("trace.json", base);
+                String trace = artifacts.component("trace.json");
                 if (trace != null) {
-                    out.append("<li><a href=\"").append(escape(trace.href())).append("\">").append(escape(EVIDENCE_LABELS.get(key)))
+                    out.append("<li><a href=\"").append(escape(trace)).append("\">").append(escape(EVIDENCE_LABELS.get(key)))
                             .append("</a><span class=\"tl-ev-status captured\">Captured</span></li>");
                 }
                 continue;
@@ -469,11 +382,11 @@ final class SessionReportRenderer {
             case "FAILED" -> new String[] {"Failed", "failed"};
             default -> new String[] {"Off", "off"};
         };
-        ReportParts.Link link = "captured".equals(display[1])
-                ? ReportParts.componentLink(component.attributes().getOrDefault("path", ""), base) : null;
+        // A component is linked only when its file is inside this report package.
+        String link = "captured".equals(display[1]) ? artifacts.component(component.attributes().getOrDefault("path", "")) : null;
         out.append("<li>");
         if (link != null) {
-            out.append("<a href=\"").append(escape(link.href())).append("\">").append(escape(label)).append("</a>");
+            out.append("<a href=\"").append(escape(link)).append("\">").append(escape(label)).append("</a>");
         } else {
             out.append("<span>").append(escape(label)).append("</span>");
         }
@@ -505,88 +418,104 @@ final class SessionReportRenderer {
         SensorDiagnosticsHtmlSection.appendTo(out, session::sensorDiagnostics);
         SensorFailureHtmlSection.appendTo(out, session::sensorFailure);
         legacy.appendFlakiness(out, session);
-        legacy.appendFailureBundle(out, session.events());
+        legacy.appendFailureBundle(out, session.events(), artifacts);
         if (options.includeFailureSummary()) legacy.appendFailureSummary(out, session.events(), options);
         if (options.includeEventTypeSummary()) legacy.appendEventTypeSummary(out, session.events());
         legacy.appendTimeline(out, session.events(), options, "");
         legacy.appendSteps(out, session.events(), options);
-        if (options.includeArtifacts()) legacy.appendArtifacts(out, session.artifacts(), options, base, overrides);
+        if (options.includeArtifacts()) legacy.appendArtifacts(out, session, options, artifacts);
         if (options.includeJsonPayload()) legacy.appendRawJson(out, session, options);
         out.append("</div></details>");
     }
 
-    private void appendGallery(StringBuilder out, StepTimelineModel model, List<TraceArtifact> images, boolean failed) {
+    private void appendGallery(StringBuilder out, StepTimelineModel model, List<ReportArtifacts.Entry> images) {
         if (images.isEmpty()) return;
         out.append("<section class=\"tl-panel tl-section tl-gallery\" aria-labelledby=\"tl-gallery-title\"><div class=\"tl-section-head\">")
                 .append("<h2 class=\"tl-h2\" id=\"tl-gallery-title\">Screenshots</h2><span class=\"muted\">")
                 .append(images.size()).append(images.size() == 1 ? " image" : " images").append("</span></div>");
         if (!options.includeArtifactPreview()) {
             out.append("<ul class=\"tl-gallery-links\">");
-            for (TraceArtifact image : images) {
-                out.append("<li>").append(fileLink(image)).append(" <span class=\"muted\">").append(escape(caption(model, image))).append("</span></li>");
+            for (ReportArtifacts.Entry image : images) {
+                out.append("<li>").append(ArtifactMarkup.link(image)).append(" <span class=\"muted\">").append(escape(caption(model, image))).append("</span></li>");
             }
             out.append("</ul></section>");
             return;
         }
         out.append("<div class=\"tl-gallery-grid\">");
-        for (TraceArtifact image : images) {
-            ReportParts.Link link = ReportParts.artifactLink(image.path(), base, overrides);
-            out.append("<figure>");
-            if (link != null && link.exists()) {
-                out.append("<a href=\"").append(escape(link.href())).append("\"><img src=\"").append(escape(link.href()))
-                        .append("\" alt=\"").append(escape("Screenshot " + image.name())).append("\" loading=\"lazy\"></a>");
-            } else {
-                out.append("<p class=\"muted\" style=\"margin:0;padding:12px\">").append(fileLink(image)).append("</p>");
-            }
-            out.append("<figcaption><strong>").append(escape(image.name())).append("</strong><span>")
-                    .append(escape(caption(model, image))).append("</span></figcaption></figure>");
-        }
+        for (ReportArtifacts.Entry image : images) ArtifactMarkup.figure(out, image, true, caption(model, image).isEmpty() ? "" : "has-step");
         out.append("</div></section>");
     }
 
-    private String caption(StepTimelineModel model, TraceArtifact image) {
+    private String caption(StepTimelineModel model, ReportArtifacts.Entry image) {
         List<String> parts = new ArrayList<>();
-        if (StepTimelineModel.isFailureScreenshot(image)) {
-            parts.add(StepTimelineModel.isCleanFailureScreenshot(image) ? "At failure, clean" : "At failure, with HUD");
-        } else {
-            for (Row row : model.rows) {
-                if (!row.screenshots.contains(image)) continue;
-                Row step = row.kind == Kind.STEP ? row : row.parent;
-                while (step != null && step.kind != Kind.STEP) step = step.parent;
-                if (step != null) parts.add(step.name());
-                break;
-            }
+        TraceArtifact artifact = image.artifact();
+        for (Row row : model.rows) {
+            if (!row.screenshots.contains(artifact)) continue;
+            Row step = row.kind == Kind.STEP ? row : row.parent;
+            while (step != null && step.kind != Kind.STEP) step = step.parent;
+            if (step != null) parts.add(step.name());
+            break;
         }
-        if (image.createdAt() != null && !image.createdAt().isBefore(model.sessionStart)) {
-            parts.add(ReportFormat.offset(Duration.between(model.sessionStart, image.createdAt())));
+        if (artifact.createdAt() != null && !artifact.createdAt().isBefore(model.sessionStart)) {
+            parts.add(ReportFormat.offset(Duration.between(model.sessionStart, artifact.createdAt())));
         }
         return String.join(" · ", parts);
     }
 
-    private String fileLink(TraceArtifact artifact) {
-        ReportParts.Link link = ReportParts.artifactLink(artifact.path(), base, overrides);
-        String label = artifact.name() == null || artifact.name().isBlank() ? ReportFormat.fileName(artifact.path()) : artifact.name();
-        if (link == null) return "<span class=\"mono\">" + escape(label) + "</span>";
-        String html = "<a href=\"" + escape(link.href()) + "\">" + escape(label) + "</a>";
-        return link.exists() ? html : html + " <span class=\"artifact-warning\">missing file</span>";
-    }
-
-    private static List<TraceArtifact> images(UiTestLensSession session, boolean failureFirst) {
-        List<TraceArtifact> failure = new ArrayList<>();
-        List<TraceArtifact> other = new ArrayList<>();
-        for (TraceArtifact artifact : session.artifacts()) {
-            if (artifact == null || !StepTimelineModel.isScreenshot(artifact) || !ReportFormat.isImagePath(artifact.path())) continue;
-            if (StepTimelineModel.isFailureScreenshot(artifact)) failure.add(artifact); else other.add(artifact);
+    /**
+     * The session telemetry view: every request in chronological order, as an index. Each line links to the one
+     * place where the request is stored in the test flow, and that place links back here.
+     */
+    void appendTelemetry(StringBuilder out, StepTimelineModel model, FlowRenderer flow, String scope) {
+        if (model.networkRows.isEmpty()) return;
+        long failed = model.networkRows.stream().filter(Row::failed).count();
+        // The window or tab column only helps when the session used more than one.
+        boolean contexts = model.networkRows.stream().map(row -> row.attribute("metadata.browsingContext"))
+                .filter(value -> !value.isEmpty()).distinct().count() > 1;
+        String tableId = scope + "tl-telemetry-table";
+        out.append("<details class=\"tl-panel tl-section tl-telemetry\" id=\"").append(scope).append("tl-telemetry\"><summary>")
+                .append("Session telemetry <span class=\"tl-diag-count\">").append(escape(ReportFormat.plural(model.networkRows.size(), "request", "requests")))
+                .append(failed > 0 ? ", " + failed + " failed" : "").append("</span></summary><div class=\"tl-telemetry-body\">")
+                .append("<p class=\"tl-diag-note\">Full network chronology of the browser session, as recorded through WebDriver BiDi. ")
+                .append("It is context for the test flow above, not its cause; follow a row to the step it belongs to.</p>")
+                .append("<div class=\"tl-flow-tools tl-js-only\" role=\"group\" aria-label=\"Telemetry filters\">")
+                .append("<button type=\"button\" class=\"tl-chip\" data-telemetry=\"").append(tableId).append("\" data-telemetry-filter=\"all\" aria-pressed=\"true\">All <span class=\"tl-count\">")
+                .append(model.networkRows.size()).append("</span></button>")
+                .append("<button type=\"button\" class=\"tl-chip\" data-telemetry=\"").append(tableId).append("\" data-telemetry-filter=\"failed\" aria-pressed=\"false\"")
+                .append(failed == 0 ? " disabled" : "").append(">Failed <span class=\"tl-count\">").append(failed).append("</span></button>")
+                .append("<label class=\"tl-search\"><span class=\"tl-sr\">Search requests</span><input type=\"search\" data-telemetry-search=\"")
+                .append(tableId).append("\" placeholder=\"Search method, URL, status\" autocomplete=\"off\"></label></div>")
+                .append("<div class=\"tl-table-scroll\"><table class=\"tl-table tl-telemetry-table\" id=\"").append(tableId).append("\">")
+                .append("<caption class=\"tl-sr\">Network requests in chronological order</caption><thead><tr><th scope=\"col\">Time</th>")
+                .append("<th scope=\"col\">Request</th><th scope=\"col\">Result</th><th scope=\"col\">Type</th><th scope=\"col\">Duration</th>")
+                .append(contexts ? "<th scope=\"col\">Window / tab</th>" : "")
+                .append("<th scope=\"col\">Step</th></tr></thead><tbody>");
+        for (Row request : model.networkRows) {
+            String name = FlowRenderer.requestName(request);
+            String result = !request.httpStatus.isEmpty() ? request.httpStatus
+                    : request.failed() ? "failed" : request.status == TraceStatus.STARTED ? "pending" : "";
+            out.append("<tr id=\"").append(flow.telemetryId(request)).append("\" data-failed=\"").append(request.failed())
+                    .append("\" data-search=\"").append(escape((name + " " + result).toLowerCase(java.util.Locale.ROOT))).append("\"><td class=\"tl-time\">")
+                    .append(escape(ReportFormat.offset(request.offset))).append("</td><td><code>").append(escape(name)).append("</code></td><td>")
+                    .append("<span class=\"tl-status ").append(request.failed() ? "failed" : request.status == TraceStatus.STARTED ? "started" : "passed")
+                    .append("\">").append(escape(result)).append("</span></td><td>").append(escape(request.attribute("metadata.resourceType")))
+                    .append("</td><td class=\"tl-time\">").append(request.duration == null ? "&mdash;" : escape(ReportFormat.duration(request.duration)))
+                    .append("</td>");
+            if (contexts) {
+                String context = request.attribute("metadata.browsingContext");
+                out.append("<td><code title=\"").append(escape(context)).append("\">")
+                        .append(escape(context.length() > 8 ? "…" + context.substring(context.length() - 8) : context))
+                        .append("</code></td>");
+            }
+            out.append("<td>");
+            if (request.owner != null) {
+                out.append("<a href=\"#").append(flow.networkId(request)).append("\">").append(escape(request.owner.name())).append("</a>");
+            } else {
+                out.append("<a href=\"#").append(flow.networkId(request)).append("\">Background / Unassigned</a>");
+            }
+            out.append("</td></tr>");
         }
-        List<TraceArtifact> ordered = new ArrayList<>();
-        if (failureFirst) {
-            ordered.addAll(failure);
-            ordered.addAll(other);
-        } else {
-            ordered.addAll(other);
-            ordered.addAll(failure);
-        }
-        return ordered;
+        out.append("</tbody></table></div></div></details>");
     }
 
     private static String pageUrl(StepTimelineModel model, FailureExplanation explanation) {
@@ -630,11 +559,4 @@ final class SessionReportRenderer {
         return ReportFormat.duration(Duration.between(metadata.startedAt(), metadata.finishedAt()));
     }
 
-    static boolean hasFile(Path base, String relative) {
-        try {
-            return base != null && Files.exists(base.resolve(relative));
-        } catch (RuntimeException invalid) {
-            return false;
-        }
-    }
 }

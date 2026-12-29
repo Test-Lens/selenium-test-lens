@@ -1,5 +1,6 @@
 package io.github.testlens.selenium.evidence;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -13,6 +14,8 @@ final class EvidencePathStrategy {
             .ofPattern("yyyy-MM-dd'T'HH-mm-ss-SSS")
             .withZone(ZoneOffset.UTC);
 
+    private static final int MAX_LABEL = 60;
+
     private EvidencePathStrategy() {
     }
 
@@ -24,10 +27,7 @@ final class EvidencePathStrategy {
         if (effectiveOptions.includeTimestamp()) {
             fileName.append(FILE_TIMESTAMP.format(Instant.now())).append('_');
         }
-        fileName.append(prefix);
-        if (!label.isBlank()) {
-            fileName.append('_').append(label);
-        }
+        fileName.append(bounded(label.isBlank() ? prefix : prefix + "_" + label));
         fileName.append(".png");
         Path candidate = effectiveOptions.outputDirectory().resolve(fileName.toString());
         if (effectiveOptions.overwriteExisting() || !Files.exists(candidate)) {
@@ -35,6 +35,13 @@ final class EvidencePathStrategy {
         }
         String base = fileName.substring(0, fileName.length() - 4);
         return effectiveOptions.outputDirectory().resolve(base + "_" + UUID.randomUUID() + ".png");
+    }
+
+    /** A long label ends with a digest of the full one: the file can be created and equal prefixes stay apart. */
+    private static String bounded(String label) {
+        if (label.length() <= MAX_LABEL) return label;
+        String digest = UUID.nameUUIDFromBytes(label.getBytes(StandardCharsets.UTF_8)).toString();
+        return label.substring(0, MAX_LABEL - 9).replaceAll("[-._]+$", "") + "-" + digest.substring(0, 8);
     }
 
     static String sanitize(String value) {

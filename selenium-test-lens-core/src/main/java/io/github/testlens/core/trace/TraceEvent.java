@@ -16,6 +16,14 @@ import java.util.UUID;
  * <p>Events can carry attributes, failures, durations, parent identifiers, and artifact references.
  */
 public final class TraceEvent {
+    /**
+     * Attribute holding the identifier of the thread that emitted a synchronous Lens event. Reports use it to keep
+     * steps and operations of concurrent threads apart; it is absent on events recorded without a calling thread.
+     *
+     * @since 0.7.1
+     */
+    public static final String CONTEXT_THREAD = "testlens.context.thread";
+
     private final String id;
     private final TraceEventType type;
     private final TraceStatus status;

@@ -125,7 +125,11 @@ class TraceReportBundleExporterTest {
         new TraceHtmlExporter().exportSuiteTo(List.of(session), output);
 
         String html = Files.readString(output);
-        assertTrue(html.contains("href=\"../screens/local.png\""));
+        java.util.regex.Matcher link = java.util.regex.Pattern
+                .compile("href=\"(assets/screenshots/screenshot-[0-9a-f-]+\\.png)\"").matcher(html);
+        assertTrue(link.find(), "a local report links the copy inside its own directory");
+        assertTrue(Files.isRegularFile(output.getParent().resolve(link.group(1))));
+        assertFalse(html.contains("../screens/local.png"));
         assertFalse(html.contains("href=\"artifacts/Local-report/local.png\""));
     }
 

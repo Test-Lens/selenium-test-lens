@@ -406,7 +406,11 @@ public static io.github.testlens.selenium.auth.AuthStorageType valueOf(java.lang
 - Functional documentation: [docs/advanced/auth-state.md](../../advanced/auth-state.md)
 
 ```java
+public static final java.lang.String STAGE
+public static final java.lang.String REASON
 public io.github.testlens.selenium.auth.ManagedAuthStateFailureReason reason()
+public io.github.testlens.selenium.auth.ManagedAuthStateStage stage()
+public java.util.Map<java.lang.String, java.lang.String> traceFailureDetails()
 ```
 
 ## `io.github.testlens.selenium.auth.ManagedAuthStateFailureReason` {#io-github-testlens-selenium-auth-managedauthstatefailurereason}
@@ -433,4 +437,28 @@ public static final io.github.testlens.selenium.auth.ManagedAuthStateFailureReas
 public static final io.github.testlens.selenium.auth.ManagedAuthStateFailureReason INVALIDATE_FAILED
 public static io.github.testlens.selenium.auth.ManagedAuthStateFailureReason[] values()
 public static io.github.testlens.selenium.auth.ManagedAuthStateFailureReason valueOf(java.lang.String)
+```
+
+## `io.github.testlens.selenium.auth.ManagedAuthStateStage` {#io-github-testlens-selenium-auth-managedauthstatestage}
+
+- Artifact/module: `selenium-test-lens-selenium`
+- Package: `io.github.testlens.selenium.auth`
+- Classification: `USER_API`
+- Type kind: `enum`
+- Functional documentation: [docs/advanced/auth-state.md](../../advanced/auth-state.md)
+
+```java
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage REGISTRATION
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage LOCK
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage RESTORE
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage SESSION_VALIDATION
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage RECOVERY
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage LOGIN
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage RELOGIN
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage LOGIN_VALIDATION
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage CAPTURE
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage PERSIST
+public static final io.github.testlens.selenium.auth.ManagedAuthStateStage INVALIDATE
+public static io.github.testlens.selenium.auth.ManagedAuthStateStage[] values()
+public static io.github.testlens.selenium.auth.ManagedAuthStateStage valueOf(java.lang.String)
 ```

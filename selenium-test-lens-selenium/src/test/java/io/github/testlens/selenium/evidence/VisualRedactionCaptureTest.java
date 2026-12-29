@@ -218,6 +218,38 @@ class VisualRedactionCaptureTest {
                 "statuses", statuses, "blurFallback", false);
     }
 
+    @Test
+    void strictRedactionFailureIsRecordedAsRedactionFailedAndNothingIsPublished() throws Exception {
+        MaskDriver driver = new MaskDriver(false);
+        VisualRedactionOptions masks = VisualRedactionOptions.builder()
+                .maskPasswordInputs(false).mask(By.id("missing"), VisualMaskMode.SOLID)
+                .failurePolicy(VisualRedactionFailurePolicy.STRICT).build();
+        io.github.testlens.core.trace.UiTestLensSession session = io.github.testlens.core.trace.UiTestLensSession.start("Strict");
+
+        ScreenshotCaptureResult result = new ScreenshotCapture(driver, masks).capture("strict", ScreenshotCaptureOptions.builder()
+                .outputDirectory(tempDir.resolve("strict")).fileNamePrefix("shot").includeTimestamp(false).build(), session);
+
+        assertEquals(ScreenshotCaptureStatus.FAILED, result.status());
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.REDACTION_FAILED, result.artifactStatus());
+        assertEquals(0, driver.screenshotCalls, "the browser is not asked for an image that could not be masked");
+        assertEquals(1, session.artifacts().size());
+        io.github.testlens.core.trace.TraceArtifact artifact = session.artifacts().get(0);
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.REDACTION_FAILED, artifact.status());
+        assertTrue(artifact.path() == null || artifact.path().isBlank());
+        try (var files = Files.exists(tempDir.resolve("strict")) ? Files.walk(tempDir.resolve("strict")) : java.util.stream.Stream.<Path>empty()) {
+            assertEquals(0, files.filter(Files::isRegularFile).count(), "no unredacted image reaches the disk");
+        }
+        session.finishFailed(new AssertionError("failed"));
+        Path report = tempDir.resolve("strict-report").resolve("report.html");
+        session.exportHtml(report);
+        String html = Files.readString(report);
+        assertTrue(html.contains("data-artifact-status=\"REDACTION_FAILED\""));
+        assertFalse(html.contains(".png\""), "the report links no image for the refused screenshot");
+        try (var files = Files.walk(report.getParent())) {
+            assertEquals(0, files.filter(path -> path.toString().endsWith(".png")).count(), "nothing is packaged with the report");
+        }
+    }
+
     private ScreenshotCaptureResult capture(WebDriver driver, VisualRedactionOptions masks, String name) {
         return new ScreenshotCapture(driver, masks).capture(name, ScreenshotCaptureOptions.builder()
                 .outputDirectory(tempDir).fileNamePrefix("shot").includeTimestamp(false).build());

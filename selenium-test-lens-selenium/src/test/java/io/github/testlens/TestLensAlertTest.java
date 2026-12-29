@@ -39,6 +39,38 @@ class TestLensAlertTest {
         assertThrows(NoAlertPresentException.class, () -> lens.alert().text());
     }
 
+    @Test void perCallTimeoutAppliesToThatWaitOnlyAndIsReported() {
+        AlertBrowser browser = new AlertBrowser();
+        browser.present.set(false);
+        TestLens lens = TestLens.attach(browser.driver(), TestLensOptions.builder()
+                .overlayConfig(OverlayConfig.builder().enabled(false).build())
+                .locatorOptions(UiLocatorOptions.builder().timeout(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(5)).build())
+                .build());
+        UiTestLensSession session = lens.startSession("alert timeout");
+
+        long started = System.nanoTime();
+        assertThrows(TimeoutException.class, () -> lens.alert().waitUntilPresent(Duration.ofMillis(40)));
+        long elapsedMillis = Duration.ofNanos(System.nanoTime() - started).toMillis();
+
+        assertTrue(elapsedMillis < 10_000, "the call used its own timeout, not the configured 30 s: " + elapsedMillis + " ms");
+        assertTrue(session.events().stream().anyMatch(e -> "alert.wait".equals(e.attributes().get("action"))
+                && e.message().contains("timeout=40 ms") && e.failure() != null), "the failed wait reports the applied timeout");
+        assertThrows(NullPointerException.class, () -> lens.alert().waitUntilPresent(null));
+        assertThrows(IllegalArgumentException.class, () -> lens.alert().waitUntilPresent(Duration.ofMillis(-1)));
+    }
+
+    @Test void waitWithoutTimeoutKeepsTheConfiguredOne() {
+        AlertBrowser browser = new AlertBrowser();
+        browser.present.set(false);
+        TestLens lens = lens(browser);
+        UiTestLensSession session = lens.startSession("alert default timeout");
+
+        assertThrows(TimeoutException.class, () -> lens.alert().waitUntilPresent());
+
+        assertTrue(session.events().stream().anyMatch(e -> "alert.wait".equals(e.attributes().get("action"))
+                && e.message().contains("timeout=60 ms")), "the configured timeout is the one applied and reported");
+    }
+
     private static TestLens lens(AlertBrowser browser) {
         return TestLens.attach(browser.driver(), TestLensOptions.builder()
                 .overlayConfig(OverlayConfig.builder().enabled(false).build())

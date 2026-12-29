@@ -72,6 +72,127 @@ lens.authState().invalidate("primary-user");
 deletes only the persisted file under the same lock; it retains registration and performs no login, logout, or
 browser-state clearing. Unknown keys fail with `UNKNOWN_KEY`.
 
+## Diagnosing a failed lifecycle (0.7.1)
+
+`ManagedAuthStateException` keeps its secret-safe message, for example `Managed auth state login failed`. Since 0.7.1
+it no longer hides what actually failed:
+
+<!-- API SIGNATURES: io.github.testlens.selenium.auth.ManagedAuthStateException -->
+```java
+ManagedAuthStateFailureReason reason()
+ManagedAuthStateStage stage()
+```
+
+`stage()` names the part of the lifecycle in which the failure happened:
+
+| Stage | What was running |
+| --- | --- |
+| `REGISTRATION`, `LOCK` | Registering the request and acquiring the state lock. |
+| `RESTORE` | Reading the saved state and restoring it into the browser. |
+| `SESSION_VALIDATION` | The validator callback after a restore. |
+| `RECOVERY` | Clearing the managed browser state before a new login. |
+| `LOGIN` | The login callback when no usable state existed. |
+| `RELOGIN` | The login callback after a rejected or unusable state, and during `refresh`. |
+| `LOGIN_VALIDATION` | The validator callback after a login. |
+| `CAPTURE` | Reading cookies and storage from the browser. |
+| `PERSIST` | Writing the state file. |
+| `INVALIDATE` | Deleting the state file. |
+
+Each stage is recorded in the trace as a started event and a passed or failed event, so the HTML report shows the
+lifecycle as rows such as **Managed Auth State :: Login** with the steps and operations that ran inside them. A failed
+stage carries the reason, the stage and the cause chain of the exception. The report therefore shows the Selenium
+`TimeoutException`, the selector and the wait condition under the wrapper instead of only the wrapper's message. Cause
+messages pass through the central `RedactionPolicy` like every other recorded message; lifecycle events still never
+contain the key, the state path, cookies or storage values.
+
+### What Test Lens can observe inside a callback
+
+The login and validator callbacks receive the plain `WebDriver`. What the report can say depends on how the callback
+uses it:
+
+- **Test Lens operations** (`lens.locator(...)`, `lens.step(...)`, `lens.expect(...)`) are recorded in full: the
+  public method, the selector, the expected condition, the applied timeout, the elapsed time, the last observed
+  element state and the number of matches. See [What a failed wait reports](../elements/waiting.md#what-a-failed-wait-reports-071).
+- **Raw Selenium calls** (`driver.findElement(...)`, `new WebDriverWait(driver, ...)`) are not observed. The report
+  shows the stage, the exception type and message and its causes, and states that the failing command ran outside the
+  Lens observability boundary. It does not invent an element state or a match count for such a command.
+- **Native Selenium through the observing facade.** A Page Object built on `lens.observeDriver()` has its native
+  commands recorded by the existing native observation, command by command. Test Lens does not wrap the driver that
+  is passed to the callback on its own, because that would change the object the callback receives and could record
+  operations twice.
+
+Test Lens cannot split the login callback into "preparing the form" and "submitting it", because the callback is one
+opaque call. Wrap those parts in `lens.step(...)` to see them as separate steps of the `LOGIN` stage:
+
+```java
+.login(driver -> {
+    lens.step("Login: form ready", () ->
+            lens.locator(By.cssSelector("input[type='email']"), "Email").waitUntilVisible(Duration.ofSeconds(15)));
+    lens.step("Login: submit", () -> loginPage.login(username, password));
+})
+```
+
+### Page Objects on `lens.observeDriver()` (0.7.1)
+
+When the login and the validation are written with existing Page Objects, build those Page Objects on the observed
+driver once and use them inside the callbacks. Their native Selenium commands are then recorded inside the `LOGIN`,
+`SESSION_VALIDATION` and `LOGIN_VALIDATION` stages, and a failure names the command, the selector and the Selenium
+exception:
+
+```java
+import static io.github.testlens.selenium.auth.AuthStateValidation.AUTHENTICATED;
+import static io.github.testlens.selenium.auth.AuthStateValidation.INCONCLUSIVE;
+import static io.github.testlens.selenium.auth.AuthStateValidation.UNAUTHENTICATED;
+
+WebDriver rawDriver = createDriver();
+TestLens lens = TestLens.attach(rawDriver, options);
+
+// One observed reference, created before the Page Objects that use it.
+WebDriver observed = lens.observeDriver();
+LoginPage loginPage = new LoginPage(observed);
+AccountMenu accountMenu = new AccountMenu(observed);
+
+lens.startSession("orders: place an order");
+AuthStateEnsureResult auth = lens.authState().ensure(
+        AuthStateRequest.builder()
+                .key("primary-user")
+                .path(Path.of("target/ui-test-lens/authstate/primary.json"))
+                // The callback argument is the plain driver. The Page Objects already hold the observed one.
+                .login(ignored -> loginPage.login(username, password))
+                .validate(ignored -> {
+                    try {
+                        return accountMenu.isDisplayed() ? AUTHENTICATED : UNAUTHENTICATED;
+                    } catch (TimeoutException pageDidNotAnswer) {
+                        return INCONCLUSIVE;   // an outage is not a logged-out session: no login, no overwrite
+                    }
+                })
+                .build());
+```
+
+The same with Lens steps, when the report should show the parts of the login as separate steps:
+
+```java
+.login(ignored -> {
+    lens.step("Login: open the form", loginPage::open);
+    lens.step("Login: submit credentials", () -> loginPage.login(username, password));
+    lens.step("Login: wait for the account menu", () ->
+            lens.locator(By.id("account-menu"), "Account menu").waitUntilVisible(Duration.ofSeconds(15)));
+})
+```
+
+Rules that keep this safe and accurate:
+
+- **Create the observed driver before the Page Objects.** `observeDriver()` does not instrument references that
+  already exist, and repeated calls return the same facade.
+- **Do not wrap the callback argument.** Calling `lens.observeDriver()` again inside a callback returns the same
+  facade and is harmless; wrapping the argument with another decorator records every command twice.
+- **Typed values are not recorded.** A native `sendKeys(...)` is recorded as an operation on its element, without the
+  characters that were typed. Do not put a password or a token into a step name, a locator label or a custom event;
+  those texts are recorded and only the central `RedactionPolicy` protects them.
+- **State files stay out of reports.** The lifecycle events never contain the key, the state path, cookies or storage
+  values, with or without the observed driver.
+- **Quitting the driver is still yours.** Managed Auth State never closes, restarts or replaces the WebDriver.
+
 ## AuthStateManager
 
 <!-- API SIGNATURES: io.github.testlens.selenium.auth.AuthStateManager -->

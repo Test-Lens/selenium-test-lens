@@ -149,6 +149,7 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
             String sessionName = Objects.requireNonNull(factory.sessionName(result),
                     "TestLensTestNgFactory.sessionName() returned null");
             UiTestLensSession session = lens.startSession(sessionName);
+            TestAttempts.describe(session, result);
             result.setAttribute(STATE_ATTRIBUTE, InvocationState.perMethod(driver, lens, session));
         } catch (Throwable setupFailure) {
             if (driver != null) {
@@ -383,7 +384,10 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
             }
         }
 
-        synchronized void attachTestResult(ITestResult result) { this.testResult = result; }
+        synchronized void attachTestResult(ITestResult result) {
+            if (testResult == null) TestAttempts.publish(session, result);
+            this.testResult = result;
+        }
 
         synchronized void observe(ITestResult result, IInvokedMethod invoked) {
             if (invoked.isTestMethod()) testResult = result;
@@ -461,6 +465,7 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
                         "TestLensTestNgFactory.sessionName() returned null");
                 TestLens invocationLens = holder.scope.attach(driver, options);
                 UiTestLensSession session = invocationLens.startSession(sessionName);
+                TestAttempts.describe(session, identity);
                 InvocationState created = new InvocationState(driver, invocationLens, session, method,
                         applicableAfterMethods(method));
                 synchronized (this) {

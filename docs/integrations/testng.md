@@ -3,7 +3,7 @@
 For BiDi network capture, stock Chrome/ChromeDriver 157.0.8103.78 on Windows passed the complete nine-version local/Grid matrix and both 50-redirect probes. Release CI verifies the same Linux-built frozen JAR on Windows; Linux stock 157/158 network integrity remains uncertified. No custom mapper is required; follow the [exact browser/transport boundary](../selenium-compatibility.md). It requires no Lens API or test-source change.
 
 
-Use Test Lens 0.7.0 runtime and adapter versions together; see [upgrade instructions](../whats-new-0.7.0.md).
+Use Test Lens 0.7.1 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.0-to-0.7.1.md).
 
 The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `TestLens`, and session for every physical TestNG test-method invocation. Release 0.4.0 also offers explicit class-scoped driver reuse while retaining a separate Test Lens session and report for every invocation. Adding the dependency alone does not register a listener.
 
@@ -15,7 +15,7 @@ The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `Te
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-testng</artifactId>
-    <version>0.7.0</version>
+    <version>0.7.1</version>
     <scope>test</scope>
 </dependency>
 ```
@@ -23,10 +23,10 @@ The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `Te
 Declare Selenium separately at the version selected by the test project. TestNG is a dependency of this adapter only; core, overlay, the main runtime, React, and the JUnit 5 adapter do not depend on it.
 
 Gradle Kotlin DSL uses
-`testImplementation("io.github.test-lens:selenium-test-lens-testng:0.7.0")`;
+`testImplementation("io.github.test-lens:selenium-test-lens-testng:0.7.1")`;
 Groovy DSL uses
-`testImplementation 'io.github.test-lens:selenium-test-lens-testng:0.7.0'`.
-These coordinates target release 0.7.0.
+`testImplementation 'io.github.test-lens:selenium-test-lens-testng:0.7.1'`.
+These coordinates target release 0.7.1.
 
 !!! note "Test Engineering Studio scope"
     This adapter remains supported for TestNG runtime lifecycle integration. The current complete Test Engineering
@@ -212,6 +212,25 @@ public void bindPage() {
 The adapter still owns the one class-scoped driver and creates a fresh Lens/session/report for every DataProvider row and retry. Native observation does not change `PER_METHOD` defaults or TestNG lifecycle/quit ownership.
 
 The default name contains the class, method, public TestNG invocation counter, and an opaque per-attempt token. It deliberately excludes DataProvider values. A custom `sessionName(ITestResult)` may return a different name, but should not include credentials or other parameter secrets.
+
+### Attempts in reports (0.7.1)
+
+The listener labels every session with the test it belongs to and the number of the attempt. A session is a further
+attempt only when TestNG reported the previous execution of the method as retried, which is what a `RetryAnalyzer`
+does: the failed first execution is attempt 1 and the retry is attempt 2 of the same test.
+
+Every other execution is a test of its own with attempt 1. A DataProvider row is named `Class#method [data set N]` and
+an `invocationCount` repetition `Class#method [invocation N]`, where `N` is the order in which the run started them.
+Parameter values are neither recorded nor compared, so two rows with equal values stay separate, and a failed row is
+never presented as an earlier attempt of a row that passed.
+
+With `PER_CLASS` and an `@AfterMethod`, a session ends after that method, and TestNG has by then changed the result of
+an execution it is going to retry to skipped. Attempt 1 of a retried test is therefore reported as `SKIPPED`, without a
+failure bundle, as it was in 0.7.0; its trace still holds the failure. Without an `@AfterMethod`, and with `PER_METHOD`,
+the attempt is reported as `FAILED`.
+
+The session report shows the attempt in its header, and a suite report groups the sessions as **Test → Attempt**.
+Screenshots and other artifacts carry the same test and attempt in the report manifest.
 
 ## Recovery-retry policy
 

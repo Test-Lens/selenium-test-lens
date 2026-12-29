@@ -52,6 +52,141 @@ All four waits resolve against the current DOM on every poll, ignore missing/sta
 
 Related: [Assertions](assertions.md), [`UiLocatorOptions`](../reference/configuration.md#uilocatoroptions), [`click()`](actions.md#click-contract-bounded-fallback-cascade).
 
+## Per-call timeout (0.7.1)
+
+<!-- API SIGNATURES: io.github.testlens.selenium.locator.UiLocator -->
+```java
+UiLocator waitUntilVisible(Duration timeout)
+UiLocator waitUntilHidden(Duration timeout)
+UiLocator waitUntilClickable(Duration timeout)
+UiLocator waitUntilText(String expectedText, Duration timeout)
+UiLocator waitUntilCount(int expected, Duration timeout)
+UiLocator waitUntilCountAtLeast(int minimum, Duration timeout)
+UiLocator waitUntilCountAtMost(int maximum, Duration timeout)
+```
+
+Every locator wait has an overload that takes the timeout for that call only. The overloads without a `Duration` are
+unchanged and keep using `UiLocatorOptions.timeout()` (3 seconds unless configured otherwise).
+
+```java
+// One second for this check; the locator and every other wait keep the configured timeout.
+lens.locator(By.cssSelector("tr.result"), "Result rows").waitUntilCountAtLeast(1, Duration.ofSeconds(1));
+```
+
+The timeout is a local value of the call. It does not change the locator, its options or waits that run in parallel
+on other threads. `timeout` must not be `null` or negative. When a per-call timeout is shorter than both the configured
+timeout and the poll interval, the wait polls at the timeout instead, so a short wait still makes its final check at
+the deadline. A wait that uses the configured timeout polls exactly as before. The trace, the report and
+`UiLocatorException` show the timeout that was actually applied.
+
+The same per-call form exists for `lens.waitForNewWindow(existingHandles, timeout)` and
+`lens.alert().waitUntilPresent(timeout)`. Page waits such as `waitForPageReady(Duration)` already took a timeout, and
+an assertion takes its timeout from the `UiAssertionOptions` passed to `locator.expect(options)`.
+
+### Examples
+
+A short timeout for a check that should already be true, without lowering the timeout of the locator:
+
+```java
+UiLocator rows = lens.locator(By.cssSelector("tr.result"), "Result rows");
+rows.waitUntilCountAtLeast(1, Duration.ofSeconds(1));
+```
+
+A long timeout for one slow operation, without raising the timeout of every other wait:
+
+```java
+lens.locator(By.id("export-ready"), "Export ready banner").waitUntilVisible(Duration.ofSeconds(45));
+```
+
+A spinner that must disappear before the next action, and the text that replaces it:
+
+```java
+lens.locator(By.cssSelector(".spinner"), "Loading spinner").waitUntilHidden(Duration.ofSeconds(10));
+lens.locator(By.id("order-status"), "Order status").waitUntilText("Confirmed", Duration.ofSeconds(5));
+```
+
+An exact number of items, and an upper bound after a filter was applied:
+
+```java
+UiLocator cartItems = lens.locator(By.cssSelector(".cart-item"), "Cart items");
+cartItems.waitUntilCount(3, Duration.ofSeconds(2));
+cartItems.waitUntilCountAtMost(1, Duration.ofSeconds(2));
+```
+
+The wait before a click, inside a step so the report shows which step spent the time:
+
+```java
+lens.step("Submit the order", () ->
+        lens.locator(By.id("submit"), "Submit order").waitUntilClickable(Duration.ofSeconds(8)).click());
+```
+
+A new window and an alert:
+
+```java
+Set<String> before = driver.getWindowHandles();
+lens.locator(By.linkText("Open invoice"), "Open invoice").click();
+String invoiceWindow = lens.waitForNewWindow(before, Duration.ofSeconds(5));
+
+lens.alert().waitUntilPresent(Duration.ofSeconds(2));
+```
+
+A per-call timeout is not a retry and not a sleep. The wait returns as soon as the condition holds, and it fails with
+`UiLocatorException` at the deadline. The exception, the trace and the report show the timeout that was applied to
+that call, for example `Timeout: 1000 ms`.
+
+## What a failed wait reports (0.7.1)
+
+A wait that fails throws `UiLocatorException`, as before, with the Selenium `TimeoutException` as its cause. Since
+0.7.1 the exception, the trace and the HTML report also say what the wait observed:
+
+```text
+Action: waitUntilVisible
+Locator: By.cssSelector: input[type='email']
+Expected: element visible
+Timeout: 15000 ms
+Elapsed: 15012 ms
+Outcome: TIMEOUT
+Last observed state: Element present, not visible · matched elements: at least 1 · first match visible: no
+Cause: TimeoutException
+```
+
+<!-- API SIGNATURES: io.github.testlens.selenium.locator.UiLocatorException -->
+```java
+Map<String, String> diagnostics()
+UiElementState lastObservedState()
+```
+
+`diagnostics()` returns the same values under stable keys (`UiLocatorException.API_METHOD`, `SELECTOR`, `EXPECTED`,
+`TIMEOUT_MS`, `ELAPSED_MS`, `OUTCOME`, `LAST_STATE`, `STATE_HISTORY`), and `lastObservedState()` returns the last
+`UiElementState`:
+
+| State | Meaning |
+| --- | --- |
+| `NOT_FOUND` | No element has matched the locator since the wait started. |
+| `PRESENT` | At least one element matches; the condition did not ask about visibility. |
+| `VISIBLE` | The first match is displayed. |
+| `NOT_VISIBLE` | The first match exists but is not displayed. |
+| `DISABLED` | The first match is displayed but disabled. |
+| `DETACHED` | An element matched earlier and no longer does. |
+| `STALE` | The element reference went stale while it was being read. |
+| `CONDITION_SATISFIED` | The wait passed. |
+| `UNKNOWN` | Nothing was observed, for example because the first browser command failed. |
+
+Three rules keep these values honest:
+
+- **Only what the wait already read.** A wait condition issues the same WebDriver commands as before 0.7.1. Nothing
+  is queried for telemetry alone. `waitUntilVisible()` uses `findElement`, which proves one match, so it reports
+  *matched elements: at least 1*; only the count waits report an exact number. A value that was not read is absent,
+  never `0` or `false`.
+- **State changes, not polls.** The trace records one event when the observed state changes, not one per poll. The
+  terminal event carries the history as offsets from the start of the wait, for example
+  `420=NOT_VISIBLE;2180=DETACHED;3010=NOT_VISIBLE`, and the report renders it as a timeline.
+- **Bounded.** A wait keeps at most 24 state changes: the first 12 and the most recent 12. Further changes are counted
+  and shown as omitted. A state that keeps flapping therefore cannot fill the trace.
+
+The selector is recorded after the session [redaction policy](../observability/reports.md#security) was applied, and
+values typed into fields are never part of these diagnostics.
+
 ## Retryable failures
 
 `StaleElementReferenceException`, `ElementClickInterceptedException`, and `ElementNotInteractableException` are retried only when their corresponding flags are enabled. In 0.5.2, a started locator action requires one of these exceptions to be reported directly before another action attempt is allowed. A generic WebDriver failure with a retryable nested cause can represent an already delivered action and is terminal. Read-only observations and locator resolution retain their existing cause-chain classification; retry classification never uses message text. Other WebDriver exceptions fail immediately. The historical name `maxRetries` is retained for compatibility, but its value is the maximum number of physical **attempts**, not retries: three failed attempts schedule only two retries. Poll/timeout durations must be positive.

@@ -214,15 +214,23 @@ class NetworkReportCorrectnessTest {
             // The documented report/log preview uses a sanitized path; the network export retains the full URL.
             Map<String, Long> expectedRows = multiset(journal.stream()
                     .map(item -> item.method + " " + item.path + " \u2192 " + item.status).toList());
-            // Each response appears exactly once in each view: as a row label in the step waterfall (every redirect
-            // hop has its own row) and as a row of the detailed timeline. Expandable attribute lists are not labels.
-            for (String view : List.of("tr.tl-row .tl-op-name", "tr.timeline-event-row")) {
+            // Each response appears exactly once in each view of the step-centric report (0.7.1): as an entry of the
+            // test flow, under the step that issued it or under Background / Unassigned, and as a row of Session
+            // telemetry (every redirect hop has its own entry). The label is read from the structure of the entry:
+            // the method and sanitized path, and the status badge.
+            for (String view : List.of("li.tl-net", "table.tl-telemetry-table tr[id]")) {
                 @SuppressWarnings("unchecked")
-                List<String> rows = (List<String>) ((JavascriptExecutor) driver).executeScript(
-                        "return Array.from(document.querySelectorAll(arguments[0]), row => row.textContent)", view);
+                List<String> rows = (List<String>) ((JavascriptExecutor) driver).executeScript("""
+                        return Array.from(document.querySelectorAll(arguments[0]), row => {
+                          const request = row.querySelector('code'), status = row.querySelector('.tl-status');
+                          return (request ? request.textContent.trim() : '') + ' \\u2192 '
+                              + (status ? status.textContent.trim() : '');
+                        })""", view);
                 expectedRows.forEach((preview, count) -> assertEquals(count.longValue(),
-                        rows.stream().filter(row -> row.contains(preview)).count(),
-                        "HTML must show every response method, path and status exactly once in " + view));
+                        rows.stream().filter(row -> row.equals(preview)).count(),
+                        "HTML must show every response method, path and status exactly once in " + view
+                                + "; rows=" + rows));
+                assertEquals(journal.size(), rows.size(), "No entry beyond the server journal in " + view + ": " + rows);
             }
             for (NetworkEvent event : events) {
                 if (event.request() != null) assertTrue(rendered.contains(event.request().id()),

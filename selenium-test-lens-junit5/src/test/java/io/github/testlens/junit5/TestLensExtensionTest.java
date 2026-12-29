@@ -36,7 +36,6 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -308,7 +307,7 @@ class TestLensExtensionTest {
     }
 
     private static void assertReportsExist(UiTestLensSession session) {
-        Path directory = Harness.outputRoot.resolve(sanitize(session.metadata().name())).resolve(session.id());
+        Path directory = sessionDirectory(Harness.outputRoot, session);
         assertTrue(Files.isRegularFile(directory.resolve("trace.json")), directory.toString());
         assertTrue(Files.isRegularFile(directory.resolve("report.html")), directory.toString());
     }
@@ -324,11 +323,13 @@ class TestLensExtensionTest {
         }
     }
 
-    private static String sanitize(String value) {
-        String safe = value.trim().toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9._-]+", "-").replaceAll("-+", "-")
-                .replaceAll("(^[-.]+|[-.]+$)", "");
-        return safe.isBlank() ? "session" : safe;
+    /** The session id names the directory; the readable directory above it can be shortened. */
+    private static Path sessionDirectory(Path outputRoot, UiTestLensSession session) {
+        try (var paths = Files.find(outputRoot, 2, (path, attributes) -> path.endsWith(session.id()))) {
+            return paths.findFirst().orElseThrow(() -> new AssertionError("No directory for session " + session.id()));
+        } catch (java.io.IOException unreadable) {
+            throw new java.io.UncheckedIOException(unreadable);
+        }
     }
 
     static final class PassedFixture {
