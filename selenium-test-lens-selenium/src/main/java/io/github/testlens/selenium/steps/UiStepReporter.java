@@ -20,7 +20,7 @@ final class UiStepReporter {
     /** Reports a started step; the operation id correlates it with its terminal event. */
     void started(String name, UiStepOptions options, String operationId) {
         emit(UiTestLensEventType.STEP_STARTED, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO,
-                "Step started: " + name, name, UiStepStatus.RUNNING, 0, "", options, operationId, -1L);
+                "Step started: " + name, name, UiStepStatus.RUNNING, 0, "", options, operationId, -1L, null);
     }
 
     public void finished(UiStepResult result, UiStepOptions options) {
@@ -45,10 +45,15 @@ final class UiStepReporter {
             case RUNNING -> UiTestLensStatus.STARTED;
         };
         UiTestLensLogLevel level = result.status() == UiStepStatus.FAILED ? UiTestLensLogLevel.ERROR : UiTestLensLogLevel.INFO;
-        String failure = result.failure() == null ? "" : result.failure().message();
+        Throwable cause = result.failure() == null ? null : result.failure().cause();
+        // Redacted as a whole before it is shortened: a cut through a secret would hide it from the redaction policy.
+        String failure = result.failure() == null ? ""
+                : cause == null ? result.failure().message()
+                : StepFailureThrowable.message(cause, options, logger.redactionPolicy());
         emit(eventType, status, level, "Step " + result.status() + ": " + result.name(),
                 result.name(), result.status(), result.elapsed().toMillis(), failure, options, operationId,
-                Math.max(0L, result.elapsed().toNanos()));
+                Math.max(0L, result.elapsed().toNanos()),
+                result.status() == UiStepStatus.FAILED ? cause : null);
     }
 
     public static String formatFailure(UiStepResult result) {
@@ -74,7 +79,8 @@ final class UiStepReporter {
                       String failure,
                       UiStepOptions options,
                       String operationId,
-                      long durationNanos) {
+                      long durationNanos,
+                      Throwable cause) {
         try {
             UiTestLensLogEntry.Builder builder = UiTestLensLogEntry.builder()
                     .level(level)
@@ -93,6 +99,9 @@ final class UiStepReporter {
                 builder.metadata("durationNanos", String.valueOf(durationNanos))
                         .metadata("durationMs", String.valueOf(durationNanos / 1_000_000L));
             }
+            // The type and the cause chain of the exception travel with the failed step, bounded by the step options:
+            // sinks and the trace never hold more of it than the options allow.
+            if (cause != null) builder.throwable(StepFailureThrowable.of(cause, options, logger.redactionPolicy()));
             logger.emit(builder.build());
         } catch (Exception ignored) {
         }

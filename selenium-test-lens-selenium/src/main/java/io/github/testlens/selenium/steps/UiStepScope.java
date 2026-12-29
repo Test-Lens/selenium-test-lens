@@ -18,6 +18,18 @@ public final class UiStepScope {
         this.hudLogSink = hudLogSink;
     }
 
+    /**
+     * Returns the trace operation id of the step most recently run through this scope, or an empty string before
+     * the first step. Diagnostics captured for that step, such as its failure screenshot, are linked with it.
+     *
+     * @since 0.7.1
+     */
+    public String lastOperationId() {
+        return lastOperationId;
+    }
+
+    private volatile String lastOperationId = "";
+
     public UiStepResult run(String name, UiStepOptions options, Runnable body) {
         UiStep step = new UiStep(name, body, options);
         UiStepOptions effectiveOptions = step.options();
@@ -25,6 +37,7 @@ public final class UiStepScope {
         // The start keeps its wall-clock timestamp; the end is derived from monotonic elapsed time.
         long startedNanos = System.nanoTime();
         String operationId = "step:" + java.util.UUID.randomUUID();
+        lastOperationId = operationId;
         if (effectiveOptions.logToHud() && stepLabelSink != null) {
             safeAccept(stepLabelSink, step.name());
         }

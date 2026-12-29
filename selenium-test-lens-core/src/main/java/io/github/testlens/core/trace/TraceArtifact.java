@@ -10,9 +10,28 @@ import java.util.Objects;
 /**
  * Reference to evidence produced or attached during a trace session.
  *
- * <p>The artifact stores paths or URLs only; binary content is not embedded.
+ * <p>The artifact stores paths or URLs only; binary content is not embedded. Integrity facts (identifier, status,
+ * size, checksum, purpose and the operation that produced it) are stored in {@link #metadata()} under the
+ * {@code testlens.artifact.*} keys and exposed through typed accessors.
  */
 public final class TraceArtifact {
+    /** Metadata key of the unique artifact identifier. @since 0.7.1 */
+    public static final String ID = "testlens.artifact.id";
+    /** Metadata key of the {@link TraceArtifactStatus} name. @since 0.7.1 */
+    public static final String STATUS = "testlens.artifact.status";
+    /** Metadata key of the human-readable status reason. @since 0.7.1 */
+    public static final String STATUS_REASON = "testlens.artifact.statusReason";
+    /** Metadata key of the artifact purpose, for example {@code failure} or {@code step-failure}. @since 0.7.1 */
+    public static final String PURPOSE = "testlens.artifact.purpose";
+    /** Metadata key of the identifier of the operation or step that produced the artifact. @since 0.7.1 */
+    public static final String OPERATION_ID = "testlens.artifact.operationId";
+    /** Metadata key of the owning session identifier. @since 0.7.1 */
+    public static final String SESSION_ID = "testlens.artifact.sessionId";
+    /** Metadata key of the file size in bytes. @since 0.7.1 */
+    public static final String SIZE_BYTES = "testlens.artifact.sizeBytes";
+    /** Metadata key of the lowercase hexadecimal SHA-256 checksum. @since 0.7.1 */
+    public static final String SHA256 = "testlens.artifact.sha256";
+
     private final String name;
     private final TraceArtifactType type;
     private final String path;
@@ -64,6 +83,31 @@ public final class TraceArtifact {
         return customPath(name, TraceArtifactType.NETWORK_LOG, path, "application/json");
     }
 
+    /**
+     * Records evidence that was expected but is not available, so reports can explain why instead of linking to a
+     * file that does not exist.
+     *
+     * @param name report-safe artifact name
+     * @param type artifact type; {@code null} means {@link TraceArtifactType#CUSTOM_FILE}
+     * @param status any status other than {@link TraceArtifactStatus#CAPTURED}
+     * @param reason secret-safe explanation; may be blank
+     * @return an artifact record without a path
+     * @since 0.7.1
+     */
+    public static TraceArtifact unavailable(String name, TraceArtifactType type, TraceArtifactStatus status,
+                                            String reason) {
+        Objects.requireNonNull(status, "status must not be null");
+        if (status == TraceArtifactStatus.CAPTURED) {
+            throw new IllegalArgumentException("an unavailable artifact must not be CAPTURED");
+        }
+        TraceArtifactType effectiveType = type == null ? TraceArtifactType.CUSTOM_FILE : type;
+        Map<String, String> metadata = new LinkedHashMap<>();
+        metadata.put(STATUS, status.name());
+        if (reason != null && !reason.isBlank()) metadata.put(STATUS_REASON, reason);
+        return new TraceArtifact(name, effectiveType, "", "",
+                effectiveType == TraceArtifactType.SCREENSHOT ? "image/png" : "", Instant.now(), metadata);
+    }
+
     static TraceArtifact of(String name,
                             TraceArtifactType type,
                             String path,
@@ -88,6 +132,93 @@ public final class TraceArtifact {
         Map<String, String> copy = new LinkedHashMap<>(metadata);
         copy.put(key, value);
         return new TraceArtifact(name, type, path, url, mediaType, createdAt, copy);
+    }
+
+    /**
+     * Returns a copy with the given publication status and reason.
+     *
+     * @since 0.7.1
+     */
+    public TraceArtifact withStatus(TraceArtifactStatus status, String reason) {
+        Objects.requireNonNull(status, "status must not be null");
+        Map<String, String> copy = new LinkedHashMap<>(metadata);
+        copy.put(STATUS, status.name());
+        if (reason == null || reason.isBlank()) copy.remove(STATUS_REASON);
+        else copy.put(STATUS_REASON, reason);
+        return new TraceArtifact(name, type, path, url, mediaType, createdAt, copy);
+    }
+
+    /**
+     * Returns the unique artifact identifier, or an empty string before the artifact is attached to a session.
+     *
+     * @since 0.7.1
+     */
+    public String id() {
+        return metadata.getOrDefault(ID, "");
+    }
+
+    /**
+     * Returns the publication status. Artifacts recorded without a status are {@link TraceArtifactStatus#CAPTURED}.
+     *
+     * @since 0.7.1
+     */
+    public TraceArtifactStatus status() {
+        String value = metadata.get(STATUS);
+        if (value == null || value.isBlank()) return TraceArtifactStatus.CAPTURED;
+        try {
+            return TraceArtifactStatus.valueOf(value);
+        } catch (IllegalArgumentException unknown) {
+            return TraceArtifactStatus.MISSING;
+        }
+    }
+
+    /**
+     * Returns the explanation of a non-captured status, or an empty string.
+     *
+     * @since 0.7.1
+     */
+    public String statusReason() {
+        return metadata.getOrDefault(STATUS_REASON, "");
+    }
+
+    /**
+     * Returns the artifact purpose, or an empty string when none was recorded.
+     *
+     * @since 0.7.1
+     */
+    public String purpose() {
+        return metadata.getOrDefault(PURPOSE, "");
+    }
+
+    /**
+     * Returns the identifier of the operation or step that produced the artifact, or an empty string.
+     *
+     * @since 0.7.1
+     */
+    public String operationId() {
+        return metadata.getOrDefault(OPERATION_ID, "");
+    }
+
+    /**
+     * Returns the recorded file size in bytes, or {@code -1} when it was not measured.
+     *
+     * @since 0.7.1
+     */
+    public long sizeBytes() {
+        try {
+            return Long.parseLong(metadata.getOrDefault(SIZE_BYTES, "-1"));
+        } catch (NumberFormatException invalid) {
+            return -1L;
+        }
+    }
+
+    /**
+     * Returns the recorded SHA-256 checksum, or an empty string when it was not computed.
+     *
+     * @since 0.7.1
+     */
+    public String sha256() {
+        return metadata.getOrDefault(SHA256, "");
     }
 
     public String name() {

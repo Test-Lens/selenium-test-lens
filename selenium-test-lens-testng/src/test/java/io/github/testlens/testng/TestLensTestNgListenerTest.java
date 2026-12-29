@@ -232,6 +232,36 @@ class TestLensTestNgListenerTest {
         assertEquals(2, Harness.observations.stream().map(o -> o.session.id()).distinct().count());
         assertEquals(Set.of(TraceStatus.FAILED, TraceStatus.PASSED),
                 Harness.observations.stream().map(o -> o.session.metadata().status()).collect(java.util.stream.Collectors.toSet()));
+        // A RetryAnalyzer retry is the next attempt of the same test.
+        assertEquals(1, Harness.observations.stream().map(o -> label(o.session, UiTestLensSession.TEST_ID_LABEL)).distinct().count());
+        assertEquals("1", label(Harness.observations.stream().filter(o -> o.session.metadata().status() == TraceStatus.FAILED)
+                .findFirst().orElseThrow().session, UiTestLensSession.TEST_ATTEMPT_LABEL));
+        assertEquals("2", label(Harness.observations.stream().filter(o -> o.session.metadata().status() == TraceStatus.PASSED)
+                .findFirst().orElseThrow().session, UiTestLensSession.TEST_ATTEMPT_LABEL));
+    }
+
+    @Test
+    void dataProviderRowsAndRepeatedInvocationsAreTestsOfTheirOwnNotAttempts() {
+        run(SequentialDataFixture.class);
+        assertTrue(Harness.observations.size() > 1);
+        assertEquals(Harness.observations.size(), Harness.observations.stream()
+                .map(o -> label(o.session, UiTestLensSession.TEST_ID_LABEL)).distinct().count(), "one test per data row");
+        assertTrue(Harness.observations.stream().allMatch(o -> label(o.session, UiTestLensSession.TEST_ID_LABEL).contains(" [data set ")
+                && label(o.session, UiTestLensSession.TEST_ATTEMPT_LABEL).equals("1")));
+        assertTrue(Harness.observations.stream().noneMatch(o -> label(o.session, UiTestLensSession.TEST_ID_LABEL).contains("secret")),
+                "parameter values are not part of the test identity");
+
+        Harness.reset();
+        run(CustomFactoryFixture.class);
+        assertEquals(2, Harness.observations.size());
+        assertEquals(2, Harness.observations.stream().map(o -> label(o.session, UiTestLensSession.TEST_ID_LABEL)).distinct().count(),
+                "an invocationCount repetition that follows a finished run is not a retry of it");
+        assertTrue(Harness.observations.stream().allMatch(o -> label(o.session, UiTestLensSession.TEST_ID_LABEL).contains(" [invocation ")
+                && label(o.session, UiTestLensSession.TEST_ATTEMPT_LABEL).equals("1")));
+    }
+
+    private static String label(UiTestLensSession session, String name) {
+        return session.metadata().labels().getOrDefault(name, "");
     }
 
     @Test

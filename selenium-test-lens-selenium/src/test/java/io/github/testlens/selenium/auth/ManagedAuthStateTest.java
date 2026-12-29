@@ -376,6 +376,154 @@ class ManagedAuthStateTest {
         assertArrayEquals(before, Files.readAllBytes(path));
     }
 
+    @Test
+    void failedLoginNamesItsStageAndKeepsTheSourceExceptionInTheTrace() {
+        String secret = "S3cret-Pa55-7F3A";
+        io.github.testlens.core.trace.UiTestLensSession session = io.github.testlens.core.trace.UiTestLensSession.start(
+                "LoginTest.loginAfterSmsPassReset", io.github.testlens.core.trace.RetryOutcomePolicy.REPORT_ONLY, 0,
+                io.github.testlens.core.redaction.RedactionPolicy.builder().secret(secret).build());
+        OverlayLogger logger = OverlayLogger.from(UiTestLensLogger.builder()
+                .sink(new io.github.testlens.core.trace.TraceLogSink(session)).build());
+        FakeBrowser browser = new FakeBrowser();
+        String key = "john.smith@example.invalid";
+        Path path = temp.resolve("AUTH_TOKEN_MUST_NOT_APPEAR_8C2B.json");
+        RuntimeException source = new org.openqa.selenium.TimeoutException(
+                "Expected condition failed: waiting for visibility of element located by By.cssSelector: input[type='email']"
+                        + " after typing " + secret, new org.openqa.selenium.NoSuchElementException("no such element"));
+
+        ManagedAuthStateException failure = assertThrows(ManagedAuthStateException.class, () ->
+                new AuthStateManager(browser.driver(), logger).ensure(request(key, path,
+                        driver -> { throw source; }, driver -> AUTHENTICATED)));
+
+        assertEquals(ManagedAuthStateStage.LOGIN, failure.stage());
+        assertEquals(ManagedAuthStateFailureReason.LOGIN_FAILED, failure.reason());
+        assertEquals("Managed auth state login failed", failure.getMessage());
+        assertEquals(source, failure.getCause(), "the wrapper keeps the real exception");
+        assertEquals(Map.of("auth.reason", "LOGIN_FAILED", "auth.stage", "LOGIN"), failure.traceFailureDetails());
+
+        List<io.github.testlens.core.trace.TraceEvent> stages = session.events().stream()
+                .filter(event -> "auth.state.stage".equals(event.attributes().get("action"))).toList();
+        assertEquals(List.of("AUTH_STATE_STAGE_STARTED:LOGIN", "AUTH_STATE_STAGE_FAILED:LOGIN"), stages.stream()
+                .map(event -> event.attributes().get("uiEventType") + ":" + event.attributes().get("metadata.stage")).toList());
+        assertEquals(stages.get(0).attributes().get("metadata.operationId"), stages.get(1).attributes().get("metadata.operationId"));
+        io.github.testlens.core.trace.TraceFailure recorded = stages.get(1).failure();
+        assertEquals(ManagedAuthStateException.class.getName(), recorded.exceptionType());
+        assertEquals("LOGIN", recorded.details().get("auth.stage"));
+        assertEquals("LOGIN_FAILED", recorded.details().get("auth.reason"));
+        assertEquals(List.of(org.openqa.selenium.TimeoutException.class.getName(),
+                        org.openqa.selenium.NoSuchElementException.class.getName()),
+                recorded.causes().stream().map(io.github.testlens.core.trace.TraceFailure.Cause::exceptionType).toList());
+        assertTrue(recorded.causes().get(0).message().contains("waiting for visibility of element located by By.cssSelector"),
+                "the timed-out condition and selector are no longer hidden: " + recorded.causes().get(0).message());
+
+        session.finishFailed(failure);
+        String json = session.exportJson();
+        String html = session.exportHtml();
+        for (String output : List.of(json, html)) {
+            assertFalse(output.contains(secret), "the central redaction policy covers cause messages");
+            assertFalse(output.contains(key), "no auth state key");
+            assertFalse(output.contains("AUTH_TOKEN_MUST_NOT_APPEAR_8C2B"), "no auth state path");
+        }
+        assertTrue(html.contains("Managed Auth State :: Login"));
+        assertTrue(html.contains("<dt>Lifecycle stage</dt>"));
+        assertTrue(html.contains("TimeoutException"));
+        assertTrue(html.contains("ran outside the Lens observability boundary"),
+                "a raw WebDriver wait in the callback is labelled as unobserved instead of being described");
+    }
+
+    @Test
+    void everyLifecycleFailureIsAttributedToTheStageInWhichItHappened() throws Exception {
+        // Session validation after restore.
+        Path validation = temp.resolve("stage-validation.json");
+        existingState("valid").save(validation);
+        assertStage(ManagedAuthStateStage.SESSION_VALIDATION, ManagedAuthStateFailureReason.VALIDATION_FAILED,
+                List.of("RESTORE:PASSED", "SESSION_VALIDATION:FAILED"), new FakeBrowser(), (manager, browser) ->
+                        manager.ensure(request("validation", validation, driver -> browser.login(),
+                                driver -> { throw new IllegalStateException("validator bug"); })));
+
+        Path inconclusive = temp.resolve("stage-inconclusive.json");
+        existingState("valid").save(inconclusive);
+        assertStage(ManagedAuthStateStage.SESSION_VALIDATION, ManagedAuthStateFailureReason.VALIDATION_INCONCLUSIVE,
+                List.of("RESTORE:PASSED", "SESSION_VALIDATION:FAILED"), new FakeBrowser(), (manager, browser) ->
+                        manager.ensure(request("inconclusive", inconclusive, driver -> browser.login(), driver -> INCONCLUSIVE)));
+
+        // Recovery: the restored session is rejected and the browser state cannot be cleared.
+        Path recovery = temp.resolve("stage-recovery.json");
+        existingState("expired").save(recovery);
+        assertStage(ManagedAuthStateStage.RECOVERY, ManagedAuthStateFailureReason.BROWSER_STATE_CLEAR_FAILED,
+                List.of("RESTORE:PASSED", "SESSION_VALIDATION:PASSED", "RECOVERY:FAILED"), new FakeBrowser(), (manager, browser) ->
+                        manager.ensure(request("recovery", recovery, driver -> browser.login(), driver -> {
+                            browser.clearFailure = new RuntimeException("storage unavailable");
+                            return UNAUTHENTICATED;
+                        })));
+
+        // Re-login after a rejected session.
+        Path relogin = temp.resolve("stage-relogin.json");
+        existingState("expired").save(relogin);
+        assertStage(ManagedAuthStateStage.RELOGIN, ManagedAuthStateFailureReason.LOGIN_FAILED,
+                List.of("RESTORE:PASSED", "SESSION_VALIDATION:PASSED", "RECOVERY:PASSED", "RELOGIN:FAILED"), new FakeBrowser(),
+                (manager, browser) -> manager.ensure(request("relogin", relogin,
+                        driver -> { throw new IllegalStateException("form not ready"); }, driver -> UNAUTHENTICATED)));
+
+        // Validation after a first login.
+        assertStage(ManagedAuthStateStage.LOGIN_VALIDATION, ManagedAuthStateFailureReason.LOGIN_DID_NOT_AUTHENTICATE,
+                List.of("LOGIN:PASSED", "LOGIN_VALIDATION:FAILED"), new FakeBrowser(), (manager, browser) ->
+                        manager.ensure(request("login-validation", temp.resolve("stage-login-validation.json"),
+                                driver -> browser.login(), driver -> UNAUTHENTICATED)));
+
+        // Capturing the state.
+        FakeBrowser capturing = new FakeBrowser();
+        assertStage(ManagedAuthStateStage.CAPTURE, ManagedAuthStateFailureReason.CAPTURE_FAILED,
+                List.of("LOGIN:PASSED", "LOGIN_VALIDATION:PASSED", "CAPTURE:FAILED"), capturing, (manager, browser) ->
+                        manager.ensure(request("capture", temp.resolve("stage-capture.json"), driver -> {
+                            browser.login();
+                            browser.captureFailure = new RuntimeException("capture failed");
+                        }, driver -> AUTHENTICATED)));
+    }
+
+    @Test
+    void failedSaveIsAttributedToThePersistStage() {
+        List<UiTestLensLogEntry> events = new ArrayList<>();
+        OverlayLogger logger = OverlayLogger.from(UiTestLensLogger.builder().sink(events::add).build());
+        FakeBrowser browser = new FakeBrowser();
+        AuthStateStore failing = new AuthStateStore() {
+            @Override void atomicReplace(Path target, AuthState state) {
+                throw new ManagedAuthStateException(ManagedAuthStateFailureReason.PERSIST_FAILED,
+                        "Managed auth state persistence failed");
+            }
+        };
+        AuthStateManager manager = new AuthStateManager(browser.driver(), logger, failing,
+                new AuthStateLockManager(), new AuthStateRegistrationRegistry());
+
+        ManagedAuthStateException failure = assertThrows(ManagedAuthStateException.class, () ->
+                manager.ensure(request("persist", temp.resolve("stage-persist.json"), driver -> browser.login(), driver -> AUTHENTICATED)));
+
+        assertEquals(ManagedAuthStateStage.PERSIST, failure.stage());
+        assertEquals(List.of("LOGIN:PASSED", "LOGIN_VALIDATION:PASSED", "CAPTURE:PASSED", "PERSIST:FAILED"), terminalStages(events));
+    }
+
+    private interface LifecycleCall {
+        void run(AuthStateManager manager, FakeBrowser browser);
+    }
+
+    private void assertStage(ManagedAuthStateStage stage, ManagedAuthStateFailureReason reason, List<String> expectedStages,
+                             FakeBrowser browser, LifecycleCall call) {
+        List<UiTestLensLogEntry> events = new ArrayList<>();
+        OverlayLogger logger = OverlayLogger.from(UiTestLensLogger.builder().sink(events::add).build());
+        AuthStateManager manager = new AuthStateManager(browser.driver(), logger);
+        ManagedAuthStateException failure = assertThrows(ManagedAuthStateException.class, () -> call.run(manager, browser));
+        assertEquals(stage, failure.stage(), "stage of " + reason);
+        assertEquals(reason, failure.reason());
+        assertEquals(expectedStages, terminalStages(events), "each stage is reported once, in order, and only the failing one fails");
+    }
+
+    private static List<String> terminalStages(List<UiTestLensLogEntry> events) {
+        return events.stream()
+                .filter(event -> event.eventType() == UiTestLensEventType.AUTH_STATE_STAGE_PASSED
+                        || event.eventType() == UiTestLensEventType.AUTH_STATE_STAGE_FAILED)
+                .map(event -> event.metadata().get("stage") + ":" + event.status().name()).toList();
+    }
+
     private AuthStateManager manager(FakeBrowser browser) { return manager(browser, new AuthStateStore()); }
     private AuthStateManager manager(FakeBrowser browser, AuthStateStore store) {
         return new AuthStateManager(browser.driver(), OverlayLogger.noop(), store,

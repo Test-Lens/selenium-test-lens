@@ -79,12 +79,126 @@ class ScreenshotCaptureTest {
         assertTrue(result.message().contains("no UiTestLensSession"));
     }
 
+    @Test
+    void capturedArtifactCarriesIdentityPurposeOperationAndVerifiedSize() throws Exception {
+        Path source = tempDir.resolve("source.png");
+        writePng(source, 3, 2);
+        UiTestLensSession session = UiTestLensSession.start("Checkout");
+        ScreenshotCaptureResult result = new ScreenshotCapture(new FakeScreenshotDriver(source), VisualRedactionOptions.disabled())
+                .capture("Failed step", ScreenshotCaptureOptions.builder().outputDirectory(tempDir.resolve("screens"))
+                        .includeTimestamp(false).purpose("failed-step").operationId("op-7").build(), session);
+
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.CAPTURED, result.artifactStatus());
+        io.github.testlens.core.trace.TraceArtifact artifact = session.artifacts().get(0);
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.CAPTURED, artifact.status());
+        assertFalse(artifact.id().isBlank(), "every artifact has an id");
+        assertEquals("failed-step", artifact.purpose());
+        assertEquals("op-7", artifact.operationId());
+        assertEquals(session.id(), artifact.metadata().get(io.github.testlens.core.trace.TraceArtifact.SESSION_ID));
+        assertEquals(Files.size(result.path()), artifact.sizeBytes(), "the recorded size is the size of the written file");
+    }
+
+    @Test
+    void failedCaptureLeavesAnArtifactRecordWithAReasonAndNoFile() throws Exception {
+        UiTestLensSession session = UiTestLensSession.start("Checkout");
+        FakeScreenshotDriver driver = new FakeScreenshotDriver(tempDir.resolve("source.png")) {
+            @Override
+            public <X> X getScreenshotAs(OutputType<X> target) {
+                throw new org.openqa.selenium.WebDriverException("browser window was closed");
+            }
+        };
+        Path screens = tempDir.resolve("screens");
+        ScreenshotCaptureResult result = new ScreenshotCapture(driver, VisualRedactionOptions.disabled())
+                .capture("Failure", ScreenshotCaptureOptions.builder().outputDirectory(screens).includeTimestamp(false).build(), session);
+
+        assertEquals(ScreenshotCaptureStatus.FAILED, result.status());
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.CAPTURE_FAILED, result.artifactStatus());
+        assertEquals(1, session.artifacts().size(), "the failure is recorded instead of leaving nothing behind");
+        io.github.testlens.core.trace.TraceArtifact artifact = session.artifacts().get(0);
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.CAPTURE_FAILED, artifact.status());
+        assertFalse(artifact.statusReason().isBlank());
+        assertTrue(artifact.path() == null || artifact.path().isBlank(), "no path is recorded for a file that was never written");
+        try (var files = Files.exists(screens) ? Files.list(screens) : java.util.stream.Stream.<Path>empty()) {
+            assertEquals(0, files.count(), "no partial file is left behind");
+        }
+        session.finishFailed(new AssertionError("failed"));
+        String html = session.exportHtml();
+        assertTrue(html.contains("data-artifact-status=\"CAPTURE_FAILED\""));
+        assertFalse(html.contains("<img src=\"Failure"), "an uncaptured screenshot is never linked");
+    }
+
+    @Test
+    void failedWriteIsDistinguishedFromAFailedCapture() throws Exception {
+        Path source = tempDir.resolve("source.png");
+        writePng(source, 2, 2);
+        Path blocker = tempDir.resolve("not-a-directory");
+        Files.writeString(blocker, "x");
+        UiTestLensSession session = UiTestLensSession.start("Checkout");
+        FakeScreenshotDriver driver = new FakeScreenshotDriver(source);
+
+        ScreenshotCaptureResult result = new ScreenshotCapture(driver, VisualRedactionOptions.disabled())
+                .capture("Failure", ScreenshotCaptureOptions.builder().outputDirectory(blocker.resolve("screens"))
+                        .includeTimestamp(false).build(), session);
+
+        assertEquals(ScreenshotCaptureStatus.FAILED, result.status());
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.WRITE_FAILED, result.artifactStatus());
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.WRITE_FAILED, session.artifacts().get(0).status());
+        assertFalse(session.exportJson().contains(tempDir.toString().replace("\\", "\\\\")),
+                "the unavailable artifact does not record a machine path");
+    }
+
+    @Test
+    void attachToSessionDisabledRecordsNothingEvenWhenCaptureFails() {
+        UiTestLensSession session = UiTestLensSession.start("Checkout");
+        ScreenshotCaptureResult result = new ScreenshotCapture(new UnsupportedDriver())
+                .capture("Failure", ScreenshotCaptureOptions.builder().outputDirectory(tempDir).attachToSession(false).build(), session);
+
+        assertEquals(ScreenshotCaptureStatus.FAILED, result.status());
+        assertTrue(session.artifacts().isEmpty(), "the caller opted out of attaching artifacts");
+    }
+
+    @Test
+    void parallelCapturesWithTheSameNameNeverOverwriteEachOther() throws Exception {
+        int threads = 12;
+        Path screens = tempDir.resolve("shared screens");
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch start = new java.util.concurrent.CountDownLatch(1);
+        try {
+            List<java.util.concurrent.Future<ScreenshotCaptureResult>> futures = new java.util.ArrayList<>();
+            for (int index = 0; index < threads; index++) {
+                int width = index + 1;
+                Path source = tempDir.resolve("source-" + width + ".png");
+                writePng(source, width, 1);
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    return new ScreenshotCapture(new FakeScreenshotDriver(source), VisualRedactionOptions.disabled())
+                            .capture("failure", ScreenshotCaptureOptions.builder().outputDirectory(screens)
+                                    .fileNamePrefix("screenshot").includeTimestamp(false).build(), UiTestLensSession.start("t" + width));
+                }));
+            }
+            start.countDown();
+            Set<Path> paths = new java.util.HashSet<>();
+            for (int index = 0; index < threads; index++) {
+                ScreenshotCaptureResult result = futures.get(index).get(30, java.util.concurrent.TimeUnit.SECONDS);
+                assertEquals(ScreenshotCaptureStatus.CAPTURED, result.status(), result.message());
+                assertTrue(paths.add(result.path()), "two captures were given the same file: " + result.path());
+                assertEquals(index + 1, ImageIO.read(result.path().toFile()).getWidth(),
+                        "each test keeps its own screenshot, not another test's");
+            }
+            try (var files = Files.list(screens)) {
+                assertEquals(threads, files.filter(path -> path.toString().endsWith(".png")).count(), "no temporary files remain");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     private static void writePng(Path path, int width, int height) throws Exception {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         ImageIO.write(image, "png", path.toFile());
     }
 
-    private static final class FakeScreenshotDriver extends UnsupportedDriver implements TakesScreenshot {
+    private static class FakeScreenshotDriver extends UnsupportedDriver implements TakesScreenshot {
         private final Path source;
         private int screenshotCalls;
 

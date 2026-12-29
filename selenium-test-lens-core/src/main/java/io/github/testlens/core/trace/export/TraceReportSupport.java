@@ -110,7 +110,9 @@ public final class TraceReportSupport {
         if (session == null) {
             return 0;
         }
-        return session.artifacts().stream().filter(artifact -> artifact.type() == TraceArtifactType.SCREENSHOT).count();
+        // A record of a screenshot that was not produced is not a screenshot.
+        return session.artifacts().stream().filter(artifact -> artifact.type() == TraceArtifactType.SCREENSHOT
+                && artifact.status() == io.github.testlens.core.trace.TraceArtifactStatus.CAPTURED).count();
     }
 
     public static long screenshotCount(List<UiTestLensSession> sessions) {

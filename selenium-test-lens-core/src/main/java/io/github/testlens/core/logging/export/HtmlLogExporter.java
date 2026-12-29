@@ -111,7 +111,8 @@ public final class HtmlLogExporter implements UiTestLensLogExporter {
             TraceFailure failure = TraceFailure.from(entry.throwable(), true);
             String provenance = entry.metadata().get("exceptionType");
             if (provenance != null && !provenance.isBlank()) {
-                failure = new TraceFailure(failure.message(), provenance, failure.stackTrace(), failure.details());
+                failure = new TraceFailure(failure.message(), provenance, failure.stackTrace(), failure.details(),
+                        failure.causes());
             }
             builder.failure(failure);
         }

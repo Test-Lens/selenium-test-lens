@@ -49,9 +49,15 @@ class ReportRedesignTest {
         assertEquals("Click :: Save :: #save", action.name());
 
         String html = new TraceHtmlExporter().export(session);
-        String stepsTable = html.substring(html.indexOf("id=\"tl-steps-table\""), html.indexOf("</table>", html.indexOf("id=\"tl-steps-table\"")));
-        assertTrue(stepsTable.contains(">2.0 s<"), "a step that takes time never shows 0 ms");
-        assertFalse(stepsTable.contains(">0 ms<"));
+        int flowStart = html.indexOf("<section class=\"tl-panel tl-steps-panel tl-flow\" data-flow");
+        assertTrue(flowStart >= 0, "the test flow is the main section");
+        String flow = html.substring(flowStart, html.indexOf("</section>", flowStart));
+        assertTrue(flow.contains(">2.0 s<"), "a step that takes time never shows 0 ms");
+        assertFalse(flow.contains(">0 ms<"));
+        assertEquals(1, count(flow, "data-kind=\"step\""), "one node per step");
+        assertEquals(1, count(flow, "data-kind=\"action\""), "one node per operation, nested in its step");
+        assertTrue(flow.indexOf("data-kind=\"step\"") < flow.indexOf("data-kind=\"action\""));
+        assertTrue(flow.contains("<span class=\"tl-counter\">1 operation</span>"), "the step line counts its operations");
         double width = model.widthPercent(steps.get(0));
         double expected = 2_000d * 100d / model.total.toMillis();
         assertEquals(expected, width, 0.01, "bar width matches the measured duration on the session axis");
@@ -89,7 +95,9 @@ class ReportRedesignTest {
         assertEquals("POST /api/orders → 500", explanation.failedRequest.networkName());
         assertTrue(explanation.sentencePlain.startsWith("Order confirmation never became visible within 5.0 s."),
                 explanation.sentencePlain);
-        assertTrue(explanation.sentencePlain.contains("During the same step, POST /api/orders returned 500."));
+        assertFalse(explanation.sentencePlain.contains("POST /api/orders"),
+                "the headline describes the failed operation; a request seen in the same step is context, not the headline");
+        assertEquals(FailureExplanation.NetworkRelation.TIME_CORRELATION, explanation.relation);
         assertFalse(explanation.sentencePlain.toLowerCase(java.util.Locale.ROOT).contains("because"),
                 "a time-correlated request is never presented as the cause");
 
@@ -97,6 +105,8 @@ class ReportRedesignTest {
         assertTrue(html.contains("Why it failed"));
         assertTrue(html.contains("First failed request"));
         assertTrue(html.contains("Time correlation only, not a confirmed cause."));
+        assertTrue(html.indexOf("<dt>Failed assertion</dt>") < html.indexOf("<dt>First failed request</dt>"),
+                "the failed operation is described before any network observation");
         assertTrue(html.contains("Copy failure summary"));
         assertTrue(html.contains("<pre id=\"tl-copy-text\" hidden>"));
         assertFalse(html.contains("Final Failure Summary"), "no competing failure panel");
@@ -111,9 +121,9 @@ class ReportRedesignTest {
         assertTrue(exporter.export(session, TraceHtmlExportOptions.builder().title("Nightly").build()).contains("<title>Nightly</title>"));
         assertTrue(defaults.contains("Raw JSON"));
         assertFalse(exporter.export(session, TraceHtmlExportOptions.builder().includeJsonPayload(false).build()).contains("Raw JSON"));
-        assertTrue(defaults.contains("<details class=\"tl-attrs\">"));
-        assertFalse(exporter.export(session, TraceHtmlExportOptions.builder().includeAttributes(false).build()).contains("<details class=\"tl-attrs\">"));
-        assertFalse(exporter.export(session, TraceHtmlExportOptions.builder().compactTimeline(true).build()).contains("<details class=\"tl-attrs\">"));
+        assertTrue(defaults.contains("<details class=\"tl-diag\" data-diag=\"attributes\">"));
+        assertFalse(exporter.export(session, TraceHtmlExportOptions.builder().includeAttributes(false).build()).contains("<details class=\"tl-diag\" data-diag=\"attributes\">"));
+        assertFalse(exporter.export(session, TraceHtmlExportOptions.builder().compactTimeline(true).build()).contains("<details class=\"tl-diag\" data-diag=\"attributes\">"));
         assertTrue(defaults.contains("<h2>Failure summary</h2>") == TraceHtmlExportOptions.defaults().includeFailureSummary());
         assertFalse(exporter.export(session, TraceHtmlExportOptions.builder().includeFailureSummary(false).build()).contains("<h2>Failure summary</h2>"));
         assertTrue(exporter.export(session, TraceHtmlExportOptions.builder().includeEventTypeSummary(true).build()).contains("Event type summary"));
@@ -147,12 +157,14 @@ class ReportRedesignTest {
         assertTrue(preview.contains("<img src=\"shot.png\""), "preview shows images");
         assertFalse(links.contains("<img src=\"shot.png\""), "no inline images without preview");
         assertTrue(links.contains("<ul class=\"tl-gallery-links\">"), "screenshots are listed as links instead");
-        assertFalse(links.contains("tl-row-thumb\" src"));
+        assertFalse(links.contains("src=\"shot.png\""), "the screenshot is not rendered anywhere without preview");
 
+        String collapsedStep = "data-kind=\"step\" data-failed=\"false\" data-retried=\"false\" data-search=\"open shop\"><details>";
+        String openStep = "data-kind=\"step\" data-failed=\"false\" data-retried=\"false\" data-search=\"open shop\"><details open>";
         assertTrue(exporter.export(session, TraceHtmlExportOptions.builder().collapsePassedEvents(true).build())
-                .contains("data-collapsed=\"true\""), "passed steps start collapsed");
-        assertFalse(exporter.export(session, TraceHtmlExportOptions.builder().collapsePassedEvents(false).build())
-                .contains("data-collapsed=\"true\""));
+                .contains(collapsedStep), "passed steps start collapsed");
+        assertTrue(exporter.export(session, TraceHtmlExportOptions.builder().collapsePassedEvents(false).build())
+                .contains(openStep), "passed steps of a passed test stay open when not collapsed");
 
         assertTrue(exporter.export(session, TraceHtmlExportOptions.builder().includeDurationSummary(true).build())
                 .contains("Total event duration"));
@@ -189,13 +201,17 @@ class ReportRedesignTest {
         String html = Files.readString(report);
         assertTrue(html.contains("id=\"tl-gallery-title\">Screenshots</h2>"), "gallery for a passed test with screenshots");
         assertTrue(html.contains("<img src=\"product-list.png\""));
-        assertTrue(html.contains("class=\"tl-row-thumb\""), "the step row carries a thumbnail");
+        int stepNode = html.indexOf("data-kind=\"step\"");
+        int stepShots = html.indexOf("<details class=\"tl-diag\" data-diag=\"artifacts\"><summary>Screenshots <span class=\"tl-diag-count\">1</span>", stepNode);
+        assertTrue(stepNode >= 0 && stepShots > stepNode, "the step carries its screenshot in a Screenshots accordion");
+        assertTrue(html.indexOf("<img src=\"product-list.png\"", stepShots) > stepShots, "with a thumbnail");
 
         UiTestLensSession plain = UiTestLensSession.start("Without screenshots");
         plain.finishPassed();
         String plainHtml = new TraceHtmlExporter().export(plain);
         assertFalse(plainHtml.contains("tl-gallery-title"));
-        assertFalse(plainHtml.contains("tl-row-thumb\" src"));
+        assertFalse(plainHtml.contains("data-diag=\"artifacts\""));
+        assertFalse(plainHtml.contains("<img src="), "no screenshot is rendered when none was recorded");
         assertTrue(plainHtml.contains("Passed</span>"));
     }
 
@@ -312,8 +328,12 @@ class ReportRedesignTest {
         }
         session.finishPassed();
         String html = new TraceHtmlExporter().export(session);
-        assertEquals(1, count(html, "<span class=\"tl-op-name\">GET /case/redirect → 302</span>"), "the redirect hop has its own row");
-        assertEquals(1, count(html, "<span class=\"tl-op-name\">GET /case/final → 200</span>"), "the final hop has its own row");
+        assertEquals(1, count(html, "<code>GET /case/redirect</code> <span class=\"tl-status passed\">302</span>"),
+                "the redirect hop is stored once, as its own entry");
+        assertEquals(1, count(html, "<code>GET /case/final</code> <span class=\"tl-status passed\">200</span>"),
+                "the final hop is stored once, as its own entry");
+        assertEquals(2, count(html, "<tr id=\"tl-tel-"), "the session telemetry view indexes both hops");
+        assertTrue(html.contains("Background / Unassigned events"), "requests outside every step are not attributed to one");
     }
 
     private static int count(String text, String needle) {

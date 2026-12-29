@@ -112,7 +112,7 @@ class ReportSamplesIT {
     }
 
     @Test
-    @Order(8)
+    @Order(20)
     void suiteReportAndScreenshots() throws IOException {
         TraceHtmlExporter exporter = new TraceHtmlExporter();
         for (HtmlReportTheme theme : HtmlReportTheme.values()) {
@@ -278,6 +278,210 @@ class ReportSamplesIT {
         }
     }
 
+    static final int MANY_REQUESTS = 400;
+
+    @Test
+    @Order(8)
+    void failedManagedAuthStateLoginObservedByLens() throws IOException {
+        WebDriver driver = BrowserTestHarness.createBiDiDriver();
+        try {
+            TestLens lens = lens(driver, "auth-lens", true);
+            UiTestLensSession session = lens.startSession("LoginTest.loginAfterSmsPassReset");
+            session.describeAttempt("LoginTest#loginAfterSmsPassReset", 1);
+            lens.network().start(NetworkDiagnosticsOptions.builder().captureMode(NetworkCaptureMode.BIDI).build());
+            driver.get(baseUrl + "/shop?promo=off");
+            io.github.testlens.selenium.auth.AuthStateRequest request = io.github.testlens.selenium.auth.AuthStateRequest.builder()
+                    .key("sample-user").path(ROOT.resolve("auth-lens").resolve("state").resolve("sample-user.json"))
+                    .login(webDriver -> {
+                        webDriver.get(baseUrl + "/login");
+                        lens.step("Logowanie: form-ready", () -> lens.locator(By.cssSelector("input[type='email']"), "Email")
+                                .waitUntilVisible(Duration.ofSeconds(2)));
+                    })
+                    .validate(webDriver -> io.github.testlens.selenium.auth.AuthStateValidation.UNAUTHENTICATED).build();
+            io.github.testlens.selenium.auth.ManagedAuthStateException failure = assertThrows(
+                    io.github.testlens.selenium.auth.ManagedAuthStateException.class, () -> lens.authState().ensure(request));
+            String html = Files.readString(lens.finishFailed(failure).htmlReport());
+
+            org.junit.jupiter.api.Assertions.assertEquals(io.github.testlens.selenium.auth.ManagedAuthStateStage.LOGIN, failure.stage());
+            String why = html.substring(html.indexOf("id=\"tl-why\""), html.indexOf("</section>", html.indexOf("id=\"tl-why\"")));
+            // What the test tried, on which element, what it expected, what was observed and why it failed.
+            for (String expected : List.of("<dt>Lifecycle stage</dt>", "Managed Auth State &middot; LOGIN", "<dt>Action</dt><dd><code>waitUntilVisible</code>",
+                    "By.cssSelector: input[type=&#39;email&#39;]", "<dt>Expected</dt><dd>element visible</dd>", "<dt>Timeout</dt><dd>2000 ms</dd>",
+                    "<dt>Outcome</dt><dd>TIMEOUT</dd>", "Element present, not visible", "TimeoutException", "Logowanie: form-ready")) {
+                assertTrue(why.replace("·", "&middot;").contains(expected), "the Why panel shows " + expected + "\n" + why);
+            }
+            assertTrue(html.contains("GET /css"), "the failed stylesheet request is still reported");
+            assertTrue(html.contains("not a confirmed cause"), "and it is not presented as the cause");
+            assertTrue(!why.contains("During the same step"), "the headline does not blame the request");
+            assertTrue(why.indexOf("<dt>Action</dt>") < why.indexOf("GET /css") || !why.contains("GET /css"),
+                    "the operation is explained before any network observation");
+            keep(session, "auth-lens");
+        } finally {
+            driver.quit();
+        }
+    }
+
+    @Test
+    @Order(9)
+    void failedManagedAuthStateLoginThroughRawWebDriver() throws IOException {
+        WebDriver driver = BrowserTestHarness.createBiDiDriver();
+        try {
+            TestLens lens = lens(driver, "auth-raw", true);
+            UiTestLensSession session = lens.startSession("LoginTest.loginWithRawWebDriverWait");
+            session.describeAttempt("LoginTest#loginWithRawWebDriverWait", 1);
+            lens.network().start(NetworkDiagnosticsOptions.builder().captureMode(NetworkCaptureMode.BIDI).build());
+            driver.get(baseUrl + "/shop?promo=off");
+            io.github.testlens.selenium.auth.AuthStateRequest request = io.github.testlens.selenium.auth.AuthStateRequest.builder()
+                    .key("sample-user-raw").path(ROOT.resolve("auth-raw").resolve("state").resolve("sample-user.json"))
+                    .login(webDriver -> {
+                        webDriver.get(baseUrl + "/login");
+                        // The project's own Selenium code: Test Lens does not observe this wait.
+                        new org.openqa.selenium.support.ui.WebDriverWait(webDriver, Duration.ofSeconds(2))
+                                .until(org.openqa.selenium.support.ui.ExpectedConditions
+                                        .visibilityOfElementLocated(By.cssSelector("input[type='email']")));
+                    })
+                    .validate(webDriver -> io.github.testlens.selenium.auth.AuthStateValidation.UNAUTHENTICATED).build();
+            io.github.testlens.selenium.auth.ManagedAuthStateException failure = assertThrows(
+                    io.github.testlens.selenium.auth.ManagedAuthStateException.class, () -> lens.authState().ensure(request));
+            String html = Files.readString(lens.finishFailed(failure).htmlReport());
+
+            assertTrue(html.contains("<dt>Lifecycle stage</dt>"));
+            assertTrue(html.contains("TimeoutException"), "the real exception is named");
+            assertTrue(html.contains("waiting for visibility of element located by By.cssSelector: input[type="),
+                    "the condition and selector come from the source exception");
+            assertTrue(html.contains("ran outside the Lens observability boundary"), "the report says what Lens did not observe");
+            assertTrue(!html.contains("<dt>Last observed state</dt>"), "no element state is invented for an unobserved wait");
+            keep(session, "auth-raw");
+        } finally {
+            driver.quit();
+        }
+    }
+
+    @Test
+    @Order(10)
+    void retriedTestWithTwoAttempts() {
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            WebDriver driver = BrowserTestHarness.createDriver();
+            try {
+                String scenario = "attempt-" + attempt;
+                TestLens lens = lens(driver, scenario, attempt == 1);
+                UiTestLensSession session = lens.startSession("CatalogTest.listsAllProducts");
+                session.describeAttempt("CatalogTest#listsAllProducts", attempt);
+                int required = attempt == 1 ? 5 : 2;
+                Throwable failure = null;
+                try {
+                    lens.step("Open shop", () -> {
+                        driver.get(baseUrl + "/shop?promo=off");
+                        lens.expect(By.id("products"), "Product list").toBeVisible();
+                    });
+                    // The per-call timeout: one second for this wait only, the locator default stays at four.
+                    lens.step("Count products", () -> lens.locator(By.cssSelector(".product-card"), "Product cards")
+                            .waitUntilCountAtLeast(required, Duration.ofSeconds(1)));
+                } catch (Throwable expected) {
+                    failure = expected;
+                }
+                if (attempt == 1) {
+                    assertNotNull(failure, "the first attempt must fail on the missing products");
+                    String html = lens.finishFailed(failure).session().exportHtml();
+                    assertTrue(html.contains("<dt>Action</dt><dd><code>waitUntilCountAtLeast</code>"));
+                    assertTrue(html.contains("<dt>Timeout</dt><dd>1000 ms</dd>"), "the applied timeout is the per-call one");
+                    assertTrue(html.contains("matched elements: 2"), "the number of matches is reported");
+                } else {
+                    org.junit.jupiter.api.Assertions.assertNull(failure, "the second attempt passes");
+                    lens.finishPassed();
+                }
+                keep(session, scenario);
+            } finally {
+                driver.quit();
+            }
+        }
+    }
+
+    @Test
+    @Order(11)
+    void parallelTestsKeepTheirOwnEvidence() throws Exception {
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.CountDownLatch together = new java.util.concurrent.CountDownLatch(2);
+            List<java.util.concurrent.Future<io.github.testlens.TestLensFinalizationResult>> runs = new ArrayList<>();
+            for (String side : List.of("left", "right")) {
+                runs.add(pool.submit(() -> {
+                    WebDriver driver = BrowserTestHarness.createDriver();
+                    try {
+                        String scenario = "parallel-" + side;
+                        TestLens lens = lens(driver, scenario, true);
+                        UiTestLensSession session = lens.startSession("ParallelTest." + side);
+                        session.describeAttempt("ParallelTest#" + side, 1);
+                        together.countDown();
+                        together.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                        Throwable failure = null;
+                        try {
+                            lens.step("Open sign-in (" + side + ")", () -> {
+                                driver.get(baseUrl + "/login?who=" + side);
+                                lens.expect(By.tagName("h1"), "Heading").toHaveText("Sign in " + side);
+                            });
+                            lens.step("Submit (" + side + ")", () -> lens.locator(By.id("submit"), "Sign in")
+                                    .waitUntilClickable(Duration.ofMillis(800)));
+                        } catch (Throwable expected) {
+                            failure = expected;
+                        }
+                        assertNotNull(failure, "the disabled button is never clickable");
+                        io.github.testlens.TestLensFinalizationResult result = lens.finishFailed(failure);
+                        keep(session, scenario);
+                        return result;
+                    } finally {
+                        driver.quit();
+                    }
+                }));
+            }
+            java.util.Set<String> screenshots = new java.util.HashSet<>();
+            for (int index = 0; index < runs.size(); index++) {
+                String side = index == 0 ? "left" : "right";
+                io.github.testlens.TestLensFinalizationResult result = runs.get(index).get(3, java.util.concurrent.TimeUnit.MINUTES);
+                UiTestLensSession session = result.session();
+                assertTrue(session.artifacts().stream().allMatch(artifact -> session.id()
+                        .equals(artifact.metadata().get(io.github.testlens.core.trace.TraceArtifact.SESSION_ID))),
+                        "every artifact belongs to the session that captured it");
+                assertTrue(screenshots.add(result.failureScreenshot().toAbsolutePath().toString()), "each test has its own screenshot file");
+                String html = Files.readString(result.htmlReport());
+                assertTrue(html.contains("Submit (" + side + ")"));
+                assertTrue(!html.contains("Submit (" + (index == 0 ? "right" : "left") + ")"), "no step of the other test leaks in");
+                assertTrue(html.contains("Element visible, disabled"), "the last observed state is reported");
+                assertTrue(html.contains("<dt>Timeout</dt><dd>800 ms</dd>"));
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    @Order(12)
+    void passedTestWithManyNetworkEvents() {
+        WebDriver driver = BrowserTestHarness.createBiDiDriver();
+        try {
+            TestLens lens = lens(driver, "many-requests", false);
+            UiTestLensSession session = lens.startSession("DashboardTest.loadsAllWidgets");
+            session.describeAttempt("DashboardTest#loadsAllWidgets", 1);
+            lens.network().start(NetworkDiagnosticsOptions.builder().captureMode(NetworkCaptureMode.BIDI).build());
+            lens.step("Open dashboard", () -> {
+                driver.get(baseUrl + "/many?n=" + MANY_REQUESTS);
+                lens.locator(By.id("done"), "Loaded widgets").waitUntilText(String.valueOf(MANY_REQUESTS), Duration.ofSeconds(30));
+            });
+            lens.step("Check summary", () -> lens.expect(By.id("done"), "Loaded widgets").toHaveText(String.valueOf(MANY_REQUESTS)));
+            // The browser delivers network events asynchronously; finishing stops the capture, so wait until it caught up.
+            new org.openqa.selenium.support.ui.FluentWait<>(lens).withTimeout(Duration.ofSeconds(90)).pollingEvery(Duration.ofMillis(200))
+                    .until(current -> current.network().summary().totalResponses() >= MANY_REQUESTS);
+            lens.finishPassed();
+            io.github.testlens.core.trace.export.TraceHtmlExporter exporter = new TraceHtmlExporter();
+            String html = exporter.export(session);
+            int rows = html.split("<tr id=\"tl-tel-", -1).length - 1;
+            assertTrue(rows >= MANY_REQUESTS, "every request is in session telemetry: " + rows);
+            keep(session, "many-requests");
+        } finally {
+            driver.quit();
+        }
+    }
+
     private static TestLens lens(WebDriver driver, String scenario, boolean bundle) {
         return TestLens.attach(driver, TestLensOptions.builder()
                 .overlayConfig(OverlayConfig.builder().enabled(true).build())
@@ -292,13 +496,44 @@ class ReportSamplesIT {
     }
 
     @Test
-    @Order(9)
+    @Order(21)
     void reportInteractionsWorkInChrome() {
         WebDriver driver = BrowserTestHarness.createDriver();
         try {
+            driver.manage().window().setSize(new org.openqa.selenium.Dimension(1440, 1000));
             ReportInteractions.failedReport(driver, REPORTS.get("failed-light"));
             ReportInteractions.readableWithoutScript(driver, REPORTS.get("failed-dark"));
             ReportInteractions.suiteReport(driver, REPORTS.get("suite-light"));
+
+            // The Managed Auth State failure: cause, operation and screenshot are visible before any click.
+            ReportInteractions.openedFailedReport(driver, REPORTS.get("auth-lens-light"));
+            ReportInteractions.failureScreenshot(driver);
+            ReportInteractions.flowControls(driver, "input[type='email']");
+            ReportInteractions.stepAndTelemetryNavigation(driver);
+            ReportInteractions.openedFailedReport(driver, REPORTS.get("auth-raw-light"));
+            ReportInteractions.failureScreenshot(driver);
+
+            // At a phone width every label and counter of the flow stays inside the page.
+            for (String name : List.of("failed-light", "auth-lens-light", "attempt-2-light")) {
+                org.junit.jupiter.api.Assertions.assertEquals(List.of(), ReportScreenshots.clippedOnPhone(driver, REPORTS.get(name)), name + " at 375 px");
+            }
+            driver.manage().window().setSize(new org.openqa.selenium.Dimension(1440, 1000));
+
+            // Thousands of telemetry rows must not make the report slow to open or to expand.
+            Path many = REPORTS.get("many-requests-light");
+            long opened = System.nanoTime();
+            driver.get(many.toUri().toString());
+            org.openqa.selenium.JavascriptExecutor js = (org.openqa.selenium.JavascriptExecutor) driver;
+            long requests = ((Number) js.executeScript("return document.querySelectorAll('table.tl-telemetry-table tbody tr').length")).longValue();
+            long openMillis = (System.nanoTime() - opened) / 1_000_000L;
+            assertTrue(requests >= MANY_REQUESTS, "telemetry lists every request: " + requests);
+            assertTrue(openMillis < 10_000, "the report with " + requests + " requests opened in " + openMillis + " ms");
+            long expanded = System.nanoTime();
+            driver.findElement(By.cssSelector("[data-flow-action='expand']")).click();
+            js.executeScript("return document.body.offsetHeight");
+            long expandMillis = (System.nanoTime() - expanded) / 1_000_000L;
+            assertTrue(expandMillis < 10_000, "expanding " + requests + " requests took " + expandMillis + " ms");
+            ReportInteractions.stepAndTelemetryNavigation(driver);
         } finally {
             driver.quit();
         }
@@ -359,6 +594,30 @@ class ReportSamplesIT {
                 exchange.getResponseBody().write(body);
                 exchange.close();
             }
+            case "/login" -> send(exchange, 200, page("Sign in", """
+                    <link rel="stylesheet" href="/css">
+                    <h1>Sign in%s</h1>
+                    <form>
+                      <label>Email <input type="email" id="email" style="display:none"></label>
+                      <button id="submit" type="button" disabled>Sign in</button>
+                    </form>""".formatted(query != null && query.startsWith("who=") ? " " + query.substring(4).replaceAll("[^a-z]", "") : "")));
+            case "/css" -> {
+                // The stylesheet request fails: the connection is closed without a response.
+                exchange.getRequestBody().readAllBytes();
+                exchange.close();
+            }
+            case "/many" -> send(exchange, 200, page("Dashboard", """
+                    <h1>Dashboard</h1><p>Loaded <span id="done">0</span> widgets</p>
+                    <script>
+                      const total = Number(new URLSearchParams(location.search).get('n') || 100);
+                      let done = 0;
+                      const next = index => index >= total ? null : fetch('/api/item?i=' + index).then(() => {
+                        document.getElementById('done').textContent = String(++done);
+                        return next(index + 8);
+                      });
+                      for (let lane = 0; lane < 8; lane++) next(lane);
+                    </script>"""));
+            case "/api/item" -> send(exchange, 200, "ok");
             case "/down" -> send(exchange, 503, page("503 Service Unavailable",
                     "<h1>503 Service Unavailable</h1><p>The checkout service is temporarily unavailable.</p>"));
             case "/busy" -> send(exchange, 200, page("Live dashboard", """

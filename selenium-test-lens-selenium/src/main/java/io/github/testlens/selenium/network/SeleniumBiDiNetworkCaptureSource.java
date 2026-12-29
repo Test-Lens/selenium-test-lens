@@ -56,40 +56,96 @@ final class SeleniumBiDiNetworkCaptureSource implements NetworkCaptureSource {
                     "Unable to create Selenium's BiDi Network module", resolved.diagnostics(),
                     "CREATE_NETWORK_MODULE", failure);
         }
+        RegistrationProgress progress = new RegistrationProgress();
         try {
-            return subscribe(network, options, sink, resolved.diagnostics());
+            return subscribe(network, options, sink, resolved.diagnostics(), progress);
         } catch (BiDiCaptureException failure) {
             throw failure;
         } catch (RuntimeException failure) {
-            throw captureFailure(BiDiFailureCategory.PROTOCOL_ERROR,
+            // The module, its listeners and a connection created for it are already released by subscribe().
+            Map<String, String> diagnostics = new LinkedHashMap<>(resolved.diagnostics());
+            diagnostics.put("failedListener", progress.current);
+            diagnostics.put("registeredListeners", String.valueOf(progress.registered));
+            diagnostics.put("listenerCount", String.valueOf(LISTENER_COUNT));
+            throw captureFailure(registrationCategory(failure),
                     "BiDi connection was created but network listener registration failed",
-                    resolved.diagnostics(), "REGISTER_LISTENERS", failure);
+                    diagnostics, "REGISTER_LISTENERS", failure);
         }
     }
 
+    /**
+     * A command that got no answer or a broken connection is a transport failure and may succeed when it is tried
+     * again; an answer that rejects the subscription is a protocol failure and will not.
+     */
+    static BiDiFailureCategory registrationCategory(RuntimeException failure) {
+        int depth = 0;
+        for (Throwable current = failure; current != null && depth < MAX_CAUSE_DEPTH; current = current.getCause(), depth++) {
+            if (current instanceof org.openqa.selenium.NoSuchSessionException) return BiDiFailureCategory.SESSION_CLOSED;
+            if (current instanceof org.openqa.selenium.TimeoutException
+                    || current instanceof java.util.concurrent.TimeoutException
+                    || current instanceof java.io.UncheckedIOException
+                    || current instanceof java.io.IOException
+                    || current instanceof org.openqa.selenium.remote.http.ConnectionFailedException) {
+                return BiDiFailureCategory.TRANSPORT_ERROR;
+            }
+        }
+        return BiDiFailureCategory.PROTOCOL_ERROR;
+    }
+
     static NetworkCaptureSource subscribe(Module network, NetworkDiagnosticsOptions options, NetworkCaptureSink sink) {
-        return subscribe(network, options, sink, Map.of());
+        return subscribe(network, options, sink, Map.of(), new RegistrationProgress());
     }
 
     private static NetworkCaptureSource subscribe(Module network, NetworkDiagnosticsOptions options,
-                                                   NetworkCaptureSink sink, Map<String, String> diagnostics) {
+                                                   NetworkCaptureSink sink, Map<String, String> diagnostics,
+                                                   RegistrationProgress progress) {
+        SeleniumBiDiNetworkCaptureSource created = null;
         try {
             SeleniumBiDiNetworkCaptureSource source = new SeleniumBiDiNetworkCaptureSource(network, diagnostics);
+            created = source;
             network.onFailure(failure -> source.callback(() -> { throw failure; }, sink));
+            progress.next("network.beforeRequestSent");
             network.onBeforeRequestSent(event -> source.callback(() ->
                     source.observeRequest(event, event.getRequest(), "beforeRequestSent", options, sink, true), sink));
+            progress.next("network.responseStarted");
             network.onResponseStarted(event -> source.callback(() ->
                     source.observeRequest(event, event.getRequest(), "responseStarted", options, sink, false), sink));
+            progress.next("network.responseCompleted");
             network.onResponseCompleted(event -> source.callback(() -> {
                 source.observeRequest(event, event.getRequest(), "responseCompleted", options, sink, false);
                 responseCompleted(event, options, sink);
             }, sink));
+            progress.next("network.fetchError");
             network.onFetchError(event -> source.callback(() -> fetchError(event, options, sink), sink));
+            progress.done();
             return source;
         } catch (RuntimeException | LinkageError failure) {
+            // A callback of the listeners that did register can still be in flight; it must not reach the sink, which
+            // the next start attempt shares.
+            if (created != null) created.abandon();
             closeAfterFailure(network, failure);
             if (failure instanceof LinkageError) throw SeleniumBiDiCompatibility.incompatible("Selenium BiDi registration incompatible", failure);
             throw (RuntimeException) failure;
+        }
+    }
+
+    private static final int LISTENER_COUNT = 4;
+    /** Bounds the walk over a cause chain, which an exception can close into a cycle. */
+    private static final int MAX_CAUSE_DEPTH = 16;
+
+    /** Which listener a registration was working on, so a failure names the command that did not complete. */
+    private static final class RegistrationProgress {
+        private String current = "";
+        private int registered = -1;
+
+        void next(String listener) {
+            registered++;
+            current = listener;
+        }
+
+        void done() {
+            registered++;
+            current = "";
         }
     }
 
@@ -111,6 +167,10 @@ final class SeleniumBiDiNetworkCaptureSource implements NetworkCaptureSource {
         } catch (RuntimeException | LinkageError closeFailure) {
             failure.addSuppressed(closeFailure);
         }
+    }
+
+    private synchronized void abandon() {
+        closed = true;
     }
 
     private static void closeAfterFailure(Module network, Throwable failure) {

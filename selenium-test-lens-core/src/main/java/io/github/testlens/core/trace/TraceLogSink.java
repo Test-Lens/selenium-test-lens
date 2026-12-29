@@ -32,7 +32,8 @@ public final class TraceLogSink implements UiTestLensLogSink {
                 .attribute("logLevel", entry.level() == null ? "" : entry.level().name())
                 .attribute("logStatus", entry.status() == null ? "" : entry.status().name())
                 .attribute("action", entry.action() == null ? "" : entry.action())
-                .attribute("step", entry.step() == null ? "" : entry.step());
+                .attribute("step", entry.step() == null ? "" : entry.step())
+                .attribute(TraceEvent.CONTEXT_THREAD, Long.toString(Thread.currentThread().getId()));
         if (recoveryRetry) {
             builder.attribute("retry.kind", entry.metadata().getOrDefault("retryKind", "operation"))
                     .attribute("retry.action", entry.metadata().getOrDefault("retryAction", entry.action()))
@@ -50,7 +51,7 @@ public final class TraceLogSink implements UiTestLensLogSink {
             TraceFailure failure = TraceFailure.from(entry.throwable(), false);
             if (!entry.metadata().getOrDefault("exceptionType", "").isBlank()) {
                 failure = new TraceFailure(failure.message(), entry.metadata().get("exceptionType"),
-                        failure.stackTrace(), failure.details());
+                        failure.stackTrace(), failure.details(), failure.causes());
             }
             builder.failure(failure);
         }

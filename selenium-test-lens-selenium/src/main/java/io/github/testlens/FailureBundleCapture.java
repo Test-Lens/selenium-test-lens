@@ -1,6 +1,10 @@
 package io.github.testlens;
 
 import io.github.testlens.core.trace.TraceArtifact;
+import io.github.testlens.core.trace.TraceArtifactStatus;
+import io.github.testlens.core.trace.TraceArtifactType;
+import io.github.testlens.core.trace.export.TraceHtmlExportOptions;
+import io.github.testlens.core.trace.export.TraceHtmlExporter;
 import io.github.testlens.core.trace.TraceEvent;
 import io.github.testlens.core.trace.TraceEventType;
 import io.github.testlens.core.trace.TraceStatus;
@@ -86,11 +90,13 @@ final class FailureBundleCapture {
         if (!screenshotOnFailure) {
             component("diagnosticScreenshot", "SKIPPED", null, null,
                     "Disabled by screenshotOnFailure=false");
+            absent("diagnosticScreenshot", TraceArtifactStatus.SKIPPED_BY_CONFIGURATION, "Disabled by screenshotOnFailure=false");
             return null;
         }
         if (!options.diagnosticScreenshot()) {
             component("diagnosticScreenshot", "SKIPPED", null, null,
                     "Disabled by failure bundle configuration");
+            absent("diagnosticScreenshot", TraceArtifactStatus.SKIPPED_BY_CONFIGURATION, "Disabled by failure bundle configuration");
             return null;
         }
         return captureScreenshot("diagnosticScreenshot", sessionDirectory.resolve("failure-diagnostic.png"), true);
@@ -100,11 +106,13 @@ final class FailureBundleCapture {
         if (!screenshotOnFailure) {
             component("cleanScreenshot", "SKIPPED", null, null,
                     "Disabled by screenshotOnFailure=false");
+            absent("cleanScreenshot", TraceArtifactStatus.SKIPPED_BY_CONFIGURATION, "Disabled by screenshotOnFailure=false");
             return;
         }
         if (!options.cleanScreenshot()) {
             component("cleanScreenshot", "SKIPPED", null, null,
                     "Disabled by failure bundle configuration");
+            absent("cleanScreenshot", TraceArtifactStatus.SKIPPED_BY_CONFIGURATION, "Disabled by failure bundle configuration");
             return;
         }
         if (!delegate.visualRuntimeTouched()) {
@@ -116,6 +124,7 @@ final class FailureBundleCapture {
             token = delegate.hideDebugArtifactsTemporarily();
         } catch (RuntimeException failure) {
             failed("cleanScreenshot", "Could not hide Test Lens artifacts", failure);
+            absent("cleanScreenshot", TraceArtifactStatus.CAPTURE_FAILED, "Could not hide Test Lens artifacts: " + messageFor(failure));
             return;
         }
         try {
@@ -151,8 +160,101 @@ final class FailureBundleCapture {
         for (String name : COMPONENT_ORDER) {
             if (!components.containsKey(name)) component(name, "SKIPPED", null, null, "Not collected");
         }
+        if (!options.zipArchive()) {
+            writeManifest();
+            return;
+        }
+        // The archive stores the bundle files flat, so it gets its own report whose links match that layout.
+        Map<String, Path> entries = archiveEntries(html);
+        Path archiveReport = html == null ? null : writeArchiveReport(entries);
+        Component sessionReport = components.get("htmlReport");
+        if (archiveReport != null) {
+            entries.put("report.html", archiveReport);
+            Path integrity = archiveReport.resolveSibling("report.manifest.json");
+            if (Files.isRegularFile(integrity, LinkOption.NOFOLLOW_LINKS)) entries.put("report.manifest.json", integrity);
+            components.put("htmlReport", new Component("CAPTURED", "report.html", sizeOf(archiveReport), "text/html", ""));
+        }
         writeManifest();
-        if (options.zipArchive()) createArchive();
+        entries.put("manifest.json", bundleDirectory.resolve("manifest.json"));
+        boolean archived = createArchive(entries);
+        if (archiveReport != null) discardArchiveReport(archiveReport);
+        if (html == null || !archived) return;
+        // Only now does the archive exist, so only now may the session report link it.
+        try {
+            session.exportHtml(html);
+            components.put("htmlReport", new Component("CAPTURED", "report.html", sizeOf(html), "text/html",
+                    sessionReport == null ? "" : sessionReport.message));
+            writeManifest();
+        } catch (RuntimeException failure) {
+            failures.add(failure);
+        }
+    }
+
+    private static long sizeOf(Path file) {
+        try { return Files.size(file); } catch (IOException | RuntimeException unreadable) { return -1; }
+    }
+
+    /** Every file the archive will hold, keyed by its entry name. */
+    private Map<String, Path> archiveEntries(Path sessionReport) {
+        Map<String, Path> entries = new TreeMap<>();
+        try {
+            for (Component component : components.values()) {
+                if (!"CAPTURED".equals(component.status) && !"TRUNCATED".equals(component.status)) continue;
+                if (component.path == null) continue;
+                addZipEntry(entries, archiveName(component.path), sessionDirectory.resolve(component.path).normalize());
+            }
+            // Files stored outside the session directory were copied into assets/ by the session report. Only the
+            // files that report recorded in its manifest are archived, never whatever else the directory holds.
+            Path assets = sessionDirectory.resolve("assets").normalize();
+            for (String packaged : packagedAssets(sessionReport)) {
+                Path file = sessionDirectory.resolve(packaged).normalize();
+                if (file.startsWith(assets) && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) {
+                    addZipEntry(entries, sessionDirectory.relativize(file).toString(), file);
+                }
+            }
+        } catch (IOException | RuntimeException failure) {
+            failures.add(failure);
+        }
+        return entries;
+    }
+
+    private static String archiveName(String sessionRelativePath) {
+        String name = sessionRelativePath.replace('\\', '/');
+        return name.startsWith("failure-bundle/") ? name.substring("failure-bundle/".length()) : name;
+    }
+
+    /**
+     * Renders the report as it will sit inside the archive: links follow the flat entry names and anything the
+     * archive does not hold, including the archive itself, is named but not linked.
+     */
+    private Path writeArchiveReport(Map<String, Path> entries) {
+        Path target = bundleDirectory.resolve("report.html");
+        try {
+            Map<String, Path> planned = Map.copyOf(entries);
+            new TraceHtmlExporter().exportPackagedTo(session, target, sessionDirectory, relative -> {
+                String name = archiveName(relative);
+                Path file = planned.get(name);
+                return file != null && file.equals(sessionDirectory.resolve(relative).normalize()) ? name : null;
+            }, TraceHtmlExportOptions.defaults());
+            return target;
+        } catch (RuntimeException failure) {
+            failures.add(failure);
+            return null;
+        }
+    }
+
+    /**
+     * The archive report links files where the archive holds them. Next to the bundle files on disk those links lead
+     * nowhere, so only the archive keeps it; the session directory has its own {@code report.html}.
+     */
+    private void discardArchiveReport(Path archiveReport) {
+        for (Path file : List.of(archiveReport, archiveReport.resolveSibling("report.manifest.json"))) {
+            try {
+                Files.deleteIfExists(file);
+            } catch (IOException | RuntimeException failure) {
+                failures.add(failure);
+            }
+        }
     }
 
     private Path captureScreenshot(String componentName, Path destination, boolean attach) {
@@ -184,6 +286,8 @@ final class FailureBundleCapture {
         if (!result.isCaptured()) {
             if (result.exception() != null) failures.add(result.exception());
             component(componentName, result.status().name(), null, "image/png", result.message(), details);
+            absent(componentName, result.artifactStatus(), result.artifactStatus() == TraceArtifactStatus.WRITE_FAILED
+                    ? "The screenshot file could not be written" + failureType(result.exception()) : result.message());
             return null;
         }
         Path capturedPath = result.path();
@@ -195,12 +299,16 @@ final class FailureBundleCapture {
                 failures.add(renameFailure);
                 component(componentName, "FAILED", null, "image/png",
                         "Screenshot publication failed: " + messageFor(renameFailure), details);
+                // The message of a file-system failure is a path of this machine; the record keeps the type only.
+                absent(componentName, TraceArtifactStatus.WRITE_FAILED,
+                        "The screenshot file could not be published" + failureType(renameFailure));
                 return null;
             }
         }
         if (attach) session.attachArtifact(TraceArtifact.screenshot(
                 componentName.equals("diagnosticScreenshot") ? "Failure diagnostic" : "Failure clean",
                 capturedPath)
+                .withMetadata(TraceArtifact.PURPOSE, purpose(componentName))
                 .withMetadata("capturedAt", result.capturedAt().toString())
                 .withMetadata("captureMode", result.capturedMode().name())
                 .withMetadata("width", String.valueOf(result.width()))
@@ -209,6 +317,53 @@ final class FailureBundleCapture {
                 .withMetadata("durationMs", String.valueOf(durationMillis)));
         component(componentName, "CAPTURED", relative(capturedPath), "image/png", "", details);
         return capturedPath;
+    }
+
+    private static String purpose(String componentName) {
+        return componentName.equals("diagnosticScreenshot") ? "failure-diagnostic" : "failure-clean";
+    }
+
+    /**
+     * Records a failure screenshot that does not exist together with the reason, so the report explains the gap
+     * instead of showing nothing or linking a file that was never written.
+     */
+    private static String failureType(Throwable failure) {
+        if (failure == null) return "";
+        Throwable root = failure;
+        java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        while (root.getCause() != null && seen.add(root)) root = root.getCause();
+        return " (" + root.getClass().getSimpleName() + ")";
+    }
+
+    /** The package-relative paths under {@code assets/} that the session report recorded in its integrity manifest. */
+    private static java.util.List<String> packagedAssets(Path sessionReport) {
+        if (sessionReport == null) return java.util.List.of();
+        String name = sessionReport.getFileName().toString();
+        String stem = name.contains(".") ? name.substring(0, name.lastIndexOf('.')) : name;
+        Path manifest = sessionReport.resolveSibling(stem + ".manifest.json");
+        if (!Files.isRegularFile(manifest, LinkOption.NOFOLLOW_LINKS)) return java.util.List.of();
+        try {
+            java.util.List<String> paths = new java.util.ArrayList<>();
+            java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\"path\"\\s*:\\s*\"(assets/[A-Za-z0-9._/-]+)\"")
+                    .matcher(Files.readString(manifest, StandardCharsets.UTF_8));
+            while (matcher.find()) {
+                if (!matcher.group(1).contains("..")) paths.add(matcher.group(1));
+            }
+            return paths;
+        } catch (IOException | RuntimeException unreadable) {
+            return java.util.List.of();
+        }
+    }
+
+    private void absent(String componentName, TraceArtifactStatus status, String reason) {
+        try {
+            session.attachArtifact(TraceArtifact.unavailable(
+                            componentName.equals("diagnosticScreenshot") ? "Failure diagnostic" : "Failure clean",
+                            TraceArtifactType.SCREENSHOT, status, safe(reason))
+                    .withMetadata(TraceArtifact.PURPOSE, purpose(componentName)));
+        } catch (RuntimeException recordingFailure) {
+            failures.add(recordingFailure);
+        }
     }
 
     private void captureFailure(Throwable failure, boolean policyFailure) {
@@ -325,6 +480,11 @@ final class FailureBundleCapture {
             data.put("requestedCaptureMode", "NOT_INITIALIZED");
             data.put("activeCaptureMode", "");
             data.put("status", "STOPPED");
+            data.put("availability", "NOT_INITIALIZED");
+            data.put("failureCategory", "");
+            data.put("failureStage", "");
+            data.put("startAttempts", 0);
+            data.put("failureMessage", "");
             data.put("totalRequests", 0);
             data.put("totalResponses", 0);
             data.put("failedResponses", 0);
@@ -350,6 +510,13 @@ final class FailureBundleCapture {
             data.put("requestedCaptureMode", diagnostics.captureMode().name());
             data.put("activeCaptureMode", diagnostics.activeCaptureMode().map(Enum::name).orElse(""));
             data.put("status", summary.status().name());
+            // Why the capture has no or only partial data; the state is already redacted.
+            var capture = diagnostics.captureState();
+            data.put("availability", capture.availability().name());
+            data.put("failureCategory", capture.failureCategory());
+            data.put("failureStage", capture.failureStage());
+            data.put("startAttempts", capture.startAttempts());
+            data.put("failureMessage", capture.failureCategory().isEmpty() ? "" : capture.message());
             data.put("totalRequests", summary.totalRequests());
             data.put("totalResponses", summary.totalResponses());
             data.put("failedResponses", summary.failedResponses());
@@ -454,20 +621,12 @@ final class FailureBundleCapture {
         }
     }
 
-    private void createArchive() {
+    private boolean createArchive(Map<String, Path> planned) {
         Path temporary = archive.resolveSibling(archive.getFileName() + ".tmp");
         try {
             Files.createDirectories(archive.getParent());
             Map<String, Path> entries = new TreeMap<>();
-            addZipEntry(entries, "manifest.json", bundleDirectory.resolve("manifest.json"));
-            for (Component component : components.values()) {
-                if (!"CAPTURED".equals(component.status) && !"TRUNCATED".equals(component.status)) continue;
-                if (component.path == null) continue;
-                Path file = sessionDirectory.resolve(component.path).normalize();
-                String name = component.path.replace('\\', '/');
-                if (name.startsWith("failure-bundle/")) name = name.substring("failure-bundle/".length());
-                addZipEntry(entries, name, file);
-            }
+            for (Map.Entry<String, Path> entry : planned.entrySet()) addZipEntry(entries, entry.getKey(), entry.getValue());
             try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(temporary,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING))) {
                 for (Map.Entry<String, Path> entry : entries.entrySet()) {
@@ -477,9 +636,11 @@ final class FailureBundleCapture {
                 }
             }
             atomicMove(temporary, archive);
+            return true;
         } catch (IOException | RuntimeException failure) {
             failures.add(failure);
             try { Files.deleteIfExists(temporary); } catch (IOException cleanupFailure) { failure.addSuppressed(cleanupFailure); }
+            return false;
         }
     }
 

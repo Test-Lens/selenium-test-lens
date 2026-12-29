@@ -43,26 +43,33 @@ final class AuthStateLifecycle {
         if (request == null) throw new IllegalArgumentException("request must not be null");
         Instant started = Instant.now();
         Path canonical = locks.canonicalize(request.path());
-        AuthStateRegistrationRegistry.Registration registration = registry.register(request, canonical);
-        return locks.withLock(canonical, () -> ensureLocked(registration.request(), canonical, started));
+        AuthStateRegistrationRegistry.Registration registration =
+                attributed(ManagedAuthStateStage.REGISTRATION, () -> registry.register(request, canonical));
+        return attributed(ManagedAuthStateStage.LOCK, () ->
+                locks.withLock(canonical, () -> ensureLocked(registration.request(), canonical, started)));
     }
 
     AuthStateEnsureResult refresh(String key) {
         Instant started = Instant.now();
-        AuthStateRegistrationRegistry.Registration registration = registry.require(key);
-        return locks.withLock(registration.canonicalPath(), () ->
-                recreate(registration.request(), registration.canonicalPath(), true, started));
+        AuthStateRegistrationRegistry.Registration registration =
+                attributed(ManagedAuthStateStage.REGISTRATION, () -> registry.require(key));
+        return attributed(ManagedAuthStateStage.LOCK, () -> locks.withLock(registration.canonicalPath(), () ->
+                recreate(registration.request(), registration.canonicalPath(), true, started)));
     }
 
     void invalidate(String key) {
         Instant started = Instant.now();
-        AuthStateRegistrationRegistry.Registration registration = registry.require(key);
-        locks.withLock(registration.canonicalPath(), () -> {
-            store.invalidate(registration.canonicalPath());
+        AuthStateRegistrationRegistry.Registration registration =
+                attributed(ManagedAuthStateStage.REGISTRATION, () -> registry.require(key));
+        attributed(ManagedAuthStateStage.LOCK, () -> locks.withLock(registration.canonicalPath(), () -> {
+            stage(ManagedAuthStateStage.INVALIDATE, () -> {
+                store.invalidate(registration.canonicalPath());
+                return null;
+            });
             emit(UiTestLensEventType.AUTH_STATE_INVALIDATED, UiTestLensStatus.PASSED,
                     UiTestLensLogLevel.INFO, null, null, elapsed(started));
             return null;
-        });
+        }));
     }
 
     private AuthStateEnsureResult ensureLocked(AuthStateRequest request, Path path, Instant started) {
@@ -72,13 +79,22 @@ final class AuthStateLifecycle {
             state = store.load(path);
         } catch (RuntimeException corrupt) {
             if (corrupt.getCause() instanceof java.io.IOException) {
-                throw failure(ManagedAuthStateFailureReason.RESTORE_FAILED,
-                        "Managed auth state could not be read", corrupt);
+                throw failed(ManagedAuthStateStage.RESTORE, System.nanoTime(),
+                        failure(ManagedAuthStateFailureReason.RESTORE_FAILED,
+                                "Managed auth state could not be read", corrupt));
             }
             return recreate(request, path, true, started);
         }
 
-        AuthRestoreResult restore = primitives.restoreState(state, AuthRestoreOptions.defaults());
+        AuthRestoreResult restore = stage(ManagedAuthStateStage.RESTORE, () -> {
+            AuthRestoreResult result = primitives.restoreState(state, AuthRestoreOptions.defaults());
+            switch (result.status()) {
+                case FAILED, SKIPPED -> throw failure(ManagedAuthStateFailureReason.RESTORE_FAILED,
+                        "Managed auth state restore failed", result.exception());
+                default -> { }
+            }
+            return result;
+        });
         return switch (restore.status()) {
             case RESTORED -> afterRestore(request, path, started);
             case EXPIRED, ORIGIN_MISMATCH -> recreate(request, path, true, started);
@@ -88,40 +104,55 @@ final class AuthStateLifecycle {
     }
 
     private AuthStateEnsureResult afterRestore(AuthStateRequest request, Path path, Instant started) {
-        AuthStateValidation validation = validate(request);
+        // An inconclusive result fails the validation stage itself, so the report shows one failed stage.
+        AuthStateValidation validation = stage(ManagedAuthStateStage.SESSION_VALIDATION, () -> {
+            AuthStateValidation result = validateCallback(request);
+            if (result == AuthStateValidation.INCONCLUSIVE) inconclusive(started, ManagedAuthStateStage.SESSION_VALIDATION);
+            return result;
+        });
         return switch (validation) {
             case AUTHENTICATED -> success(AuthStateEnsureOutcome.RESTORED, started);
             case UNAUTHENTICATED -> recreate(request, path, true, started);
-            case INCONCLUSIVE -> inconclusive(started);
+            case INCONCLUSIVE -> inconclusive(started, ManagedAuthStateStage.SESSION_VALIDATION);
         };
     }
 
     private AuthStateEnsureResult create(AuthStateRequest request, Path path, Instant started) {
-        login(request);
+        login(request, ManagedAuthStateStage.LOGIN);
         requireAuthenticatedAfterLogin(request, started);
         AuthState state = capture();
-        store.atomicReplace(path, state);
+        persist(path, state);
         return success(AuthStateEnsureOutcome.CREATED, started);
     }
 
     private AuthStateEnsureResult recreate(AuthStateRequest request, Path path, boolean oldStateExists, Instant started) {
         clearManagedBrowserState();
-        login(request);
+        login(request, ManagedAuthStateStage.RELOGIN);
         requireAuthenticatedAfterLogin(request, started);
         AuthState state = capture();
-        store.atomicReplace(path, state);
+        persist(path, state);
         return success(oldStateExists ? AuthStateEnsureOutcome.REFRESHED : AuthStateEnsureOutcome.CREATED, started);
     }
 
-    private void login(AuthStateRequest request) {
-        try {
-            request.login().login(driver);
-        } catch (RuntimeException e) {
-            throw failure(ManagedAuthStateFailureReason.LOGIN_FAILED, "Managed auth state login failed", e);
-        }
+    private void login(AuthStateRequest request, ManagedAuthStateStage stage) {
+        stage(stage, () -> {
+            try {
+                request.login().login(driver);
+            } catch (RuntimeException e) {
+                throw failure(ManagedAuthStateFailureReason.LOGIN_FAILED, "Managed auth state login failed", e);
+            }
+            return null;
+        });
     }
 
-    private AuthStateValidation validate(AuthStateRequest request) {
+    private void persist(Path path, AuthState state) {
+        stage(ManagedAuthStateStage.PERSIST, () -> {
+            store.atomicReplace(path, state);
+            return null;
+        });
+    }
+
+    private AuthStateValidation validateCallback(AuthStateRequest request) {
         try {
             AuthStateValidation result = request.validator().validate(driver);
             if (result == null) {
@@ -138,37 +169,46 @@ final class AuthStateLifecycle {
     }
 
     private void requireAuthenticatedAfterLogin(AuthStateRequest request, Instant started) {
-        switch (validate(request)) {
-            case AUTHENTICATED -> { }
-            case UNAUTHENTICATED -> throw failure(ManagedAuthStateFailureReason.LOGIN_DID_NOT_AUTHENTICATE,
-                    "Managed auth state login was not authenticated", null);
-            case INCONCLUSIVE -> inconclusive(started);
-        }
+        // Every outcome other than AUTHENTICATED fails the validation stage itself.
+        stage(ManagedAuthStateStage.LOGIN_VALIDATION, () -> {
+            switch (validateCallback(request)) {
+                case AUTHENTICATED -> { }
+                case UNAUTHENTICATED -> throw failure(ManagedAuthStateFailureReason.LOGIN_DID_NOT_AUTHENTICATE,
+                        "Managed auth state login was not authenticated", null);
+                case INCONCLUSIVE -> inconclusive(started, ManagedAuthStateStage.LOGIN_VALIDATION);
+            }
+            return null;
+        });
     }
 
-    private AuthStateEnsureResult inconclusive(Instant started) {
+    private AuthStateEnsureResult inconclusive(Instant started, ManagedAuthStateStage stage) {
         emit(UiTestLensEventType.AUTH_STATE_VALIDATION_INCONCLUSIVE, UiTestLensStatus.FAILED,
                 UiTestLensLogLevel.WARN, null, ManagedAuthStateFailureReason.VALIDATION_INCONCLUSIVE, elapsed(started));
         throw failure(ManagedAuthStateFailureReason.VALIDATION_INCONCLUSIVE,
-                "Managed auth state validation was inconclusive", null);
+                "Managed auth state validation was inconclusive", null).inStage(stage);
     }
 
     private AuthState capture() {
-        try {
-            return primitives.captureState(AuthStateOptions.defaults());
-        } catch (RuntimeException e) {
-            throw failure(ManagedAuthStateFailureReason.CAPTURE_FAILED,
-                    "Managed auth state capture failed", e);
-        }
+        return stage(ManagedAuthStateStage.CAPTURE, () -> {
+            try {
+                return primitives.captureState(AuthStateOptions.defaults());
+            } catch (RuntimeException e) {
+                throw failure(ManagedAuthStateFailureReason.CAPTURE_FAILED,
+                        "Managed auth state capture failed", e);
+            }
+        });
     }
 
     private void clearManagedBrowserState() {
-        try {
-            primitives.clearManagedBrowserState();
-        } catch (RuntimeException e) {
-            throw failure(ManagedAuthStateFailureReason.BROWSER_STATE_CLEAR_FAILED,
-                    "Managed browser auth state clearing failed", e);
-        }
+        stage(ManagedAuthStateStage.RECOVERY, () -> {
+            try {
+                primitives.clearManagedBrowserState();
+            } catch (RuntimeException e) {
+                throw failure(ManagedAuthStateFailureReason.BROWSER_STATE_CLEAR_FAILED,
+                        "Managed browser auth state clearing failed", e);
+            }
+            return null;
+        });
     }
 
     private AuthStateEnsureResult success(AuthStateEnsureOutcome outcome, Instant started) {
@@ -192,6 +232,67 @@ final class AuthStateLifecycle {
             if (reason != null) entry.metadata("reason", reason.name());
             logger.emit(entry.build());
         } catch (RuntimeException ignored) {}
+    }
+
+    /**
+     * Runs one lifecycle stage and reports it. A failure is attributed to the stage and logged with its reason
+     * and cause before it propagates unchanged; reporting never replaces the failure.
+     */
+    private <T> T stage(ManagedAuthStateStage stage, java.util.function.Supplier<T> body) {
+        long startedNanos = System.nanoTime();
+        String operationId = "auth-stage:" + java.util.UUID.randomUUID();
+        emitStage(UiTestLensEventType.AUTH_STATE_STAGE_STARTED, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO,
+                stage, operationId, -1L, null);
+        try {
+            T result = body.get();
+            emitStage(UiTestLensEventType.AUTH_STATE_STAGE_PASSED, UiTestLensStatus.PASSED, UiTestLensLogLevel.INFO,
+                    stage, operationId, System.nanoTime() - startedNanos, null);
+            return result;
+        } catch (ManagedAuthStateException managed) {
+            managed.inStage(stage);
+            emitStage(UiTestLensEventType.AUTH_STATE_STAGE_FAILED, UiTestLensStatus.FAILED, UiTestLensLogLevel.ERROR,
+                    stage, operationId, System.nanoTime() - startedNanos, managed);
+            throw managed;
+        } catch (RuntimeException | Error unexpected) {
+            emitStage(UiTestLensEventType.AUTH_STATE_STAGE_FAILED, UiTestLensStatus.FAILED, UiTestLensLogLevel.ERROR,
+                    stage, operationId, System.nanoTime() - startedNanos, unexpected);
+            throw unexpected;
+        }
+    }
+
+    /** Attributes a failure raised outside a reported stage and logs it as that stage. */
+    private ManagedAuthStateException failed(ManagedAuthStateStage stage, long startedNanos,
+                                             ManagedAuthStateException failure) {
+        failure.inStage(stage);
+        emitStage(UiTestLensEventType.AUTH_STATE_STAGE_FAILED, UiTestLensStatus.FAILED, UiTestLensLogLevel.ERROR,
+                stage, "", Math.max(0L, System.nanoTime() - startedNanos), failure);
+        return failure;
+    }
+
+    /** Attributes failures of infrastructure stages that are not reported as operations of their own. */
+    private static <T> T attributed(ManagedAuthStateStage stage, java.util.function.Supplier<T> body) {
+        try {
+            return body.get();
+        } catch (ManagedAuthStateException managed) {
+            throw managed.inStage(stage);
+        }
+    }
+
+    private void emitStage(UiTestLensEventType type, UiTestLensStatus status, UiTestLensLogLevel level,
+                           ManagedAuthStateStage stage, String operationId, long durationNanos, Throwable failure) {
+        try {
+            UiTestLensLogEntry.Builder entry = UiTestLensLogEntry.builder().eventType(type).status(status).level(level)
+                    .action("auth.state.stage")
+                    .message("Managed auth state stage " + stage + " " + status.name().toLowerCase(java.util.Locale.ROOT))
+                    .metadata("stage", stage.name());
+            if (!operationId.isEmpty()) entry.metadata("operationId", operationId);
+            if (durationNanos >= 0) entry.metadata("durationMs", String.valueOf(durationNanos / 1_000_000L));
+            if (failure instanceof ManagedAuthStateException managed) entry.metadata("reason", managed.reason().name());
+            if (failure != null) entry.throwable(failure);
+            logger.emit(entry.build());
+        } catch (RuntimeException ignored) {
+            // Stage reporting must not change the lifecycle outcome.
+        }
     }
 
     private static ManagedAuthStateException failure(ManagedAuthStateFailureReason reason,

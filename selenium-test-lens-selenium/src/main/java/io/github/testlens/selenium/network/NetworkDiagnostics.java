@@ -56,6 +56,11 @@ public final class NetworkDiagnostics {
     private int capturedEvents;
     private int ignoredEvents;
     private int droppedEvents;
+    private int startAttempts;
+
+    private static final String START_ATTEMPTS = "captureStartAttempts";
+    private static final Duration START_RETRY_BACKOFF = Duration.ofMillis(250);
+    private static final Duration MAX_START_RETRY_BACKOFF = Duration.ofSeconds(1);
 
     public NetworkDiagnostics(WebDriver driver) {
         this(driver, OverlayLogger.noop(), SeleniumBiDiNetworkCaptureSource::open);
@@ -101,6 +106,7 @@ public final class NetworkDiagnostics {
             startInProgress = requestedMode == NetworkCaptureMode.BIDI
                     || requestedMode == NetworkCaptureMode.AUTO;
             limitWarningEmitted = false;
+            startAttempts = 0;
             statusMessage = "Network diagnostics are not started";
             if (requestedMode == NetworkCaptureMode.OFF) {
                 statusMessage = "Network diagnostics are disabled (OFF)";
@@ -111,6 +117,7 @@ public final class NetworkDiagnostics {
                 addInternal(NetworkEvent.info(statusMessage));
             } else if (requestedMode == NetworkCaptureMode.PERFORMANCE_LOGS) {
                 markUnsupported("Network capture mode PERFORMANCE_LOGS is not implemented");
+                startDiagnostics = Map.of("failureCategory", "UNSUPPORTED", "initializationStage", "SELECT_CAPTURE_MODE");
             }
             eventArrived.signalAll();
         } finally {
@@ -122,66 +129,185 @@ public final class NetworkDiagnostics {
             return this;
         }
         if (requestedMode == NetworkCaptureMode.MANUAL) {
-            emitStarted();
+            emitStarted(NetworkCaptureMode.MANUAL);
             return this;
         }
         if (requestedMode == NetworkCaptureMode.PERFORMANCE_LOGS) {
             emitUnsupported();
+            requireAvailable(token, effective);
             return this;
         }
 
-        NetworkCaptureSource opened = null;
-        try {
-            opened = captureFactory.open(driver, effective, new NetworkCaptureSink() {
-                @Override
-                public void recorded(NetworkEvent event) {
-                    recordCaptured(token, event);
-                }
+        NetworkCaptureSink sink = new NetworkCaptureSink() {
+            @Override
+            public void recorded(NetworkEvent event) {
+                recordCaptured(token, event);
+            }
 
-                @Override
-                public void ignored() {
-                    recordIgnored(token);
-                }
+            @Override
+            public void ignored() {
+                recordIgnored(token);
+            }
 
-                @Override
-                public void failed(RuntimeException failure) {
-                    recordCaptureFailure(token, failure);
-                }
-            });
-            boolean accepted;
-            lock.lock();
+            @Override
+            public void failed(RuntimeException failure) {
+                recordCaptureFailure(token, failure, "EVENT");
+            }
+        };
+        int maxAttempts = effective.maxStartAttempts();
+        boolean activated = false;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            recordStartAttempt(token, attempt);
+            NetworkCaptureSource opened = null;
             try {
-                accepted = generation == token && startInProgress && !started && captureSource == null;
-                if (accepted) {
-                    startDiagnostics = Map.copyOf(opened.diagnostics());
-                    activate(token, NetworkCaptureMode.BIDI, opened);
-                    statusMessage = "Network diagnostics started with WebDriver BiDi"
-                            + (requestedMode == NetworkCaptureMode.AUTO ? " (AUTO selected BIDI)" : "");
-                    addInternal(NetworkEvent.info(statusMessage));
-                    opened = null;
+                opened = captureFactory.open(driver, effective, sink);
+                boolean accepted;
+                lock.lock();
+                try {
+                    accepted = generation == token && startInProgress && !started && captureSource == null;
+                    if (accepted) {
+                        Map<String, String> diagnostics = new LinkedHashMap<>(opened.diagnostics());
+                        diagnostics.put(START_ATTEMPTS, String.valueOf(attempt));
+                        startDiagnostics = Map.copyOf(diagnostics);
+                        activate(token, NetworkCaptureMode.BIDI, opened);
+                        statusMessage = "Network diagnostics started with WebDriver BiDi"
+                                + (requestedMode == NetworkCaptureMode.AUTO ? " (AUTO selected BIDI)" : "");
+                        addInternal(NetworkEvent.info(statusMessage));
+                        opened = null;
+                    }
+                    eventArrived.signalAll();
+                } finally {
+                    lock.unlock();
                 }
-                eventArrived.signalAll();
+                if (!accepted) {
+                    RuntimeException cleanupFailure = closeQuietly(opened, null);
+                    opened = null;
+                    if (cleanupFailure != null) emitCancelledSourceCleanupFailure(cleanupFailure);
+                } else {
+                    activated = true;
+                    emitStarted(NetworkCaptureMode.BIDI);
+                }
+                break;
+            } catch (NetworkCaptureUnsupportedException unsupported) {
+                markStartUnsupported(token, requestedMode, unsupported);
+                break;
+            } catch (LinkageError failure) {
+                markStartFailed(token, requestedMode,
+                        SeleniumBiDiCompatibility.incompatible("Selenium BiDi startup is incompatible", failure));
+                break;
+            } catch (RuntimeException failure) {
+                // The factory released whatever the failed attempt had created before it threw.
+                if (attempt < maxAttempts && retryable(failure) && awaitRetry(token, attempt, maxAttempts, failure)) {
+                    continue;
+                }
+                markStartFailed(token, requestedMode, failure);
+                break;
             } finally {
-                lock.unlock();
-            }
-            if (!accepted) {
                 RuntimeException cleanupFailure = closeQuietly(opened, null);
-                opened = null;
                 if (cleanupFailure != null) emitCancelledSourceCleanupFailure(cleanupFailure);
-            } else {
-                emitStarted();
             }
-        } catch (NetworkCaptureUnsupportedException unsupported) {
-            markStartUnsupported(token, requestedMode, unsupported);
-        } catch (LinkageError failure) {
-            markStartFailed(token, requestedMode,
-                    SeleniumBiDiCompatibility.incompatible("Selenium BiDi startup is incompatible", failure));
-        } catch (RuntimeException failure) {
-            markStartFailed(token, requestedMode, failure);
-        } finally {
-            closeQuietly(opened, null);
         }
+        // The policy judges the start. A capture that started and failed a moment later was lost, not missing: it is
+        // reported as lost and stays held until stop, and whether start() throws must not depend on that timing.
+        if (!activated) requireAvailable(token, effective);
         return this;
+    }
+
+    private void recordStartAttempt(long token, int attempt) {
+        lock.lock();
+        try {
+            if (generation == token) startAttempts = attempt;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Only a failure another attempt can change is retried: a command that got no answer, a connection that could not
+     * be opened. An unsupported session, an incompatible Selenium version, a closed session and a subscription the
+     * browser rejected stay failed.
+     */
+    private static boolean retryable(RuntimeException failure) {
+        if (!(failure instanceof BiDiCaptureException bidi)) return false;
+        return switch (bidi.category()) {
+            case TRANSPORT_ERROR, REMOTE_ENDPOINT_UNAVAILABLE -> true;
+            // A session that was created without the webSocketUrl capability has no BiDi endpoint to wait for.
+            case INITIALIZATION_FAILED -> !"false".equals(bidi.diagnostics().get("webSocketUrlCapability"));
+            default -> false;
+        };
+    }
+
+    /** Reports the failed attempt and waits before the next one; {@code false} when the start was cancelled. */
+    private boolean awaitRetry(long token, int attempt, int maxAttempts, RuntimeException failure) {
+        Map<String, String> diagnostics = new LinkedHashMap<>(failureDiagnostics(failure));
+        diagnostics.put(START_ATTEMPTS, String.valueOf(attempt));
+        String message = "Network capture start attempt " + attempt + " of " + maxAttempts + " failed ("
+                + diagnostics.getOrDefault("failureCategory", "CAPTURE_START_FAILED") + "); retrying";
+        lock.lock();
+        try {
+            if (generation != token || !startInProgress) return false;
+            addInternal(NetworkEvent.warning(message));
+        } finally {
+            lock.unlock();
+        }
+        emit(UiTestLensEventType.NETWORK_DIAGNOSTICS_STARTED, UiTestLensStatus.WARN,
+                UiTestLensLogLevel.WARN, message, null, failure, diagnostics);
+        try {
+            Thread.sleep(Math.min(START_RETRY_BACKOFF.toMillis() * attempt, MAX_START_RETRY_BACKOFF.toMillis()));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+        lock.lock();
+        try {
+            return generation == token && startInProgress;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Raises the availability policy for the start that just finished, unless a later start or stop replaced it. */
+    private void requireAvailable(long token, NetworkDiagnosticsOptions effective) {
+        if (effective.availability() != NetworkCaptureAvailability.REQUIRED) return;
+        NetworkCaptureState state;
+        lock.lock();
+        try {
+            if (generation != token || started) return;
+            if (status != NetworkDiagnosticsStatus.FAILED && status != NetworkDiagnosticsStatus.UNSUPPORTED) return;
+            state = captureStateLocked();
+        } finally {
+            lock.unlock();
+        }
+        throw new NetworkDiagnosticsException(redactionPolicy.redact(
+                "Required network capture is unavailable: " + state.describe()), state.failure().orElse(null), state);
+    }
+
+    /**
+     * Returns what the capture was asked to do and what it is doing: the requested mode, the active mode, the
+     * status, the availability policy and, when the capture is not available, the category, stage and cause of the
+     * failure. The failure of a capture that was lost stays readable after {@link #stop()}.
+     *
+     * @since 0.7.1
+     */
+    public NetworkCaptureState captureState() {
+        lock.lock();
+        try {
+            return captureStateLocked();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private NetworkCaptureState captureStateLocked() {
+        Map<String, String> diagnostics = redactMap(startDiagnostics);
+        boolean failed = startFailure != null || status == NetworkDiagnosticsStatus.FAILED
+                || status == NetworkDiagnosticsStatus.UNSUPPORTED;
+        Throwable cause = startFailure == null ? null : NetworkDiagnosticThrowable.copy(startFailure, redactionPolicy);
+        return new NetworkCaptureState(options.captureMode(), started ? activeMode : null, status,
+                options.availability(), redactionPolicy.redact(statusMessage),
+                failed ? diagnostics.getOrDefault("failureCategory", "") : "",
+                failed ? diagnostics.getOrDefault("initializationStage", "") : "",
+                startAttempts, cause, diagnostics);
     }
 
     private void emitCancelledSourceCleanupFailure(RuntimeException failure) {
@@ -204,14 +330,16 @@ public final class NetworkDiagnostics {
         lock.lock();
         try {
             if (!started && captureSource == null && !startInProgress) return generation;
-            if (!verifyCaptureHealthLocked()) return -1;
+            if (!verifyCaptureHealthLocked("STOP")) return -1;
             generation++;
             stoppedGeneration = generation;
             started = false;
             startInProgress = false;
             activeMode = null;
             status = NetworkDiagnosticsStatus.STOPPED;
-            statusMessage = "Network diagnostics stopped";
+            // A capture that was lost keeps saying why after it is released.
+            statusMessage = startFailure == null ? "Network diagnostics stopped"
+                    : "Network diagnostics stopped after the capture was lost: " + statusMessage;
             source = captureSource;
             captureSource = null;
             eventArrived.signalAll();
@@ -300,7 +428,7 @@ public final class NetworkDiagnostics {
         AssertionCaptureSnapshot snapshot;
         lock.lock();
         try {
-            sameGeneration = verifyCaptureHealthLocked();
+            sameGeneration = verifyCaptureHealthLocked("ASSERTION");
             snapshot = assertionCaptureSnapshot();
         }
         finally { lock.unlock(); }
@@ -463,15 +591,26 @@ public final class NetworkDiagnostics {
             startInProgress = false;
             status = NetworkDiagnosticsStatus.FAILED;
             startFailure = failure;
-            startDiagnostics = failureDiagnostics(failure);
+            Map<String, String> diagnostics = new LinkedHashMap<>(failureDiagnostics(failure));
+            diagnostics.put(START_ATTEMPTS, String.valueOf(startAttempts));
+            startDiagnostics = Map.copyOf(diagnostics);
             String category = startDiagnostics.getOrDefault("failureCategory", "CAPTURE_START_FAILED");
             statusMessage = "WebDriver BiDi network capture unavailable for " + requestedMode.name()
                     + " (" + category + "): " + messageFor(failure);
             addInternal(NetworkEvent.warning(statusMessage));
             eventArrived.signalAll();
         } finally { lock.unlock(); }
-        emit(UiTestLensEventType.NETWORK_DIAGNOSTICS_STARTED, UiTestLensStatus.WARN,
-                UiTestLensLogLevel.WARN, statusMessage(), null, failure, startDiagnostics());
+        // An optional capture that is missing is a warning; a required one is a failure of the test setup.
+        boolean required = required();
+        emit(UiTestLensEventType.NETWORK_DIAGNOSTICS_STARTED, required ? UiTestLensStatus.FAILED : UiTestLensStatus.WARN,
+                required ? UiTestLensLogLevel.ERROR : UiTestLensLogLevel.WARN, statusMessage(), null, failure,
+                startDiagnostics());
+    }
+
+    private boolean required() {
+        lock.lock();
+        try { return options.availability() == NetworkCaptureAvailability.REQUIRED; }
+        finally { lock.unlock(); }
     }
 
     private void markUnsupported(String message) {
@@ -540,7 +679,11 @@ public final class NetworkDiagnostics {
         } finally { lock.unlock(); }
     }
 
-    private void recordCaptureFailure(long token, RuntimeException failure) {
+    /**
+     * Records the loss of a capture that had started. {@code detectedBy} says what noticed it: a failed event
+     * callback, or the health check of a wait, an assertion or a stop. The loss itself can be older.
+     */
+    private void recordCaptureFailure(long token, RuntimeException failure, String detectedBy) {
         lock.lock();
         try {
             if (generation != token || (!started && !startInProgress)) return;
@@ -558,12 +701,18 @@ public final class NetworkDiagnostics {
             eventArrived.signalAll();
         } finally { lock.unlock(); }
         emit(UiTestLensEventType.NETWORK_DIAGNOSTICS_STARTED, UiTestLensStatus.FAILED,
-                UiTestLensLogLevel.WARN, "WebDriver BiDi network capture failed", null, failure,
-                failureDiagnostics(failure));
+                required() ? UiTestLensLogLevel.ERROR : UiTestLensLogLevel.WARN,
+                "WebDriver BiDi network capture failed", null, failure, detected(failureDiagnostics(failure), detectedBy));
+    }
+
+    private static Map<String, String> detected(Map<String, String> diagnostics, String detectedBy) {
+        Map<String, String> metadata = new LinkedHashMap<>(diagnostics);
+        metadata.put("lossDetectedBy", detectedBy);
+        return metadata;
     }
 
     /** Called with one lock hold; network I/O must not block stop/restart or event callbacks. */
-    private boolean verifyCaptureHealthLocked() {
+    private boolean verifyCaptureHealthLocked(String detectedBy) {
         NetworkCaptureSource source = captureSource;
         long token = generation;
         if (source == null || !started) return true;
@@ -577,7 +726,7 @@ public final class NetworkDiagnostics {
         if (generation != token || captureSource != source) return false;
         if (failure != null) {
             lock.unlock();
-            try { recordCaptureFailure(token, failure); }
+            try { recordCaptureFailure(token, failure, detectedBy); }
             finally { lock.lock(); }
         }
         return generation == token && captureSource == source;
@@ -627,7 +776,7 @@ public final class NetworkDiagnostics {
             Optional<NetworkEvent> matched = snapshot.stream()
                     .filter(event -> condition.matches(event, snapshot)).findFirst();
             if (matched.isPresent()) {
-                if (!verifyCaptureHealthLocked()) return NetworkWaitResult.skipped(condition,
+                if (!verifyCaptureHealthLocked("WAIT")) return NetworkWaitResult.skipped(condition,
                         "Network capture changed while verifying connection health",
                         NetworkWaitFailureReason.CAPTURE_NOT_STARTED, attempts, elapsedSince(startedAt));
                 if (status == NetworkDiagnosticsStatus.FAILED) continue;
@@ -640,7 +789,7 @@ public final class NetworkDiagnostics {
                     NetworkWaitFailureReason.CAPTURE_NOT_STARTED, attempts, elapsedSince(startedAt));
             long remaining = deadline - System.nanoTime();
             if (remaining <= 0) {
-                if (!verifyCaptureHealthLocked()) return NetworkWaitResult.skipped(condition,
+                if (!verifyCaptureHealthLocked("WAIT")) return NetworkWaitResult.skipped(condition,
                         "Network capture changed while verifying connection health",
                         NetworkWaitFailureReason.CAPTURE_NOT_STARTED, attempts, elapsedSince(startedAt));
                 if (status == NetworkDiagnosticsStatus.FAILED) continue;
@@ -786,14 +935,32 @@ public final class NetworkDiagnostics {
 
     private void addInternal(NetworkEvent event) { events.add(redactEvent(event)); }
 
-    private void emitStarted() {
+    /**
+     * The event of a start that succeeded says so, whatever happened to the capture between its activation and this
+     * call: a loss in that moment is a separate event and must not relabel this one.
+     */
+    private void emitStarted(NetworkCaptureMode mode) {
+        String message;
+        Map<String, String> metadata;
+        lock.lock();
+        try {
+            message = started ? statusMessage : mode == NetworkCaptureMode.BIDI
+                    ? "Network diagnostics started with WebDriver BiDi" : "Network diagnostics started in " + mode.name() + " mode";
+            metadata = new LinkedHashMap<>(started ? startDiagnostics : Map.of());
+        } finally {
+            lock.unlock();
+        }
+        metadata.put("captureStatus", NetworkDiagnosticsStatus.STARTED.name());
+        metadata.put("activeMode", mode.name());
         emit(UiTestLensEventType.NETWORK_DIAGNOSTICS_STARTED, UiTestLensStatus.STARTED,
-                UiTestLensLogLevel.INFO, statusMessage(), null, null, startDiagnostics());
+                UiTestLensLogLevel.INFO, message, null, null, metadata);
     }
 
     private void emitUnsupported() {
-        emit(UiTestLensEventType.NETWORK_DIAGNOSTICS_STARTED, UiTestLensStatus.WARN,
-                UiTestLensLogLevel.WARN, statusMessage(), null, startFailure(), startDiagnostics());
+        boolean required = required();
+        emit(UiTestLensEventType.NETWORK_DIAGNOSTICS_STARTED, required ? UiTestLensStatus.FAILED : UiTestLensStatus.WARN,
+                required ? UiTestLensLogLevel.ERROR : UiTestLensLogLevel.WARN, statusMessage(), null, startFailure(),
+                startDiagnostics());
     }
 
     private Map<String, String> startDiagnostics() {
@@ -828,6 +995,15 @@ public final class NetworkDiagnostics {
         metadata.put("redirectCount", event.attributes().getOrDefault("redirectCount", ""));
         if (event.attributes().containsKey("requestObservationSource")) {
             metadata.put("requestObservationSource", event.attributes().get("requestObservationSource"));
+        }
+        // The window or tab and the navigation the browser reported for the request, when it reported them.
+        String browsingContext = event.attributes().getOrDefault("browsingContext", "");
+        if (!browsingContext.isBlank()) metadata.put("browsingContext", browsingContext);
+        String navigationId = event.attributes().getOrDefault("navigationId", "");
+        if (!navigationId.isBlank()) metadata.put("navigationId", navigationId);
+        // When the browser observed the event. The log entry itself is stamped when it is processed, which can be later.
+        if (event.timestamp() != null && event.timestamp().toEpochMilli() > 0) {
+            metadata.put("observedAtEpochMs", String.valueOf(event.timestamp().toEpochMilli()));
         }
         metadata.put("durationMs", details.durationMs());
         metadata.put("hudVisible", String.valueOf(emission.hudVisible()));
@@ -876,6 +1052,8 @@ public final class NetworkDiagnostics {
                     .message(message).action("network.diagnostics")
                     .metadata("requestedMode", captureMode().name())
                     .metadata("activeMode", activeCaptureMode().map(Enum::name).orElse(""))
+                    .metadata("captureStatus", current.status().name())
+                    .metadata("availability", availabilityName())
                     .metadata("url", safeUrlPreview(url))
                     .metadata("totalRequests", String.valueOf(current.totalRequests()))
                     .metadata("totalResponses", String.valueOf(current.totalResponses()))
@@ -939,6 +1117,11 @@ public final class NetworkDiagnostics {
         return left + " " + right;
     }
 
+    private String availabilityName() {
+        lock.lock();
+        try { return options.availability().name(); } finally { lock.unlock(); }
+    }
+
     private String statusMessage() {
         lock.lock();
         try { return statusMessage; } finally { lock.unlock(); }
@@ -952,7 +1135,10 @@ public final class NetworkDiagnostics {
     private static RuntimeException closeQuietly(NetworkCaptureSource source, RuntimeException primary) {
         if (source == null) return primary;
         try { source.close(); }
-        catch (RuntimeException failure) {
+        catch (RuntimeException | LinkageError problem) {
+            // An incompatible Selenium close must not escape start() or stop() as an Error.
+            RuntimeException failure = problem instanceof RuntimeException runtime ? runtime
+                    : SeleniumBiDiCompatibility.incompatible("Selenium BiDi close is incompatible", problem);
             if (primary != null) primary.addSuppressed(failure);
             else primary = failure;
         }

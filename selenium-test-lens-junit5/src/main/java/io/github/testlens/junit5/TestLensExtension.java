@@ -83,6 +83,7 @@ public final class TestLensExtension
             String sessionName = Objects.requireNonNull(sessionNameFactory.apply(context),
                     "TestLensExtension session name function returned null");
             UiTestLensSession session = lens.startSession(sessionName);
+            describeAttempt(session, context);
             store(context).put(stateKey(context), new InvocationState(driver, lens, session));
         } catch (Throwable setupFailure) {
             try {
@@ -193,6 +194,29 @@ public final class TestLensExtension
         RunScopeResource resource = context.getRoot().getStore(RUN_SCOPE_NAMESPACE)
                 .getOrComputeIfAbsent(RunScopeResource.class, ignored -> new RunScopeResource(), RunScopeResource.class);
         return resource.scope;
+    }
+
+    private static final java.util.Map<String, java.util.concurrent.atomic.AtomicInteger> ATTEMPTS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Numbers the executions of one JUnit test so a report groups a rerun as attempts of the same test. The
+     * identity is the class, the method and, for a template invocation, its index; display names are not used
+     * because they can carry parameter values.
+     */
+    private static void describeAttempt(UiTestLensSession session, ExtensionContext context) {
+        try {
+            String uniqueId = context.getUniqueId();
+            String testId = context.getRequiredTestClass().getName() + "#" + context.getRequiredTestMethod().getName();
+            java.util.regex.Matcher invocation = java.util.regex.Pattern
+                    .compile("\\[test-template-invocation:#(\\d+)\\]$").matcher(uniqueId);
+            if (invocation.find()) testId = testId + " [invocation " + invocation.group(1) + "]";
+            int attempt = ATTEMPTS.computeIfAbsent(uniqueId, ignored -> new java.util.concurrent.atomic.AtomicInteger())
+                    .incrementAndGet();
+            session.describeAttempt(testId, attempt);
+        } catch (RuntimeException ignored) {
+            // The attempt label is report metadata only and must never fail a test start.
+        }
     }
 
     private static String stateKey(ExtensionContext context) {

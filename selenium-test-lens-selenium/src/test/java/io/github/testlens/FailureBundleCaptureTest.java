@@ -7,6 +7,12 @@ import io.github.testlens.core.trace.TraceStatus;
 import io.github.testlens.core.redaction.RedactionPolicy;
 import io.github.testlens.selenium.evidence.FailureBundleOptions;
 import io.github.testlens.selenium.evidence.ScreenshotCaptureMode;
+import io.github.testlens.selenium.network.InMemoryBiDiEndpoint;
+import io.github.testlens.selenium.network.NetworkAssertionError;
+import io.github.testlens.selenium.network.NetworkCaptureAvailability;
+import io.github.testlens.selenium.network.NetworkCaptureMode;
+import io.github.testlens.selenium.network.NetworkDiagnostics;
+import io.github.testlens.selenium.network.NetworkDiagnosticsException;
 import io.github.testlens.selenium.network.NetworkDiagnosticsOptions;
 import io.github.testlens.selenium.network.NetworkEvent;
 import io.github.testlens.selenium.network.NetworkResponse;
@@ -42,6 +48,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FailureBundleCaptureTest {
     @TempDir Path temp;
+    /** When set, the fake browser fails every screenshot command. */
+    private RuntimeException screenshotFailure;
 
     @Test
     void failedFinalizationBuildsManifestReportsAndDeterministicSafeZip() throws Exception {
@@ -354,6 +362,318 @@ class FailureBundleCaptureTest {
         assertTrue(manifest.contains("durationMs"));
     }
 
+    @Test
+    void reportLinksResolveInPlaceAfterMovingAndInTheBundleUnzippedElsewhere() throws Exception {
+        Path root = temp.resolve("out put").resolve("zażółć #1 (a&b)");
+        DriverFixture fixture = driver("<html><body>page</body></html>", List.of());
+        TestLens lens = TestLens.attach(fixture.driver, TestLensOptions.builder().outputRoot(root)
+                .failureBundleOptions(FailureBundleOptions.complete()).build());
+        lens.startSession("login after sms pass reset");
+        TestLensFinalizationResult result = lens.finishFailed(new AssertionError("failure"));
+
+        Path report = result.htmlReport();
+        String html = Files.readString(report);
+        assertEquals(List.of(), ReportLinks.problems(report), "every local link of the report exists");
+        assertTrue(ReportLinks.local(html).stream().anyMatch(link -> link.endsWith(".png")), "the failure screenshot is linked");
+        assertTrue(ReportLinks.local(html).contains("failure-bundle.zip"), "the archive exists, so it is linked");
+        assertNoMachinePath(html, root);
+        assertTrue(Files.isRegularFile(report.resolveSibling("report.manifest.json")));
+        Path bundleDirectory = result.outputDirectory().resolve("failure-bundle");
+        assertTrue(Files.isRegularFile(bundleDirectory.resolve("manifest.json")));
+        for (String archiveOnly : List.of("report.html", "report.manifest.json")) {
+            assertFalse(Files.exists(bundleDirectory.resolve(archiveOnly)),
+                    archiveOnly + " has links that only work inside the archive");
+        }
+        String manifest = Files.readString(report.resolveSibling("report.manifest.json"));
+        assertTrue(manifest.contains("\"CAPTURED\""), manifest);
+        assertNoMachinePath(manifest, root);
+
+        // The session directory is copied somewhere else, as a CI artifact download does.
+        Path moved = temp.resolve("downloaded").resolve("build 42");
+        Files.createDirectories(moved.getParent());
+        Files.move(result.outputDirectory(), moved);
+        assertEquals(List.of(), ReportLinks.problems(moved.resolve("report.html")), "links survive moving the directory");
+
+        // The Failure Bundle is unzipped on another machine.
+        Path unzipped = temp.resolve("unzipped bundle");
+        unzip(moved.resolve("failure-bundle.zip"), unzipped);
+        Path bundled = unzipped.resolve("report.html");
+        String bundledHtml = Files.readString(bundled);
+        assertEquals(List.of(), ReportLinks.problems(bundled), "every link of the bundled report points into the bundle");
+        Set<String> images = ReportLinks.local(bundledHtml).stream().filter(link -> link.endsWith(".png"))
+                .collect(java.util.stream.Collectors.toSet());
+        assertTrue(images.contains("failure-diagnostic.png"), images.toString());
+        assertTrue(images.contains("failure-clean.png"), images.toString());
+        assertFalse(ReportLinks.local(bundledHtml).contains("failure-bundle.zip"), "the bundle does not link an archive it does not contain");
+        // The recorded event attributes still name the original relative path as text; no link may rely on it.
+        assertTrue(ReportLinks.local(bundledHtml).stream().noneMatch(link -> link.contains("failure-bundle/")),
+                "no link assumes the layout of the original directory");
+        assertNoMachinePath(bundledHtml, root);
+        assertTrue(Files.isRegularFile(unzipped.resolve("report.manifest.json")));
+        // 0.7.0 consumers read these entries from the archive root.
+        for (String entry : List.of("manifest.json", "trace.json", "report.html", "failure-diagnostic.png", "failure-clean.png")) {
+            assertTrue(Files.isRegularFile(unzipped.resolve(entry)), entry);
+        }
+    }
+
+    @Test
+    void failureScreenshotIsShownInTheFailedSectionWithItsTestAndAttempt() throws Exception {
+        DriverFixture fixture = driver("<html></html>", List.of());
+        TestLens lens = TestLens.attach(fixture.driver, options(FailureBundleOptions.complete()));
+        io.github.testlens.core.trace.UiTestLensSession session = lens.startSession("LoginTest.loginAfterSmsPassReset");
+        session.describeAttempt("LoginTest#loginAfterSmsPassReset", 2);
+        TestLensFinalizationResult result = lens.finishFailed(new AssertionError("failure"));
+
+        String html = Files.readString(result.htmlReport());
+        int why = html.indexOf("id=\"tl-why-shot\"");
+        assertTrue(why > 0, "the screenshot sits next to the failure explanation");
+        String panel = html.substring(why, html.indexOf("</section>", why));
+        assertTrue(panel.contains("<img src=\"failure-diagnostic.png\""), panel);
+        assertTrue(panel.contains("data-zoom"), "the image can be enlarged");
+        assertTrue(panel.contains("href=\"failure-diagnostic.png\""), "and opened in full size");
+        assertTrue(panel.contains("attempt 2"), "the owner names the attempt: " + panel);
+        List<io.github.testlens.core.trace.TraceArtifact> shots = result.session().artifacts().stream()
+                .filter(artifact -> artifact.type() == io.github.testlens.core.trace.TraceArtifactType.SCREENSHOT).toList();
+        assertEquals(List.of("failure-diagnostic", "failure-clean"), shots.stream().map(io.github.testlens.core.trace.TraceArtifact::purpose).toList());
+        assertEquals(2, shots.stream().map(io.github.testlens.core.trace.TraceArtifact::id).distinct().count());
+        assertTrue(shots.stream().allMatch(artifact -> artifact.sizeBytes() > 0));
+    }
+
+    @Test
+    void disabledFailureScreenshotsAreReportedAsSkippedAndNeverCaptured() throws Exception {
+        for (boolean bundle : List.of(true, false)) {
+            DriverFixture fixture = driver("", List.of());
+            TestLens lens = TestLens.attach(fixture.driver, TestLensOptions.builder().outputRoot(temp.resolve("skip-" + bundle))
+                    .screenshotOnFailure(false)
+                    .failureBundleOptions(bundle ? FailureBundleOptions.defaults() : FailureBundleOptions.builder().enabled(false).build())
+                    .build());
+            lens.startSession("no screenshots");
+            TestLensFinalizationResult result = lens.finishFailed(new AssertionError("failure"));
+
+            assertEquals(0, fixture.screenshots.get(), "a disabled capture is not worked around");
+            assertNull(result.failureScreenshot());
+            List<io.github.testlens.core.trace.TraceArtifact> shots = result.session().artifacts().stream()
+                    .filter(artifact -> artifact.type() == io.github.testlens.core.trace.TraceArtifactType.SCREENSHOT).toList();
+            assertFalse(shots.isEmpty(), "the report explains why there is no screenshot (bundle=" + bundle + ")");
+            assertTrue(shots.stream().allMatch(artifact -> artifact.status()
+                    == io.github.testlens.core.trace.TraceArtifactStatus.SKIPPED_BY_CONFIGURATION), shots.toString());
+            String html = Files.readString(result.htmlReport());
+            assertTrue(html.contains("data-artifact-status=\"SKIPPED_BY_CONFIGURATION\""));
+            assertEquals(List.of(), ReportLinks.problems(result.htmlReport()));
+            assertTrue(ReportLinks.local(html).stream().noneMatch(link -> link.endsWith(".png")), ReportLinks.local(html).toString());
+        }
+    }
+
+    @Test
+    void archiveHoldsOnlyTheAssetsTheReportPublishedNeverOtherFilesOfTheDirectory() throws Exception {
+        DriverFixture fixture = driver("<html><body>page</body></html>", List.of());
+        TestLens lens = TestLens.attach(fixture.driver, options(FailureBundleOptions.complete()));
+        var session = lens.startSession("published only");
+        Path external = temp.resolve("elsewhere").resolve("step.png");
+        Files.createDirectories(external.getParent());
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(4, 4, java.awt.image.BufferedImage.TYPE_INT_RGB), "png", external.toFile());
+        var attached = session.attachScreenshot("Step", external);
+        // A file somebody else left in the assets directory: not captured, not redacted, not part of this report.
+        Path sessionDirectory = temp.resolve("published-only").resolve(session.id());
+        Path stray = sessionDirectory.resolve("assets").resolve("diagnostics").resolve("unrelated-dump.txt");
+        Files.createDirectories(stray.getParent());
+        Files.writeString(stray, "not part of the report");
+
+        TestLensFinalizationResult result = lens.finishFailed(new AssertionError("failure"));
+
+        assertEquals(sessionDirectory, result.outputDirectory());
+        String packaged = "assets/screenshots/screenshot-" + attached.id() + ".png";
+        try (ZipFile zip = new ZipFile(result.failureBundleArchive().orElseThrow().toFile())) {
+            List<String> entries = zip.stream().map(java.util.zip.ZipEntry::getName).toList();
+            assertTrue(entries.stream().anyMatch(entry -> entry.startsWith("assets/screenshots/") && entry.contains(attached.id())),
+                    packaged + " in " + entries);
+            assertTrue(entries.stream().noneMatch(entry -> entry.contains("unrelated-dump")), entries.toString());
+        }
+        Path unzipped = temp.resolve("unzipped-published-only");
+        unzip(result.failureBundleArchive().orElseThrow(), unzipped);
+        assertEquals(List.of(), ReportLinks.problems(unzipped.resolve("report.html")));
+    }
+
+    @Test
+    void failedFailureScreenshotIsReportedWithItsStatusInsteadOfABrokenLink() throws Exception {
+        screenshotFailure = new WebDriverException("browser window was closed");
+        DriverFixture fixture = driver("<html></html>", List.of());
+        TestLens lens = TestLens.attach(fixture.driver, options(FailureBundleOptions.complete()));
+        lens.startSession("capture fails");
+        TestLensFinalizationResult result = lens.finishFailed(new AssertionError("original failure"));
+
+        assertEquals("original failure", result.session().events().stream()
+                .filter(event -> event.type() == TraceEventType.SESSION_FINISHED).findFirst().orElseThrow().failure().message(),
+                "a failed screenshot does not replace the test failure");
+        List<io.github.testlens.core.trace.TraceArtifact> shots = result.session().artifacts().stream()
+                .filter(artifact -> artifact.type() == io.github.testlens.core.trace.TraceArtifactType.SCREENSHOT).toList();
+        assertFalse(shots.isEmpty());
+        assertTrue(shots.stream().allMatch(artifact -> artifact.status()
+                == io.github.testlens.core.trace.TraceArtifactStatus.CAPTURE_FAILED), shots.toString());
+        String html = Files.readString(result.htmlReport());
+        assertTrue(html.contains("data-artifact-status=\"CAPTURE_FAILED\""));
+        assertEquals(List.of(), ReportLinks.problems(result.htmlReport()));
+        assertTrue(ReportLinks.local(html).stream().noneMatch(link -> link.endsWith(".png")), "no image is linked");
+        if (result.failureBundleArchive().isPresent()) {
+            Path unzipped = temp.resolve("unzipped-failed-capture");
+            unzip(result.failureBundleArchive().orElseThrow(), unzipped);
+            assertEquals(List.of(), ReportLinks.problems(unzipped.resolve("report.html")));
+            assertFalse(Files.exists(unzipped.resolve("failure-diagnostic.png")));
+        }
+    }
+
+    private static void assertNoMachinePath(String text, Path root) {
+        String absolute = root.toAbsolutePath().toString();
+        for (String form : List.of(absolute, absolute.replace('\\', '/'), absolute.replace("\\", "\\\\"),
+                root.toAbsolutePath().toUri().toString(), root.toAbsolutePath().toUri().getRawPath())) {
+            assertFalse(text.contains(form), "machine path in the output: " + form);
+        }
+        assertFalse(text.contains("file:///"), "file URL in the output");
+    }
+
+    private static void unzip(Path archive, Path target) throws Exception {
+        Files.createDirectories(target);
+        try (ZipFile zip = new ZipFile(archive.toFile())) {
+            for (java.util.zip.ZipEntry entry : java.util.Collections.list(zip.entries())) {
+                Path out = target.resolve(entry.getName()).normalize();
+                assertTrue(out.startsWith(target), "zip entry escapes the target: " + entry.getName());
+                if (entry.isDirectory()) {
+                    Files.createDirectories(out);
+                    continue;
+                }
+                Files.createDirectories(out.getParent());
+                try (java.io.InputStream in = zip.getInputStream(entry)) {
+                    Files.copy(in, out);
+                }
+            }
+        }
+    }
+
+    @Test
+    void optionalNetworkCaptureThatCannotStartLeavesTheRestOfLensWorkingAndIsStatedInTheReport() throws Exception {
+        String secret = "hub-access-key-91c2";
+        InMemoryBiDiEndpoint endpoint = new InMemoryBiDiEndpoint().unanswered("network.responseStarted");
+        TestLens lens = TestLens.attach(endpoint.driver(driver("<html></html>", List.of()).driver),
+                TestLensOptions.builder().outputRoot(temp)
+                        .redactionPolicy(RedactionPolicy.builder().secret(secret).build())
+                        .failureBundleOptions(FailureBundleOptions.complete()).build());
+        lens.startSession("checkout " + secret);
+
+        NetworkDiagnostics network = lens.network().start(NetworkDiagnosticsOptions.builder()
+                .captureMode(NetworkCaptureMode.BIDI).build());
+        AtomicInteger business = new AtomicInteger();
+        lens.step("Add product to the cart", business::incrementAndGet);
+        lens.step("Open the cart", business::incrementAndGet);
+
+        assertEquals(2, business.get(), "business steps run although the capture is missing");
+        assertEquals("requested=BIDI, active=NONE, status=FAILED, availability=OPTIONAL, category=TRANSPORT_ERROR, "
+                        + "stage=REGISTER_LISTENERS, attempts=1: WebDriver BiDi network capture unavailable for BIDI "
+                        + "(TRANSPORT_ERROR): BiDi connection was created but network listener registration failed",
+                network.captureState().describe());
+        assertThrows(NetworkAssertionError.class, network::assertNoFailedRequests,
+                "a check that needs captured data does not pass without it");
+
+        TestLensFinalizationResult result = lens.finishPassed();
+
+        assertEquals(TraceStatus.PASSED, result.session().metadata().status(), "a missing optional capture is not a test failure");
+        assertTrue(result.failureBundleManifest().isEmpty());
+        assertEquals(0, endpoint.closes(), "the driver's own connection is left open");
+        String report = Files.readString(result.htmlReport());
+        assertTrue(report.contains("Network capture unavailable"), "the report says the capture was missing");
+        assertTrue(report.contains("data-capture-status=\"FAILED\""));
+        assertTrue(report.contains("<dt>Requested mode</dt><dd>BIDI</dd>"));
+        assertTrue(report.contains("<dt>Active mode</dt><dd>none</dd>"));
+        assertTrue(report.contains("<dt>Availability policy</dt><dd>OPTIONAL</dd>"));
+        assertTrue(report.contains("TRANSPORT_ERROR · stage REGISTER_LISTENERS · listener network.responseStarted · 1 start attempt"));
+        assertTrue(report.contains("<dt>Cause</dt><dd>TimeoutException"), "the exception that actually failed is named");
+        assertFalse(report.contains("Why it failed"), "the missing capture is not presented as the failure of the test");
+        assertFalse(report.contains(secret));
+    }
+
+    @Test
+    void requiredNetworkCaptureThatCannotStartFailsTheTestWithTheCaptureStateInReportAndBundle() throws Exception {
+        String secret = "hub-access-key-77aa";
+        InMemoryBiDiEndpoint endpoint = new InMemoryBiDiEndpoint().unanswered("network.beforeRequestSent");
+        TestLens lens = TestLens.attach(endpoint.driver(driver("<html></html>", List.of()).driver),
+                TestLensOptions.builder().outputRoot(temp)
+                        .redactionPolicy(RedactionPolicy.builder().secret(secret).build())
+                        .failureBundleOptions(FailureBundleOptions.complete()).build());
+        lens.startSession("checkout " + secret);
+
+        NetworkDiagnosticsException failure = assertThrows(NetworkDiagnosticsException.class, () ->
+                lens.network().start(NetworkDiagnosticsOptions.builder().captureMode(NetworkCaptureMode.BIDI)
+                        .availability(NetworkCaptureAvailability.REQUIRED).build()));
+        TestLensFinalizationResult result = lens.finishFailed(failure);
+
+        assertEquals(TraceStatus.FAILED, result.session().metadata().status());
+        var recorded = result.session().events().stream()
+                .filter(event -> event.failure() != null && event.failure().exceptionType().endsWith("NetworkDiagnosticsException"))
+                .map(io.github.testlens.core.trace.TraceEvent::failure).findFirst().orElseThrow();
+        assertEquals(NetworkDiagnosticsException.class.getName(), recorded.exceptionType());
+        assertEquals("BIDI", recorded.details().get("network.requestedMode"));
+        assertEquals("NONE", recorded.details().get("network.activeMode"));
+        assertEquals("FAILED", recorded.details().get("network.captureStatus"));
+        assertEquals("REQUIRED", recorded.details().get("network.availability"));
+        assertEquals("TRANSPORT_ERROR", recorded.details().get("network.failureCategory"));
+        assertEquals(List.of("io.github.testlens.selenium.network.BiDiCaptureException",
+                        "org.openqa.selenium.TimeoutException", "java.util.concurrent.TimeoutException"),
+                recorded.causes().stream().map(io.github.testlens.core.trace.TraceFailure.Cause::exceptionType).toList(),
+                "the chain names the exceptions that failed, not the redacted copies that carried them");
+
+        String report = Files.readString(result.htmlReport());
+        assertTrue(report.contains("Why it failed"));
+        assertTrue(report.contains("Required network capture is unavailable: requested=BIDI, active=NONE, status=FAILED"));
+        assertTrue(report.contains("Network capture unavailable"));
+        assertTrue(report.contains("<dt>Availability policy</dt><dd>REQUIRED</dd>"));
+        String network = Files.readString(result.outputDirectory().resolve("failure-bundle/network-summary.json"))
+                .replaceAll("\\s", "");
+        for (String fact : List.of("\"requestedCaptureMode\":\"BIDI\"", "\"activeCaptureMode\":\"\"", "\"status\":\"FAILED\"",
+                "\"availability\":\"REQUIRED\"", "\"failureCategory\":\"TRANSPORT_ERROR\"",
+                "\"failureStage\":\"REGISTER_LISTENERS\"", "\"startAttempts\":1")) {
+            assertTrue(network.contains(fact), fact + " in " + network);
+        }
+        try (var files = Files.walk(result.outputDirectory())) {
+            for (Path file : files.filter(Files::isRegularFile)
+                    .filter(path -> !path.toString().endsWith(".png") && !path.toString().endsWith(".zip")).toList()) {
+                assertFalse(Files.readString(file).contains(secret), file.toString());
+            }
+        }
+    }
+
+    @Test
+    void captureLostWhileTheTestRanIsReleasedByFinalizationAndReportedAsLost() throws Exception {
+        InMemoryBiDiEndpoint endpoint = new InMemoryBiDiEndpoint();
+        TestLens lens = TestLens.attach(endpoint.driver(driver("<html></html>", List.of()).driver),
+                TestLensOptions.builder().outputRoot(temp).failureBundleOptions(FailureBundleOptions.complete()).build());
+        lens.startSession("orders");
+        NetworkDiagnostics network = lens.network().start(NetworkDiagnosticsOptions.builder()
+                .captureMode(NetworkCaptureMode.BIDI).build());
+        assertTrue(network.captureState().available());
+        endpoint.deliver("network.beforeRequestSent", InMemoryBiDiEndpoint.requestEvent("r1", "https://app.example/api/orders"));
+        endpoint.deliver("network.responseCompleted", InMemoryBiDiEndpoint.responseEvent("r1", "https://app.example/api/orders", 200));
+        assertEquals(io.github.testlens.selenium.network.NetworkWaitStatus.MATCHED,
+                network.waitForResponse("/api/orders", 200).status());
+
+        endpoint.loseSession();
+        AssertionError original = assertThrows(NetworkAssertionError.class, network::assertNoFailedRequests);
+        assertEquals(io.github.testlens.selenium.network.NetworkDiagnosticsStatus.FAILED, network.captureState().status(),
+                "the capture is lost and no longer started; it still holds its listeners");
+        assertFalse(network.isStarted());
+
+        TestLensFinalizationResult result = lens.finishFailed(original);
+
+        assertEquals(io.github.testlens.selenium.network.NetworkDiagnosticsStatus.STOPPED, network.captureState().status(),
+                "finalization stops a capture that is no longer started, which releases its listeners");
+        assertEquals(0, endpoint.closes(), "the driver's own connection is left open");
+        String report = Files.readString(result.htmlReport());
+        assertTrue(report.contains("Network capture was lost"), "the report separates a lost capture from one that never started");
+        assertTrue(report.contains("requests after the last recorded network event may be missing from this report."),
+                "the report says when the loss was detected, not that it knows when it happened");
+        assertTrue(report.contains("when it checked the capture before a network wait or assertion"),
+                "and what detected it");
+        assertTrue(report.contains("/api/orders"), "what was captured before the loss stays in the report");
+    }
+
     private TestLensOptions options(FailureBundleOptions bundle) {
         return TestLensOptions.builder().outputRoot(temp).failureBundleOptions(bundle).build();
     }
@@ -389,6 +709,7 @@ class FailureBundleCaptureTest {
                     (proxy, method, args) -> switch (method.getName()) {
                         case "findElements" -> List.of();
                         case "getScreenshotAs" -> {
+                            if (screenshotFailure != null) throw screenshotFailure;
                             screenshotCalls.incrementAndGet(); order.add("screenshot");
                             @SuppressWarnings("unchecked") OutputType<Object> output = (OutputType<Object>) args[0];
                             yield output.convertFromPngBytes(Files.readAllBytes(screenshot));

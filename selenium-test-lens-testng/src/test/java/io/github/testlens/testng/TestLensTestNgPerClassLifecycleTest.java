@@ -228,6 +228,19 @@ class TestLensTestNgPerClassLifecycleTest {
     }
 
     @Test
+    void sessionsOpenedByABeforeMethodKeepAttemptAndDataSetLabels() {
+        run(HookedDataAndRetryFixture.class);
+
+        assertEquals(4, Harness.sessions.size());
+        String method = HookedDataAndRetryFixture.class.getName() + "#";
+        assertEquals(Set.of(method + "retry / 1", method + "retry / 2",
+                        method + "row [data set 1] / 1", method + "row [data set 2] / 1"),
+                Harness.sessions.stream().map(session -> session.metadata().labels().get(UiTestLensSession.TEST_ID_LABEL) + " / "
+                        + session.metadata().labels().get(UiTestLensSession.TEST_ATTEMPT_LABEL))
+                        .collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test
     void classListenerOrderingNeverQuitsBeforeInheritedAfterClassHooks() {
         for (boolean symmetric : List.of(false, true)) {
             Harness.reset();
@@ -439,6 +452,20 @@ class TestLensTestNgPerClassLifecycleTest {
     @Listeners(TestLensTestNgListener.class)
     @TestLensTestNg(factory = FactoryImpl.class, driverScope = DriverScope.PER_CLASS)
     public static class DataAndRetryFixture {
+        private static final AtomicBoolean FIRST = new AtomicBoolean(true);
+        @DataProvider public Object[][] rows() { return new Object[][]{{"secret-a"}, {"secret-b"}}; }
+        @org.testng.annotations.Test(dataProvider = "rows")
+        public void row(String ignored) { Harness.observeBody("row"); }
+        @org.testng.annotations.Test(retryAnalyzer = RetryOnce.class)
+        public void retry() {
+            Harness.observeBody("retry");
+            if (FIRST.getAndSet(false)) throw new AssertionError("first attempt");
+        }
+    }
+
+    @Listeners(TestLensTestNgListener.class)
+    @TestLensTestNg(factory = FactoryImpl.class, driverScope = DriverScope.PER_CLASS)
+    public static class HookedDataAndRetryFixture extends BaseHooks {
         private static final AtomicBoolean FIRST = new AtomicBoolean(true);
         @DataProvider public Object[][] rows() { return new Object[][]{{"secret-a"}, {"secret-b"}}; }
         @org.testng.annotations.Test(dataProvider = "rows")

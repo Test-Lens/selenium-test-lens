@@ -120,7 +120,7 @@ jobs:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Build once and verify all nine binary runtimes on Linux
+      - name: Build once and verify every binary runtime of the matrix on Linux
         shell: pwsh
         run: ./scripts/test-selenium-bidi-compatibility.ps1
       - name: Preserve the frozen JARs, hashes and every binary result

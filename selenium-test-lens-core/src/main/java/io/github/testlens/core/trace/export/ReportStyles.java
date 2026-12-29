@@ -42,7 +42,7 @@ final class ReportStyles {
             + "--evidence-text:#cdb8ff;--artifact-bg:#14303a;--artifact-text:#9fdceb;--table-head:#12171e;--table-head-text:#a0a9b6;";
 
     static String css(HtmlReportTheme theme) {
-        return themeVariables(theme == null ? HtmlReportTheme.AUTO : theme) + LAYOUT + LEGACY + RESPONSIVE;
+        return themeVariables(theme == null ? HtmlReportTheme.AUTO : theme) + LAYOUT + LEGACY + FLOW + RESPONSIVE;
     }
 
     static String themeVariables(HtmlReportTheme theme) {
@@ -149,6 +149,72 @@ final class ReportStyles {
             th[aria-sort="ascending"] .tl-sort::after{border-bottom-color:currentColor;margin-bottom:4px}th[aria-sort="descending"] .tl-sort::after{border-top-color:currentColor;margin-top:4px}
             .tl-slow{display:grid;grid-template-columns:minmax(0,1fr) minmax(80px,38%) 70px;gap:12px;align-items:center}.tl-slow .tl-track{height:8px}.tl-slow .tl-bar{background:var(--bar-net)}
             .tl-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;margin-top:20px}
+            """;
+
+    /** Test flow tree, diagnostic accordions, artifact figures, telemetry and the screenshot lightbox. */
+    private static final String FLOW = """
+            .tl-flow{min-width:0}.tl-flow-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:20px 20px 12px}
+            .tl-flow-embedded>.tl-flow-head{padding:14px 0 8px}.tl-h3{margin:0;font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+            .tl-flow-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.tl-search input{appearance:none;width:240px;max-width:100%;padding:7px 12px;border:1px solid var(--border);border-radius:999px;background:var(--card);color:var(--text);font:inherit;font-size:13px}
+            .tl-chip[disabled]{opacity:.5;cursor:default}
+            .tl-tree{list-style:none;margin:0;padding:0}.tl-flow>.tl-tree{padding:0 12px 12px}.tl-flow-embedded>.tl-tree{padding:0}
+            .tl-node{border-top:1px solid var(--border-soft);min-width:0}.tl-tree>.tl-node:first-child{border-top:0}
+            .tl-node-body>.tl-tree{margin:6px 0 4px 9px;padding-left:12px;border-left:2px solid var(--border-soft)}
+            .tl-node-sum{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 8px;border-radius:8px;cursor:pointer;min-width:0}
+            .tl-node-sum::-webkit-details-marker{display:none}.tl-node-sum:hover{background:var(--row-hover)}
+            .tl-node-main{display:flex;align-items:baseline;gap:8px;min-width:0;flex:1 1 auto}.tl-node-main .tl-chev{align-self:center}
+            html .tl-node-sum .tl-chev{display:block;transform:rotate(-90deg)}html details[open]>.tl-node-sum .tl-chev{transform:none}
+            .tl-kind{flex:none;font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);min-width:58px}
+            .tl-node-name{min-width:0;overflow-wrap:anywhere;font-weight:500}.tl-node.is-step>details>.tl-node-sum .tl-node-name,.tl-node.is-test>details>.tl-node-sum .tl-node-name,.tl-node.is-attempt>details>.tl-node-sum .tl-node-name,.tl-node.is-group>details>.tl-node-sum .tl-node-name{font-weight:600}
+            .tl-node-name.tl-op-name{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:400}
+            .tl-node-note{color:var(--muted);font-size:12.5px;min-width:0;overflow-wrap:anywhere}
+            .tl-node-meta{display:flex;align-items:center;gap:10px;flex:none;flex-wrap:wrap;justify-content:flex-end}
+            .tl-counter{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--skip-bg);color:var(--skip-text);font-size:12px;white-space:nowrap}
+            .tl-node-meta .tl-track{flex:none;width:110px}.tl-node-meta .tl-time{min-width:52px;text-align:right}
+            .tl-counter.has-failed{background:var(--fail-bg);color:var(--fail-text)}.tl-counter svg{width:13px;height:13px}
+            .tl-node.failed>details>.tl-node-sum,.tl-node.error>details>.tl-node-sum{background:var(--row-fail)}
+            .tl-node-body{padding:2px 8px 12px 28px;min-width:0}.tl-node.is-test>details>.tl-node-body,.tl-node.is-attempt>details>.tl-node-body{padding-left:16px}
+            .tl-node-empty{margin:6px 0;color:var(--muted);font-size:13px}
+            .tl-node-error{margin:8px 0;padding:10px 12px;border-left:3px solid var(--fail-text);border-radius:6px;background:var(--fail-bg);color:var(--text);overflow-wrap:anywhere}
+            .tl-node-error p{margin:0}.tl-node-error p+p{margin-top:4px}.tl-exception-type{color:var(--fail-text);font-weight:600}.tl-root-label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em;margin-right:4px}
+            .tl-op-facts{display:grid;grid-template-columns:minmax(110px,max-content) minmax(0,1fr);gap:4px 14px;margin:6px 0 8px;font-size:13px}
+            .tl-op-facts dt{color:var(--muted)}.tl-op-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
+            .tl-observed h4,.tl-node-shots h4,.tl-diag h4{margin:10px 0 4px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
+            .tl-diags{display:grid;gap:6px;margin-top:8px}.tl-diags:empty{display:none}
+            .tl-diag,.tl-unassigned{border:1px solid var(--border-soft);border-radius:8px;background:var(--tint);min-width:0}
+            .tl-diag>summary,.tl-unassigned>summary,.tl-telemetry>summary{cursor:pointer;padding:8px 12px;font-size:13px;font-weight:600}
+            .tl-diag[open]>summary,.tl-unassigned[open]>summary{border-bottom:1px solid var(--border-soft)}
+            .tl-diag>:not(summary),.tl-unassigned>:not(summary){margin-left:12px;margin-right:12px}.tl-diag>:last-child,.tl-unassigned>:last-child{margin-bottom:10px}
+            .tl-diag-count{margin-left:6px;color:var(--muted);font-weight:400}.tl-diag-note{margin:8px 0;color:var(--muted);font-size:12.5px}
+            .tl-unassigned{margin:4px 20px 20px}.tl-flow-embedded>.tl-unassigned{margin:8px 0}
+            .tl-net-list,.tl-states{list-style:none;margin:8px 0;padding:0;display:grid;gap:4px;font-size:13px}
+            .tl-net,.tl-states li{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}.tl-net code{overflow-wrap:anywhere;min-width:0}
+            .tl-net-time{flex:none;min-width:66px;color:var(--muted);font-variant-numeric:tabular-nums;font-size:12.5px}.tl-net-type,.tl-net-note{color:var(--muted);font-size:12.5px}
+            .tl-ref{margin-left:auto;font-size:12px;color:var(--muted)}.tl-states-gap{color:var(--muted);font-style:italic}.tl-states-end{font-weight:600;color:var(--fail-text)}
+            .tl-shot-row{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0}
+            .tl-figure{margin:0;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--card);min-width:0}
+            .tl-figure.is-thumb{width:260px;max-width:100%}.tl-figure img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top;background:var(--page)}
+            .tl-figure figcaption{padding:8px 10px;font-size:12.5px;display:grid;gap:2px}.tl-figure figcaption strong{font-weight:600;overflow-wrap:anywhere}.tl-figure figcaption span{color:var(--muted)}
+            .tl-zoom{appearance:none;display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
+            .tl-artifact-missing{margin:8px 10px;font-size:13px}.tl-artifact-reason{color:var(--muted);font-size:12.5px}.tl-why-side .tl-artifact-missing{margin:0 0 10px}
+            .tl-why-jump{margin:14px 0 0;font-size:13px}.tl-causes{margin:0;padding-left:18px}.tl-causes li{overflow-wrap:anywhere}
+            .tl-attempt-why{margin:8px 0 4px;padding:14px 16px;border:1px solid var(--border);border-radius:10px;background:var(--card)}.tl-attempt-why .tl-sentence{font-size:16px;margin-bottom:12px}.tl-attempt-why .tl-facts{margin-bottom:0}
+            .tl-capture-note{padding:18px 20px;border-left:4px solid var(--warning)}.tl-capture-note h2{margin:0 0 6px;font-size:16px}.tl-capture-note p{margin:0 0 12px;color:var(--muted)}.tl-capture-note .tl-facts{margin:0}
+            .tl-node .tl-capture-note{margin-top:10px;box-shadow:none;padding:12px 14px}.tl-node .tl-capture-note h2{font-size:13px}
+            .tl-telemetry>summary{padding:18px 20px;font-size:16px;font-weight:700}.tl-telemetry-body{padding:0 0 6px}.tl-telemetry-body>.tl-diag-note,.tl-telemetry-body>.tl-flow-tools{margin:0 20px 12px}
+            .tl-node .tl-telemetry{margin-top:10px;box-shadow:none}.tl-node .tl-telemetry>summary{padding:10px 14px;font-size:13px}
+            .tl-telemetry-table td,.tl-telemetry-table th{padding:6px 8px;border-bottom:1px solid var(--border-soft);text-align:left;font-size:13px;vertical-align:baseline}.tl-telemetry-table th{color:var(--muted);font-weight:500;font-size:12px}
+            .tl-telemetry-table code{overflow-wrap:anywhere}.tl-telemetry-table tr[hidden]{display:none}
+            .tl-node:target>details>.tl-node-sum,.tl-net:target,.tl-telemetry-table tr:target>td{outline:2px solid var(--focus);outline-offset:-2px;border-radius:6px}
+            .tl-flow.hide-diagnostics .tl-diags,.tl-flow.hide-diagnostics .tl-unassigned,.tl-flow.hide-diagnostics .tl-telemetry{display:none}
+            .tl-flow.hide-network [data-diag="network"],.tl-flow.hide-network .tl-telemetry{display:none}
+            .report-enhanced .tl-node.is-filtered{display:none}
+            .tl-lightbox{max-width:min(96vw,1600px);max-height:94vh;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--text)}
+            .tl-lightbox::backdrop{background:rgba(8,12,18,.72)}.tl-lightbox form{display:flex;justify-content:flex-end;margin:0 0 8px}.tl-lightbox img{display:block;max-width:100%;max-height:calc(94vh - 80px);margin:0 auto}
+            .tl-artifact-table .artifact-thumb{display:block;margin-top:6px;max-width:160px;height:auto;border:1px solid var(--border);border-radius:6px}
+            @media (max-width:640px){.tl-flow-head{padding:16px 14px 10px}.tl-flow>.tl-tree{padding:0 6px 10px}.tl-node-sum{flex-wrap:wrap}.tl-node-meta{flex:1 1 100%;min-width:0;justify-content:flex-start;padding-left:20px}.tl-node-body{padding-left:14px}.tl-kind{min-width:0}
+            .tl-op-facts{grid-template-columns:minmax(0,1fr);gap:0}.tl-op-facts dd{margin-bottom:6px}.tl-search input{width:100%}.tl-node-meta .tl-track{display:none}.tl-unassigned{margin:4px 14px 14px}.tl-figure.is-thumb{width:100%}}
+            @media print{.tl-flow-tools{display:none!important}.report-enhanced .tl-node.is-filtered{display:list-item}.tl-flow.hide-diagnostics .tl-diags,.tl-flow.hide-network [data-diag="network"]{display:grid}.tl-lightbox{display:none}}
             """;
 
     private static final String LEGACY = """

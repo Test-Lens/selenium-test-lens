@@ -17,6 +17,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -35,7 +36,8 @@ class TraceHtmlExporterTest {
         String html = new TraceHtmlExporter().export(session);
 
         assertTrue(html.contains("<h2>Failure bundle</h2>"));
-        assertTrue(html.contains("href=\"failure-bundle.zip\""));
+        assertFalse(html.contains("href=\"failure-bundle.zip\""), "an archive nobody verified is named, never linked");
+        assertTrue(html.contains("failure-bundle.zip</span> <span class=\"muted\">not part of this report package</span>"));
         assertTrue(html.contains("UNSUPPORTED"));
         assertTrue(html.contains("unavailable &lt;reason&gt;"));
     }
@@ -297,8 +299,14 @@ class TraceHtmlExporterTest {
         new TraceHtmlExporter().exportTo(session, output);
 
         String html = Files.readString(output);
-        assertTrue(html.contains("href=\"../screens/save.png\""));
-        assertTrue(html.contains("<img class=\"artifact-thumb\" src=\"../screens/save.png\""));
+        // A file outside the report directory is copied into the package: a link that climbs out of the directory
+        // breaks as soon as the report is moved.
+        assertFalse(html.contains("../screens/save.png"));
+        java.util.regex.Matcher link = java.util.regex.Pattern
+                .compile("<img class=\"artifact-thumb\" src=\"(assets/screenshots/screenshot-[0-9a-f-]+\\.png)\"").matcher(html);
+        assertTrue(link.find(), "the artifacts table shows a thumbnail of the packaged copy");
+        assertTrue(html.contains("href=\"" + link.group(1) + "\""));
+        assertArrayEquals(new byte[] {1, 2, 3}, Files.readAllBytes(output.getParent().resolve(link.group(1))));
     }
 
     @Test
@@ -308,8 +316,11 @@ class TraceHtmlExporterTest {
 
         String html = new TraceHtmlExporter().export(session);
 
-        assertTrue(html.contains("missing file"));
+        assertTrue(html.contains("data-artifact-status=\"MISSING\">Missing</span>"));
+        assertTrue(html.contains("The file was not found when the report was generated"));
         assertTrue(html.contains("missing.png"));
+        assertFalse(html.contains("href=\"missing.png\""), "a missing file is never linked");
+        assertFalse(html.contains(tempDir.toString()), "the machine path is not written");
     }
 
     @Test
@@ -399,7 +410,11 @@ class TraceHtmlExporterTest {
         new TraceHtmlExporter().exportSuiteTo(List.of(session), output);
 
         String html = Files.readString(output);
-        assertTrue(html.contains("href=\"../screens/suite.png\""));
+        assertFalse(html.contains("../screens/suite.png"));
+        java.util.regex.Matcher link = java.util.regex.Pattern
+                .compile("href=\"(assets/screenshots/screenshot-[0-9a-f-]+\\.png)\"").matcher(html);
+        assertTrue(link.find(), "the suite report links the packaged copy");
+        assertTrue(Files.isRegularFile(output.getParent().resolve(link.group(1))));
     }
 
     @Test

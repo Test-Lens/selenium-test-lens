@@ -24,9 +24,24 @@ public final class TestLensAlert {
     }
 
     public TestLensAlert waitUntilPresent() {
-        operation("alert.wait", "Wait for browser alert", () -> {
+        return waitUntilPresent(options.timeout());
+    }
+
+    /**
+     * Waits for a native dialog with a timeout that applies to this call only. The configured locator timeout and
+     * every other operation are unaffected.
+     *
+     * @param timeout the longest time to wait for the dialog
+     * @return this facade
+     * @throws IllegalArgumentException if {@code timeout} is negative
+     * @since 0.7.1
+     */
+    public TestLensAlert waitUntilPresent(java.time.Duration timeout) {
+        Objects.requireNonNull(timeout, "timeout must not be null");
+        if (timeout.isNegative()) throw new IllegalArgumentException("timeout must not be negative");
+        operation("alert.wait", "Wait for browser alert (timeout=" + timeout.toMillis() + " ms)", () -> {
             AtomicInteger attempts = new AtomicInteger();
-            new WebDriverWait(driver, options.timeout()).pollingEvery(options.pollInterval())
+            new WebDriverWait(driver, timeout).pollingEvery(TestLens.pollIntervalFor(timeout, options))
                     .until(webDriver -> {
                         int attempt = attempts.incrementAndGet();
                         try {

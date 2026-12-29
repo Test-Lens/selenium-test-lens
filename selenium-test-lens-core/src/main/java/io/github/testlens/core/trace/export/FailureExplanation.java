@@ -34,9 +34,31 @@ final class FailureExplanation {
     final Row failedStep;
     final Row failedRequest;
     final Row pageHealth;
+    /** How the reported request relates to the failure; null when no failed request is reported. */
+    final NetworkRelation relation;
+
+    /**
+     * Strength of the link between a network observation and the failure. A request is never promoted to the cause:
+     * the strongest claim a request can earn is "potentially related".
+     */
+    enum NetworkRelation {
+        POTENTIALLY_RELATED("Potentially related: it overlapped the failed operation. Not a confirmed cause.",
+                "potentially related, not a confirmed cause"),
+        TIME_CORRELATION("Time correlation only, not a confirmed cause.", "time correlation only");
+
+        final String caveat;
+        final String plain;
+
+        NetworkRelation(String caveat, String plain) {
+            this.caveat = caveat;
+            this.plain = plain;
+        }
+    }
 
     private FailureExplanation(String sentenceHtml, String sentencePlain, List<Fact> facts, TraceFailure failure,
-                               Row failedRow, Row failedStep, Row failedRequest, Row pageHealth) {
+                               Row failedRow, Row failedStep, Row failedRequest, Row pageHealth,
+                               NetworkRelation relation) {
+        this.relation = relation;
         this.sentenceHtml = sentenceHtml;
         this.sentencePlain = sentencePlain;
         this.facts = List.copyOf(facts);
@@ -76,19 +98,10 @@ final class FailureExplanation {
         } else {
             sentence(html, plain, "The test failed without a recorded failed operation.");
         }
-        if (request != null && !pageHealthStopped) {
-            String code = request.httpStatus.isEmpty() ? "" : request.httpStatus;
-            String requestName = (request.attribute("metadata.method") + " " + StepTimelineModel.displayUrl(request.attribute("metadata.url"))).trim();
-            String where = failedStep != null ? " During the same step, " : " During the test, ";
-            html.append(escape(where + requestName + (code.isEmpty() ? " failed." : " returned ")));
-            plain.append(where).append(requestName).append(code.isEmpty() ? " failed." : " returned ");
-            if (!code.isEmpty()) {
-                html.append("<span class=\"tl-hl\">").append(escape(code)).append("</span>.");
-                plain.append(code).append('.');
-            }
-        }
 
         List<Fact> facts = new ArrayList<>();
+        OperationDiagnostics operation = OperationDiagnostics.ofFinalFailure(model, failedRow, failure);
+        NetworkRelation relation = request == null ? null : relation(request, failedRow);
         if (failedRow != null) {
             String term = switch (failedRow.kind) {
                 case ASSERTION -> "Failed assertion";
@@ -102,15 +115,47 @@ final class FailureExplanation {
         }
         String stepPath = stepPath(failedStep, sensor);
         if (!stepPath.isEmpty()) facts.add(new Fact("Failed step", escape(stepPath), stepPath));
+        if (!operation.authStage.isEmpty()) {
+            String stage = "Managed Auth State · " + operation.authStage
+                    + (operation.authReason.isEmpty() ? "" : " (" + operation.authReason + ")");
+            facts.add(new Fact("Lifecycle stage", escape(stage), stage));
+        }
+        // What the test tried, on which element, what it expected, what was observed, why it failed.
+        if (!operation.action.isEmpty()) facts.add(code("Action", operation.action));
+        if (!operation.locator.isEmpty()) facts.add(code("Locator", operation.locator));
+        if (!operation.expected.isEmpty()) facts.add(text("Expected", operation.expected));
+        if (operation.timeoutMs >= 0) facts.add(text("Timeout", operation.timeoutMs + " ms"));
+        if (operation.elapsedMs >= 0 && !operation.action.isEmpty()) facts.add(text("Elapsed", operation.elapsedMs + " ms"));
+        if (!operation.outcome.isEmpty()) facts.add(text("Outcome", OperationDiagnostics.outcomeText(operation.outcome)));
+        if (operation.hasObservation()) {
+            List<String> observed = new ArrayList<>();
+            if (!operation.lastState.isEmpty()) observed.add(operation.lastStateText());
+            if (!operation.matched.isEmpty()) observed.add("matched elements: " + operation.matched);
+            if (!operation.firstMatchVisible.isEmpty()) {
+                observed.add("first match visible: " + ("true".equals(operation.firstMatchVisible) ? "yes" : "no"));
+            }
+            if (!operation.firstMatchEnabled.isEmpty()) {
+                observed.add("first match enabled: " + ("true".equals(operation.firstMatchEnabled) ? "yes" : "no"));
+            }
+            facts.add(text("Last observed state", String.join(" · ", observed)));
+        }
         if (lastPassed != null) {
             facts.add(new Fact("Last passed action", "<code>" + escape(lastPassed.name()) + "</code>", lastPassed.name()));
         }
+        appendCauses(facts, causesBelow(failure, failedRow), maxMessageLength);
+        if (failedRow == null && failure != null && !pageHealthStopped) {
+            String boundary = "No failed Test Lens operation was recorded. The failing command ran outside the Lens "
+                    + "observability boundary (for example through the raw WebDriver), so the details above come "
+                    + "from the exception only.";
+            facts.add(new Fact("Observability", "<span class=\"tl-fact-caveat\">" + escape(boundary) + "</span>", boundary));
+        }
         if (request != null) {
             String duration = request.duration == null ? "" : ReportFormat.duration(request.duration);
-            facts.add(new Fact("First failed request", "<code class=\"tl-fail-text\">" + escape(request.name()) + "</code>"
+            facts.add(new Fact(relation == NetworkRelation.POTENTIALLY_RELATED ? "Related network observation" : "First failed request",
+                    "<code class=\"tl-fail-text\">" + escape(request.name()) + "</code>"
                     + (duration.isEmpty() ? "" : " <span class=\"tl-fact-note\">&middot; " + escape(duration) + "</span>")
-                    + "<span class=\"tl-fact-caveat\">Time correlation only, not a confirmed cause.</span>",
-                    request.name() + (duration.isEmpty() ? "" : " · " + duration) + " (time correlation only)"));
+                    + "<span class=\"tl-fact-caveat\">" + escape(relation.caveat) + "</span>",
+                    request.name() + (duration.isEmpty() ? "" : " · " + duration) + " (" + relation.plain + ")"));
         }
         if (pageHealth != null) {
             String details = pageHealthDetails(pageHealth);
@@ -126,7 +171,8 @@ final class FailureExplanation {
                     : "Not correlated with a recorded assertion (" + value.reason().name() + ")";
             facts.add(new Fact("Final failure", escape(text), text));
         });
-        return new FailureExplanation(html.toString(), plain.toString(), facts, failure, failedRow, failedStep, request, pageHealth);
+        return new FailureExplanation(html.toString(), plain.toString(), facts, failure, failedRow, failedStep, request,
+                pageHealth, relation);
     }
 
     /** Plain-text summary for the "Copy failure summary" button. */
@@ -226,17 +272,100 @@ final class FailureExplanation {
         return last;
     }
 
+    /**
+     * The failed request to report next to the failure. A request that overlapped the failed operation itself is
+     * preferred over one that merely happened earlier in the same step; the choice never implies causation.
+     */
     private static Row failedRequestNear(StepTimelineModel model, Row failedRow, Row failedStep) {
-        java.time.Instant from = failedStep != null ? failedStep.start : model.sessionStart;
+        if (failedRow != null) {
+            for (Row reference : failedRow.networkRefs) {
+                if (reference.failed() && relation(reference, failedRow) == NetworkRelation.POTENTIALLY_RELATED) return reference;
+            }
+        }
         java.time.Instant to = failedRow != null && failedRow.end != null ? failedRow.end
                 : failedStep != null && failedStep.end != null ? failedStep.end : null;
-        for (Row row : model.rows) {
-            if (row.kind != Kind.NETWORK || !row.failed() || row.start == null) continue;
-            if (row.start.isBefore(from)) continue;
-            if (to != null && row.start.isAfter(to)) continue;
-            return row;
-        }
+        // The failed step first, then the stages and steps that enclose it: the nearest context that saw a failure wins.
+        Row scope = failedStep;
+        do {
+            java.time.Instant from = scope != null && scope.start != null ? scope.start : model.sessionStart;
+            for (Row row : model.rows) {
+                if (row.kind != Kind.NETWORK || !row.failed() || row.start == null) continue;
+                // A request that belongs to a step outside this context, such as a step of another thread, is not
+                // reported next to this failure even when the two overlapped in time.
+                if (scope != null && row.owner != null && !inside(row.owner, scope)) continue;
+                if (row.start.isBefore(from)) continue;
+                if (to != null && row.start.isAfter(to)) continue;
+                return row;
+            }
+            scope = scope == null ? null : scope.parent;
+        } while (scope != null);
         return null;
+    }
+
+    private static boolean inside(Row row, Row scope) {
+        for (Row current = row; current != null; current = current.parent) {
+            if (current == scope) return true;
+        }
+        return false;
+    }
+
+    /**
+     * A request is "potentially related" only when it was assigned to an execution context, overlapped the failed
+     * operation itself and carried page or data traffic. Static sub-resources and requests that merely share the
+     * step window stay a time correlation.
+     */
+    static NetworkRelation relation(Row request, Row failedRow) {
+        if (failedRow == null || request.owner == null || !failedRow.networkRefs.contains(request)) {
+            return NetworkRelation.TIME_CORRELATION;
+        }
+        String type = request.attribute("metadata.resourceType").toLowerCase(Locale.ROOT);
+        boolean pageOrData = type.equals("document") || type.equals("xhr") || type.equals("fetch")
+                || type.equals("xmlhttprequest") || type.equals("websocket");
+        return pageOrData ? NetworkRelation.POTENTIALLY_RELATED : NetworkRelation.TIME_CORRELATION;
+    }
+
+    private static Fact code(String term, String value) {
+        return new Fact(term, "<code>" + escape(value) + "</code>", value);
+    }
+
+    private static Fact text(String term, String value) {
+        return new Fact(term, escape(value), value);
+    }
+
+    /** Lists the exceptions below the reported failure, so a wrapper never hides the real error. */
+    private static void appendCauses(List<Fact> facts, List<TraceFailure.Cause> causes, int maxMessageLength) {
+        if (causes.isEmpty()) return;
+        StringBuilder html = new StringBuilder("<ol class=\"tl-causes\">");
+        StringBuilder plain = new StringBuilder();
+        for (TraceFailure.Cause cause : causes) {
+            String type = cause.exceptionType();
+            String simple = type.substring(type.lastIndexOf('.') + 1);
+            String message = ReportFormat.preview(firstLine(cause.message()), maxMessageLength);
+            html.append("<li><span class=\"tl-exception-type\">").append(escape(simple)).append("</span>");
+            if (!message.isEmpty() && !message.equals(simple)) html.append(": ").append(escape(message));
+            html.append("</li>");
+            if (plain.length() > 0) plain.append(" <- ");
+            plain.append(simple);
+            if (!message.isEmpty() && !message.equals(simple)) plain.append(": ").append(message);
+        }
+        html.append("</ol>");
+        facts.add(new Fact(causes.size() == 1 ? "Cause" : "Cause chain", html.toString(), plain.toString()));
+    }
+
+    /**
+     * The exceptions below the reported failure. When the reported failure carries no cause, the exception of the
+     * failed operation and its own causes are the real error and are listed instead.
+     */
+    private static List<TraceFailure.Cause> causesBelow(TraceFailure failure, Row failedRow) {
+        if (failure != null && !failure.causes().isEmpty()) return failure.causes();
+        TraceFailure own = failedRow == null || failedRow.terminal == null ? null : failedRow.terminal.failure();
+        if (own == null) return List.of();
+        List<TraceFailure.Cause> causes = new ArrayList<>();
+        boolean same = failure != null && failure.exceptionType().equals(own.exceptionType())
+                && firstLine(failure.message()).equals(firstLine(own.message()));
+        if (failure != null && !same) causes.add(new TraceFailure.Cause(own.exceptionType(), own.message()));
+        causes.addAll(own.causes());
+        return causes;
     }
 
     private static String operationSentence(Row row, String finalMessage, Optional<SensorFailure> sensor) {
@@ -247,6 +376,7 @@ final class FailureExplanation {
         String within = configuredTimeout(row, sensor).map(value -> " within " + ReportFormat.duration(value)).orElse("");
         boolean timedOut = "ASSERTION_TIMED_OUT".equals(StepTimelineModel.uiType(row.terminal == null ? row.primary : row.terminal))
                 || "TIMEOUT".equals(row.attribute("metadata.reason"))
+                || "TIMEOUT".equals(row.attribute("metadata.waitOutcome"))
                 || sensor.flatMap(SensorFailure::assertion).map(value -> value.outcome() == SensorFailure.Outcome.TIMED_OUT).orElse(false);
         switch (row.kind) {
             case ASSERTION -> {
@@ -288,7 +418,8 @@ final class FailureExplanation {
     private static String timing(Row row, Optional<SensorFailure> sensor) {
         List<String> parts = new ArrayList<>();
         boolean timedOut = "ASSERTION_TIMED_OUT".equals(StepTimelineModel.uiType(row.terminal == null ? row.primary : row.terminal))
-                || "TIMEOUT".equals(row.attribute("metadata.reason"));
+                || "TIMEOUT".equals(row.attribute("metadata.reason"))
+                || "TIMEOUT".equals(row.attribute("metadata.waitOutcome"));
         if (row.duration != null) parts.add((timedOut ? "timed out after " : "failed after ") + ReportFormat.duration(row.duration));
         configuredTimeout(row, sensor).ifPresent(value -> parts.add("timeout " + ReportFormat.duration(value)));
         if (row.retries() > 0) parts.add(ReportFormat.plural(row.retries(), "recovery retry", "recovery retries"));

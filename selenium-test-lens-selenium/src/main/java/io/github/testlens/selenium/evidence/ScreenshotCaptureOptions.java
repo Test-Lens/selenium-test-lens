@@ -16,6 +16,8 @@ public final class ScreenshotCaptureOptions {
     private final ScreenshotCaptureMode captureMode;
     private final long maxPixelCount;
     private final int maxTileCount;
+    private final String purpose;
+    private final String operationId;
 
     private ScreenshotCaptureOptions(Builder builder) {
         this.outputDirectory = builder.outputDirectory == null
@@ -30,6 +32,8 @@ public final class ScreenshotCaptureOptions {
         this.captureMode = builder.captureMode;
         this.maxPixelCount = builder.maxPixelCount;
         this.maxTileCount = builder.maxTileCount;
+        this.purpose = builder.purpose == null ? "" : builder.purpose.trim();
+        this.operationId = builder.operationId == null ? "" : builder.operationId.trim();
     }
 
     public static ScreenshotCaptureOptions defaults() {
@@ -69,6 +73,40 @@ public final class ScreenshotCaptureOptions {
     /** Returns the maximum number of viewport tiles allowed for one capture. */
     public int maxTileCount() { return maxTileCount; }
 
+    /**
+     * Returns the short label that tells a reader why the screenshot was taken, or an empty string.
+     *
+     * @since 0.7.1
+     */
+    public String purpose() { return purpose; }
+
+    /**
+     * Returns the trace operation the screenshot belongs to, or an empty string when it is placed by capture time.
+     *
+     * @since 0.7.1
+     */
+    public String operationId() { return operationId; }
+
+    /**
+     * Returns a builder initialized with these options.
+     *
+     * @since 0.7.1
+     */
+    public Builder toBuilder() {
+        Builder builder = new Builder();
+        builder.outputDirectory = outputDirectory;
+        builder.fileNamePrefix = fileNamePrefix;
+        builder.includeTimestamp = includeTimestamp;
+        builder.overwriteExisting = overwriteExisting;
+        builder.attachToSession = attachToSession;
+        builder.captureMode = captureMode;
+        builder.maxPixelCount = maxPixelCount;
+        builder.maxTileCount = maxTileCount;
+        builder.purpose = purpose;
+        builder.operationId = operationId;
+        return builder;
+    }
+
     public static final class Builder {
         private Path outputDirectory = Path.of("target/ui-test-lens/screenshots");
         private String fileNamePrefix = "screenshot";
@@ -78,6 +116,8 @@ public final class ScreenshotCaptureOptions {
         private ScreenshotCaptureMode captureMode = ScreenshotCaptureMode.VIEWPORT;
         private long maxPixelCount = DEFAULT_MAX_PIXEL_COUNT;
         private int maxTileCount = DEFAULT_MAX_TILE_COUNT;
+        private String purpose = "";
+        private String operationId = "";
 
         private Builder() {
         }
@@ -141,6 +181,32 @@ public final class ScreenshotCaptureOptions {
         public Builder maxTileCount(int maxTileCount) {
             if (maxTileCount < 1) throw new IllegalArgumentException("maxTileCount must be positive");
             this.maxTileCount = maxTileCount;
+            return this;
+        }
+
+        /**
+         * Labels why the screenshot is taken, for example {@code "before-submit"}. Reports show the label next to
+         * the image so several screenshots of one test can be told apart. Do not put secrets or personal data in it.
+         *
+         * @param purpose short label, or {@code null} for none
+         * @return this builder
+         * @since 0.7.1
+         */
+        public Builder purpose(String purpose) {
+            this.purpose = purpose;
+            return this;
+        }
+
+        /**
+         * Links the screenshot to one trace operation, such as the step that failed. Without it a report places the
+         * screenshot by the operation that was running when it was captured.
+         *
+         * @param operationId operation id recorded in the trace, or {@code null} for none
+         * @return this builder
+         * @since 0.7.1
+         */
+        public Builder operationId(String operationId) {
+            this.operationId = operationId;
             return this;
         }
 

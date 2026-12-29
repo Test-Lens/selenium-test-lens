@@ -71,48 +71,144 @@ final class ReportScript {
                 select(control.querySelector('button[aria-pressed="true"]')?.getAttribute('data-variant') || 'hud');
               });
 
-              document.querySelectorAll('table.tl-steps').forEach(table => {
-                const rows = Array.from(table.querySelectorAll('tbody tr.tl-row'));
-                const byId = new Map(rows.map(row => [row.id, row]));
-                const collapsed = new Set(rows.filter(row => row.dataset.collapsed === 'true').map(row => row.id));
-                let filter = 'all';
-                const ancestors = row => (row.dataset.parents || '').split(' ').filter(Boolean);
-                const matches = row => filter === 'all'
-                  || (filter === 'failures' && row.dataset.failed === 'true')
-                  || (filter === 'retries' && row.dataset.retried === 'true')
-                  || (filter === 'network' && row.dataset.network === 'true');
-                const render = () => {
-                  const visible = new Set();
-                  if (filter !== 'all') {
-                    rows.filter(matches).forEach(row => {
-                      visible.add(row.id);
-                      ancestors(row).forEach(id => visible.add(id));
+              // Test flow: native <details> disclosure, with filters layered on top. Nothing here hides content
+              // from a reader without JavaScript; every node is in the document and can be opened by keyboard.
+              const flowResets = [];
+              document.querySelectorAll('[data-flow]').forEach(flow => {
+                const nodes = Array.from(flow.querySelectorAll('.tl-node'));
+                const none = flow.querySelector('.tl-flow-none');
+                const search = flow.querySelector('[data-flow-search]');
+                const failuresChip = flow.querySelector('[data-flow-toggle="failures"]');
+                const disclosure = node => node.querySelector(':scope > details');
+                const disclosures = () => Array.from(flow.querySelectorAll('.tl-node > details, details.tl-diag, details.tl-unassigned'));
+                const retriesChip = flow.querySelector('[data-flow-toggle="retries"]');
+                let failuresOnly = false;
+                let retriesOnly = false;
+                let query = '';
+                let beforeSearch = null;
+                const apply = () => {
+                  const active = failuresOnly || retriesOnly || query !== '';
+                  const keep = new Set();
+                  if (active) {
+                    nodes.forEach(node => {
+                      if (failuresOnly && node.dataset.failed !== 'true') return;
+                      if (retriesOnly && node.dataset.retried !== 'true') return;
+                      if (query !== '' && !(node.dataset.search || '').includes(query)) return;
+                      for (let parent = node; parent && parent !== flow; parent = parent.parentElement) {
+                        if (parent.classList.contains('tl-node')) keep.add(parent);
+                      }
+                      if (query !== '') {
+                        node.querySelectorAll('.tl-node').forEach(child => {
+                          if (!failuresOnly || child.dataset.failed === 'true') keep.add(child);
+                        });
+                      }
                     });
                   }
-                  rows.forEach(row => {
-                    row.classList.toggle('is-filtered', filter !== 'all' && !visible.has(row.id));
-                    row.classList.toggle('is-hidden', filter === 'all' && ancestors(row).some(id => collapsed.has(id)));
-                  });
-                  table.querySelectorAll('.tl-toggle[aria-controls]').forEach(toggle => {
-                    toggle.setAttribute('aria-expanded', String(filter !== 'all' || !collapsed.has(toggle.closest('tr').id)));
-                  });
+                  nodes.forEach(node => node.classList.toggle('is-filtered', active && !keep.has(node)));
+                  if (query !== '') {
+                    nodes.forEach(node => {
+                      const details = disclosure(node);
+                      if (details && keep.has(node) && node.querySelector('.tl-node:not(.is-filtered)')) details.open = true;
+                    });
+                  }
+                  if (none) none.hidden = !(active && keep.size === 0);
                 };
-                table.querySelectorAll('.tl-toggle[aria-controls]').forEach(toggle => {
-                  toggle.addEventListener('click', () => {
-                    const id = toggle.closest('tr').id;
-                    if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
-                    if (filter !== 'all') setFilter('all');
-                    render();
+                flow.querySelectorAll('[data-flow-action]').forEach(button => button.addEventListener('click', () => {
+                  const open = button.dataset.flowAction === 'expand';
+                  disclosures().forEach(details => { details.open = open; });
+                }));
+                flow.querySelectorAll('[data-flow-toggle]').forEach(button => button.addEventListener('click', () => {
+                  const pressed = button.getAttribute('aria-pressed') !== 'true';
+                  button.setAttribute('aria-pressed', String(pressed));
+                  const kind = button.dataset.flowToggle;
+                  if (kind === 'failures') { failuresOnly = pressed; apply(); }
+                  if (kind === 'retries') { retriesOnly = pressed; apply(); }
+                  if (kind === 'diagnostics') flow.classList.toggle('hide-diagnostics', !pressed);
+                  if (kind === 'network') flow.classList.toggle('hide-network', !pressed);
+                }));
+                if (search) {
+                  search.addEventListener('input', () => {
+                    const next = search.value.trim().toLowerCase();
+                    if (next !== '' && beforeSearch === null) {
+                      beforeSearch = new Map(nodes.map(node => [node, disclosure(node)?.open === true]));
+                    }
+                    query = next;
+                    if (next === '' && beforeSearch !== null) {
+                      beforeSearch.forEach((open, node) => { const details = disclosure(node); if (details) details.open = open; });
+                      beforeSearch = null;
+                    }
+                    apply();
+                  });
+                }
+                flowResets.push(target => {
+                  if (!flow.contains(target) || !target.closest('.is-filtered')) return;
+                  failuresOnly = false;
+                  retriesOnly = false;
+                  query = '';
+                  beforeSearch = null;
+                  if (search) search.value = '';
+                  if (failuresChip) failuresChip.setAttribute('aria-pressed', 'false');
+                  if (retriesChip) retriesChip.setAttribute('aria-pressed', 'false');
+                  apply();
+                });
+                flowResets.push(target => {
+                  if (!flow.contains(target)) return;
+                  const diagnostic = target.closest('[data-diag]');
+                  if (!diagnostic) return;
+                  ['diagnostics', 'network'].forEach(kind => {
+                    if (kind === 'network' && diagnostic.dataset.diag !== 'network') return;
+                    flow.classList.remove('hide-' + kind);
+                    const chip = flow.querySelector(`[data-flow-toggle="${kind}"]`);
+                    if (chip) chip.setAttribute('aria-pressed', 'true');
                   });
                 });
-                const chips = Array.from(document.querySelectorAll(`.tl-chip[data-table="${table.id}"]`));
-                const setFilter = value => {
-                  filter = value;
-                  chips.forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.filter === value)));
-                };
-                chips.forEach(chip => chip.addEventListener('click', () => { setFilter(chip.dataset.filter); render(); }));
-                byId.size && render();
               });
+
+              // Session telemetry: an index over the requests stored in the flow.
+              document.querySelectorAll('table.tl-telemetry-table').forEach(table => {
+                const rows = Array.from(table.tBodies[0].rows);
+                const chips = Array.from(document.querySelectorAll(`[data-telemetry="${table.id}"]`));
+                const input = document.querySelector(`[data-telemetry-search="${table.id}"]`);
+                let filter = 'all';
+                let query = '';
+                const apply = () => rows.forEach(row => {
+                  row.hidden = (filter === 'failed' && row.dataset.failed !== 'true')
+                    || (query !== '' && !(row.dataset.search || '').includes(query));
+                });
+                chips.forEach(chip => chip.addEventListener('click', () => {
+                  filter = chip.dataset.telemetryFilter;
+                  chips.forEach(other => other.setAttribute('aria-pressed', String(other === chip)));
+                  apply();
+                }));
+                if (input) input.addEventListener('input', () => { query = input.value.trim().toLowerCase(); apply(); });
+                flowResets.push(target => {
+                  const row = target.closest('tr');
+                  if (!row || !table.contains(row) || !row.hidden) return;
+                  filter = 'all';
+                  query = '';
+                  if (input) input.value = '';
+                  chips.forEach(chip => chip.setAttribute('aria-pressed', String(chip.dataset.telemetryFilter === 'all')));
+                  apply();
+                });
+              });
+
+              // Screenshot zoom. Without the dialog element the thumbnail stays a plain link to the full image.
+              const lightbox = document.getElementById('tl-lightbox');
+              if (lightbox && typeof lightbox.showModal === 'function') {
+                const image = lightbox.querySelector('img');
+                document.addEventListener('click', event => {
+                  const trigger = event.target.closest ? event.target.closest('[data-zoom]') : null;
+                  if (!trigger || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                  const source = trigger.querySelector('img');
+                  const address = trigger.getAttribute('href') || (source && source.getAttribute('src'));
+                  if (!address) return;
+                  event.preventDefault();
+                  image.src = address;
+                  image.alt = source ? source.alt : '';
+                  lightbox.showModal();
+                });
+                lightbox.addEventListener('click', event => { if (event.target === lightbox) lightbox.close(); });
+              }
 
               document.querySelectorAll('table[data-sortable]').forEach(table => {
                 const body = table.tBodies[0];
@@ -137,16 +233,25 @@ final class ReportScript {
                 });
               });
 
-              const revealHash = () => {
-                if (!location.hash) return;
+              const reveal = id => {
                 let target = null;
-                try { target = document.getElementById(decodeURIComponent(location.hash.slice(1))); } catch (ignored) { target = null; }
+                try { target = document.getElementById(decodeURIComponent(id)); } catch (ignored) { target = null; }
+                if (!target) return;
+                flowResets.forEach(reset => reset(target));
                 for (let node = target; node; node = node.parentElement) {
                   if (node.tagName === 'DETAILS') node.open = true;
                 }
-                if (target) target.scrollIntoView({block: 'start'});
+                const own = target.querySelector(':scope > details');
+                if (own) own.open = true;
+                target.scrollIntoView({block: 'start'});
               };
+              const revealHash = () => { if (location.hash) reveal(location.hash.slice(1)); };
               addEventListener('hashchange', revealHash);
+              // Following the same reference twice does not change the hash, so the click is handled as well.
+              document.addEventListener('click', event => {
+                const link = event.target.closest ? event.target.closest('a[href^="#"]') : null;
+                if (link && link.getAttribute('href').length > 1) setTimeout(() => reveal(link.getAttribute('href').slice(1)), 0);
+              });
               revealHash();
 
               let openedForPrint = [];

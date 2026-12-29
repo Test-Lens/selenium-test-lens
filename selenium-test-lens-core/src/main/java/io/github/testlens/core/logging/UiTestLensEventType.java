@@ -76,6 +76,11 @@ public enum UiTestLensEventType {
     API,
     REACT,
     CLEANUP,
-    ERROR
+    ERROR,
+    /** A managed auth-state lifecycle stage started. @since 0.7.1 */
+    AUTH_STATE_STAGE_STARTED,
+    /** A managed auth-state lifecycle stage completed. @since 0.7.1 */
+    AUTH_STATE_STAGE_PASSED,
+    /** A managed auth-state lifecycle stage failed; the entry carries the stage, the reason and the cause. @since 0.7.1 */
+    AUTH_STATE_STAGE_FAILED
 }
-

@@ -406,6 +406,14 @@ public final class TraceJsonExporter {
         if (!failure.details().isEmpty()) {
             out.put("details", sortedMap(failure.details()));
         }
+        if (!failure.causes().isEmpty()) {
+            out.put("causes", failure.causes().stream().map(cause -> {
+                Map<String, Object> item = new LinkedHashMap<>();
+                put(item, "exceptionType", cause.exceptionType());
+                put(item, "message", cause.message());
+                return item;
+            }).toList());
+        }
         return out;
     }
 
