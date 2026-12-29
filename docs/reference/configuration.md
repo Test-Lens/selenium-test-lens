@@ -231,13 +231,13 @@ The builder exposes **all** of: `background`, `foreground`, `mutedForeground`, `
 
 | Method | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `failFast` | boolean | true | Throw `UiStepError` on body failure. |
+| `failFast` | boolean | true | Rethrow the exception of the body unchanged after the step was recorded. |
 | `logToHud` | boolean | true | Runtime visual feedback. |
 | `captureNestedEvents` | boolean | true | Associate nested operations. |
-| `includeStackTrace` | boolean | false | Persist stack; may disclose code/environment. |
+| `includeStackTrace` | boolean | false | Persist stack frames; may disclose code/environment. Since 0.7.1 it also governs the exception attached to the failed step event, its causes and suppressed exceptions. |
 | `captureScreenshotOnFailure` | boolean | false | Best-effort artifact. |
 | `screenshotCaptureOptions` | options | defaults | Screenshot path/naming/attachment. |
-| `messagePreviewLimit` | int | 500 | Non-negative diagnostic bound. |
+| `messagePreviewLimit` | int | 500 | Non-negative bound for every recorded exception message of a failed step, applied after redaction. See [What a failed step records](../advanced/steps-business-assertions.md#what-a-failed-step-records-071). |
 
 ## BusinessAssertionOptions
 
@@ -255,6 +255,8 @@ The builder exposes **all** of: `background`, `foreground`, `mutedForeground`, `
 | `captureMode(ScreenshotCaptureMode)` | `VIEWPORT` | Selects compatible viewport capture or opt-in portable `FULL_PAGE` stitching. |
 | `maxPixelCount(long)` | 40,000,000 | Rejects a full-page image before allocating beyond this pixel count. |
 | `maxTileCount(int)` | 200 | Rejects a full-page grid requiring too many screenshots. |
+| `purpose(String)` | empty | Since 0.7.1. Label of what the screenshot is for, shown in reports and the manifest. |
+| `operationId(String)` | empty | Since 0.7.1. Step or operation the screenshot belongs to; reports show it there. |
 
 `FailureBundleOptions.screenshotCaptureMode(...)` selects the same mode for diagnostic and clean failure screenshots; its default is also `VIEWPORT`.
 
@@ -319,7 +321,7 @@ See [Managed Test State & Resources](../features/managed-test-state.md) for runn
 ## Trace and report options
 
 - `TraceJsonExportOptions`: stack traces, artifact metadata, and missing artifacts default true; optional artifact base directory.
-- `TraceHtmlExportOptions`: title `Test Lens Trace`; JSON/artifacts/attributes/grouping/type summary/failure summary/artifact preview/duration summary true; stack traces/collapse-passed/compact false; theme `AUTO`; message max 1000 (non-negative).
+- `TraceHtmlExportOptions`: title `Test Lens Trace`; JSON/artifacts/attributes/grouping/type summary/failure summary/artifact preview/duration summary true; stack traces/collapse-passed/compact false; theme `AUTO`; message max 1000 (non-negative). Since 0.7.1: `packageArtifacts` true, `embedArtifacts` false, `maxPackagedArtifactBytes` 64 MiB (non-negative); see [Report package and artifact integrity](../observability/reports.md#report-package-and-artifact-integrity-071).
 - `TraceBundleExportOptions`: stack traces/artifact metadata/missing artifacts/copy artifacts true; name `Test Lens Report`; output `target/ui-test-lens-report`; theme `AUTO`.
 - `LogExportOptions`: record fields are `includeMetadata`, `includeThrowable`, `prettyPrint`, and `maxFieldLength`. `defaults()` is true/true/true/500; `compact()` is false/false/false/500; non-positive maximum length normalizes to 500.
 

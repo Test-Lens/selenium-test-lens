@@ -119,6 +119,8 @@ public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder att
 public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder captureMode(io.github.testlens.selenium.evidence.ScreenshotCaptureMode)
 public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder maxPixelCount(long)
 public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder maxTileCount(int)
+public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder purpose(java.lang.String)
+public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder operationId(java.lang.String)
 public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions build()
 ```
 
@@ -142,6 +144,9 @@ public boolean attachToSession()
 public io.github.testlens.selenium.evidence.ScreenshotCaptureMode captureMode()
 public long maxPixelCount()
 public int maxTileCount()
+public java.lang.String purpose()
+public java.lang.String operationId()
+public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder toBuilder()
 ```
 
 ## `io.github.testlens.selenium.evidence.ScreenshotCaptureResult` {#io-github-testlens-selenium-evidence-screenshotcaptureresult}
@@ -162,6 +167,7 @@ public io.github.testlens.core.trace.TraceArtifact artifact()
 public java.lang.String message()
 public java.lang.Throwable exception()
 public java.time.Instant capturedAt()
+public io.github.testlens.core.trace.TraceArtifactStatus artifactStatus()
 public boolean isCaptured()
 public io.github.testlens.selenium.evidence.ScreenshotCaptureMode requestedMode()
 public io.github.testlens.selenium.evidence.ScreenshotCaptureMode capturedMode()

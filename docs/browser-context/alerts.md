@@ -12,9 +12,14 @@ TestLensAlert alert()
 <!-- API SIGNATURES: io.github.testlens.TestLensAlert -->
 ```java
 TestLensAlert waitUntilPresent()
+TestLensAlert waitUntilPresent(Duration timeout)
 ```
 
 Polls Selenium's alert-present condition and returns the same wrapper. Timeout and polling come from `UiLocatorOptions`; timeout/WebDriver failures are rethrown after failure reporting.
+
+Since 0.7.1 the `Duration` overload applies a timeout to that call only, for example
+`lens.alert().waitUntilPresent(Duration.ofSeconds(1))`. The configured timeout is unchanged for every other call, and
+the recorded operation names the timeout that was applied.
 
 ## text()
 

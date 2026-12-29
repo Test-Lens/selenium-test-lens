@@ -29,71 +29,185 @@ Completed reports stay local unless application or teardown code explicitly invo
 
 ## Reading the HTML report
 
-Since 0.7.0 the session report answers the first question before it shows the details. The page is one self-contained
-HTML file with inline CSS, an inline SVG logo and favicon, and no font, CDN or network request. It reads the same over
-`file://` and HTTP, and it stays readable with JavaScript disabled.
+Since 0.7.1 the report follows the execution of the test. The steps the test declared are the main narrative, and
+network, locator, screenshot and exception diagnostics are attached to the step or operation they belong to. The page
+is one HTML file with inline CSS and script, an inline SVG logo and favicon, and no font, CDN or network request. It
+reads the same over `file://` and HTTP, and it stays readable with JavaScript disabled.
 
-![Failed session report with the Why it failed panel, the step waterfall, Flakiness and Evidence](../assets/media/reports-0.7.0/failed-light.png)
+![Failed session report with the Why it failed panel and the test flow opened on the failed operation](../assets/media/reports-0.7.1/failed-light.png)
 
 From top to bottom a failed report shows:
 
 - **Header.** The status, the test name and one line with the total duration, the browser and Selenium version, the
-  test runner, the start time and the number of recovery retries. Browser, Selenium and runner values are read once
-  when the session starts and are omitted when they are unknown.
-- **Why it failed.** One sentence that names the failed assertion, action or wait and its timeout, followed by the
-  failed step, the last passed action, the exception and the failure screenshot with a **With HUD** / **Clean**
-  switch. When the [Page Health Guard](../features/page-health-guard.md) stopped the operation, the panel names the
-  unhealthy page, its category, confidence and detection source. For a [sensor session](#sensor-final-failure) it adds
-  the full step path and whether the final exception is confirmed to belong to the failed assertion.
-- **First failed request.** A failed HTTP request from the same step is shown with the note *Time correlation only, not
-  a confirmed cause*. Test Lens never presents such a request as the reason for the failure.
-- **Steps.** One row per step and per operation. Events that share an operation ID (start, locator resolution, retries
-  and the result) form a single row. The waterfall bar is drawn from the measured duration on the session time axis.
-  An operation without a measurement shows a dash instead of `0 ms`. The **All**, **Failures**, **Retries** and
-  **Network** chips filter the rows, and a step can be collapsed.
-- **Flakiness.** Recovery retries, the time they cost, a short description of what was retried and the outcome policy.
-- **Evidence.** The [failure bundle](failure-bundles.md) components with **Captured** or **Off**, linked when the file
-  exists next to the report. **Download evidence (.zip)** in the top bar links the archive.
-- **Technical details.** Collapsed by default. It keeps every section of earlier reports: session metadata, trace
-  completeness, summary cards, sensor diagnostics, the flakiness table, failure-bundle components, failure summary,
-  event type summary, the full timeline with event attributes, steps, artifacts and the raw JSON.
+  test runner, the start time, the attempt number when the runner reported one, and the number of recovery retries.
+- **Why it failed.** The failed operation, in the order a reader asks about it: the step, the action (the public
+  method that was called, such as `waitUntilVisible`), the locator, what was expected, the timeout and the elapsed
+  time, the outcome, the last observed state with the number of matched elements, and the exception with its cause
+  chain. The failure screenshot is shown next to it with a **With HUD** / **Clean** switch; select it to enlarge it.
+  When the [Page Health Guard](../features/page-health-guard.md) stopped the operation, the panel names the unhealthy
+  page. For a [sensor session](#sensor-final-failure) it adds the step path and whether the final exception is
+  confirmed to belong to the failed assertion.
+- **Related network observations.** Failed requests come after the operation, never instead of it. A request that
+  overlapped the failed operation and carried page or data traffic is labeled *Potentially related*. A request that
+  only happened earlier in the failed step, or in a stage or step that encloses it, is labeled *Time correlation only*.
+  Test Lens does not present either as the cause, and the headline never names a request.
+- **Test flow.** The stages, steps and operations in execution order. See below.
+- **Flakiness** and **Evidence.** Recovery retries with their cost, and the [failure bundle](failure-bundles.md)
+  components with their status. **Download evidence (.zip)** links the archive when it was written.
+- **Session telemetry.** Collapsed. Every recorded network request of the session in chronological order.
+- **Technical details.** Collapsed. Session metadata, trace completeness, the event timeline with attributes, the
+  artifact table and the raw JSON.
 
-**Copy failure summary** copies a plain-text version of the explanation. Passed and skipped reports show the result line
-and, when screenshots were captured, a screenshot gallery above the steps. Each screenshot also appears as a thumbnail
-in the row of the step that took it.
+**Copy failure summary** copies a plain-text version of the explanation.
 
-![Passed session report with a screenshot gallery and thumbnails in the step rows](../assets/media/reports-0.7.0/passed-screenshots-light.png)
+### Test flow
 
-The suite report (`exportSuite`) shows the overall status with failed, flaky, passed and skipped counts, the failed tests
-with their explanation and failed step, flaky tests with the retried actions, the five slowest tests and a sortable
-table of all tests. A test is *flaky* when it passed after at least one recovery retry. The per-session details remain
-under **Technical details**, and the test links jump to them.
+The flow is a tree: **Stage → Step → Operation**. A stage is a part of a Test Lens lifecycle, such as
+**Managed Auth State :: Login**. A step is one `lens.step(...)` call with the name the test gave it; nested steps are
+nested in the tree. Test Lens does not invent steps: operations that ran outside every step are grouped as
+**Before the first step**, **Between steps** or **After the last step**.
 
-![Suite report with failed, flaky and slowest tests](../assets/media/reports-0.7.0/suite-light.png)
+Each step shows its status, its measured duration, the number of operations and counters for what was recorded while
+it ran, for example `3 operations · 12 requests, 1 failed · 1 screenshot`. Below a step or an operation, diagnostics
+are grouped in sections. A section is rendered only when it has data:
+
+| Section | Content |
+| --- | --- |
+| **Locator diagnostics** | Locator, search context, expected condition, timeout, elapsed time, outcome, matched elements, the last observed state and the state history of a wait. |
+| **Network / BiDi** | The requests that started while the step was open, as `Network (12 requests, 1 failed)`. |
+| **Screenshots** | Screenshots linked to the step or operation, with their purpose. An unavailable screenshot is listed with its status and reason. |
+| **Exception details** | The exception, its cause chain and the stack trace when one was recorded. |
+| **Retry & recovery** | Recovery retries of the operation. |
+| **Recorded attributes** | The raw attributes of the operation's events. |
+
+When a failed report opens, the failed stage, step and operation are expanded, the cause is visible without a click and
+the failure screenshot is shown inside the failed operation. Network sections and passed steps start collapsed. In a
+passed report the steps start expanded unless `collapsePassedEvents` is set.
+
+The toolbar above the flow has **Expand all**, **Collapse all**, **Failures only**, **Retries only** (when something
+was retried), **Diagnostics** and **Network events** switches, and a search field that matches step names, operations
+and selectors. All disclosures are native `<details>` elements, so they work from the keyboard and without JavaScript.
+
+![The test flow of a failed Managed Auth State login with the stage, the step and the failed wait](../assets/media/reports-0.7.1/auth-lens-light.png)
+
+### How events are assigned to steps
+
+A network request is stored once, under the innermost step that was open on the thread of the test when the request
+started. The time of a request is the time the browser reported for it, not the time Test Lens processed the event.
+Other places only reference the request:
+
+- an operation lists the requests that overlapped it, at most 30, failed ones first;
+- a step in which a request finished, but did not start, links to the step that owns it.
+
+A request is listed under **Background / Unassigned events** when no step was open, or when steps of more than one
+thread were open, because nothing in the trace says which of them issued it. Test Lens does not assign such a request
+by proximity. Sessions do not share events: tests running in parallel each have their own report, and a suite report
+keeps each attempt separate.
+
+Every request in a step links to its row in **Session telemetry**, and every telemetry row links back to its step.
+The telemetry view has its own filter for failed requests and a search over method, URL and status.
+
+![A passed report with several hundred requests assigned to the steps that issued them](../assets/media/reports-0.7.1/many-requests-light.png)
+
+### What the report does not claim
+
+- A value that was not measured is absent. `Matched elements` appears only when the wait counted the elements, and
+  an unknown state is shown as unknown, not as a negative result.
+- Selenium commands issued directly on the `WebDriver`, outside Test Lens operations, are not observed. When such a
+  command fails inside a step or a [Managed Auth State](../advanced/auth-state.md#diagnosing-a-failed-lifecycle-071)
+  callback, the report shows the exception and its causes and says that the command ran outside the Lens
+  observability boundary.
+- Test Lens records network requests only. Browser console entries are collected as a
+  [failure bundle](failure-bundles.md) component, and window or navigation ids are shown with a request when the
+  browser reported them.
+- When BiDi is unavailable, the report keeps the complete operation diagnostics and has no network sections.
+
+### Passed, retried and suite reports
+
+Passed and skipped reports show the result line, the test flow and, when screenshots were captured, a screenshot
+gallery above the flow.
+
+![Passed session report with a screenshot gallery and screenshots in the steps that took them](../assets/media/reports-0.7.1/passed-screenshots-light.png)
+
+The suite report (`exportSuite`) shows the overall status with failed, flaky, passed and skipped counts, the failed
+tests with their explanation, flaky tests with the retried actions, the five slowest tests and a sortable table of
+all tests. A test is *flaky* when it passed after at least one recovery retry. Below it, **Test executions** groups
+the sessions as **Test → Attempt** and shows the test flow of each attempt, so a test that was run again by the
+runner appears once with every attempt. The status of such a test is the status of its last attempt, and the number
+of failed attempts stays visible next to it. Sessions that only share a name, because no runner integration labeled
+them, are listed together as *executions*: nothing says one retried the other, so a single failed execution marks
+the group as failed. The per-session details remain under **Technical details**.
+
+![Suite report with the failed tests, their explanations and the test executions grouped by test and attempt](../assets/media/reports-0.7.1/suite-light.png)
 
 All three themes use the same layout. `LIGHT` and `DARK` are fixed, and `AUTO` (the default) follows
-`prefers-color-scheme`. Below 980 px the side column moves under the steps, and below 640 px the steps table drops
-the thumbnails and, under 480 px, the waterfall column, so it fits a 375 px phone screen without horizontal scrolling.
-Printing opens all collapsed sections.
+`prefers-color-scheme`. The layout fits a 375 px phone screen without horizontal scrolling. Printing opens all
+collapsed sections.
 
-![The same failed report in the dark theme](../assets/media/reports-0.7.0/failed-dark.png)
+![The same failed report in the dark theme](../assets/media/reports-0.7.1/failed-dark.png)
+
+![The failed report at a phone width](../assets/media/reports-0.7.1/failed-mobile.png){ width="320" }
+
+### Report package and artifact integrity (0.7.1)
+
+A report written to a file is a package:
+
+```text
+report.html
+report.manifest.json
+assets/
+  screenshots/failed-step-<artifact id>.png
+failure-diagnostic.png
+failure-bundle.zip
+```
+
+- **Relative links only.** A file that already lives in the report directory is linked where it is. A file that lives
+  elsewhere, for example a screenshot written to a shared directory, is copied to `assets/` and linked there. The
+  report never contains an absolute path, a drive letter or a `file:` URL, so it opens after it is copied, downloaded
+  from CI, unzipped, or moved between Windows and Linux, and it needs no HTTP server.
+- **Verified files.** A file is linked only after Test Lens confirmed that it exists and is not empty. Otherwise the
+  report shows the artifact's [status](screenshots-evidence.md#artifact-status-and-identity-071) and reason:
+  `CAPTURE_FAILED`, `REDACTION_FAILED`, `WRITE_FAILED`, `MISSING` or `SKIPPED_BY_CONFIGURATION`.
+- **Manifest.** `<report name>.manifest.json` lists every artifact with its id, type, purpose, session, test and
+  attempt, the operation it belongs to, its relative path, status, size and SHA-256.
+- **Redaction.** A screenshot whose required [visual redaction](../security/visual-redaction.md) failed is never
+  written, so it cannot be packaged. Disabled captures stay disabled.
+
+Three options control packaging:
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `packageArtifacts` | `true` | Copy artifacts from outside the report directory into `assets/`. When `false`, such artifacts are listed without a link. |
+| `embedArtifacts` | `false` | Embed images in the HTML as data URLs, for a single file that can be sent on its own. |
+| `maxPackagedArtifactBytes` | 64 MiB | Total size that may be copied or embedded. Artifacts beyond it are listed without a link. |
+
+```java
+TraceHtmlExportOptions selfContained = TraceHtmlExportOptions.builder()
+        .embedArtifacts(true)
+        .build();
+Path html = new TraceHtmlExporter().exportTo(session, Path.of("target/report.html"), selfContained);
+```
+
+A report exported to a string has no directory to resolve links against, so it lists local artifacts without links
+unless `embedArtifacts` is set.
 
 ### Report options
 
 Every `TraceHtmlExportOptions` setting still applies:
 
-| Option | Effect in the 0.7.0 layout |
+| Option | Effect |
 | --- | --- |
 | `title` | Browser title and the first crumb of the top bar. |
 | `includeJsonPayload` | Raw JSON block in Technical details. |
-| `includeArtifacts` | Failure screenshot, gallery, row thumbnails and the artifact table. |
+| `includeArtifacts` | Failure screenshot, gallery, screenshots in the steps and the artifact table. |
 | `includeArtifactPreview` | Inline images. When off, screenshots are listed as links. |
 | `includeStackTraces` | Stack frame under the exception and the collapsible full stack trace, when the failure carries one. |
-| `includeAttributes` | Expandable attributes of each operation row and of timeline events. |
-| `collapsePassedEvents` | Passed steps start collapsed in the steps table. |
+| `includeAttributes` | **Recorded attributes** of each operation and the attributes of timeline events. |
+| `collapsePassedEvents` | Passed steps start collapsed in a passed report. In a failed report they always start collapsed. |
 | `groupTimelineByCategory`, `includeDurationSummary` | Legacy timeline and summary in Technical details. |
 | `includeEventTypeSummary`, `includeFailureSummary` | The corresponding sections in Technical details. |
-| `compactTimeline` | Plain operation names without attribute disclosures. |
+| `compactTimeline` | Operations without the **Recorded attributes** disclosure. |
+| `packageArtifacts`, `embedArtifacts`, `maxPackagedArtifactBytes` | See [Report package and artifact integrity](#report-package-and-artifact-integrity-071). |
 | `theme` | `LIGHT`, `DARK` or `AUTO`. |
 | `maxMessageLength` | Length of messages and the exception text in Why it failed. |
 
@@ -120,7 +234,7 @@ information is unavailable. Both snapshots never copy raw exceptions,
 selectors, expected or actual values. The HTML report uses them in **Why it failed** and shows the full tables in
 Technical details. Ordinary sessions return empty and render as before.
 
-![Sensor session report with the confirmed failed assertion and its step path](../assets/media/reports-0.7.0/sensor-light.png)
+![Sensor session report with the confirmed failed assertion and its step path](../assets/media/reports-0.7.1/sensor-light.png)
 
 The automatic failure-bundle section and hardened exactly-once facade finalization were added in 0.2.0. Session HTML/JSON reports were already available in 0.1.0.
 
@@ -187,3 +301,11 @@ Failure records preserve the original exception class in their structural `excep
 ## HTML link safety in 0.5.2
 
 HTML log/trace reports validate artifact and failure-archive links as well as escaping their text. Relative paths, Windows paths, and HTTP/HTTPS/file links remain supported; executable schemes such as javascript: and data: are rendered as escaped diagnostic text instead of active links. This validation does not create missing attachments or upload files. JSON and HTML retain the same measured operation durations, including legitimate zero-millisecond values. The central redaction policy continues to apply to custom configured sensitive header names; the change is covered together with Unicode, missing attachments and bounded event sizes.
+
+## HTML link safety in 0.7.1
+
+Since 0.7.1 a report links only two kinds of targets: files inside the report package, by a relative path that does
+not leave the package, and `http`/`https` URLs. Absolute local paths, Windows drive paths, `file:` URLs, paths
+containing `..` and executable schemes such as `javascript:` and `data:` are rendered as escaped text. Earlier versions
+linked Windows paths and `file:` URLs; those links worked only on the machine that produced the report. Local
+artifacts are instead [packaged with the report](#report-package-and-artifact-integrity-071).

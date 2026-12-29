@@ -148,7 +148,7 @@ A callback mapping or decoding failure (including `LinkageError`) changes the ge
 
 Positive assertions, successful waits, ordinary timeout results and preserving a stopped snapshot include a same-connection `session.status` health check outside lifecycle locks. Transport/protocol failure invalidates capture. This command uses Selenium's timeout (up to 30 seconds on the baseline), so it can extend the event wait's elapsed time. See [compatibility limitations](../selenium-compatibility.md#verify-the-connection-and-the-capture) for the distinction between transport responsiveness and guaranteed event delivery.
 
-`BIDI` and `AUTO` startup remains non-throwing: inspect `isStarted()`, `summary()`, and `activeCaptureMode()` before relying on capture. An unavailable optional source does not fail the Selenium test, does not silently switch to manual capture, and cannot produce a valid network assertion snapshot. Existing network assertions still fail closed if the requested capture never became active.
+`BIDI` and `AUTO` startup remains non-throwing by default: inspect `isStarted()`, `summary()`, `activeCaptureMode()` or, since 0.7.1, `captureState()` before relying on capture. To make a missing capture fail the test at `start(...)`, set the [availability policy](#capture-availability-policy-071) to `REQUIRED`. An unavailable optional source does not fail the Selenium test, does not silently switch to manual capture, and cannot produce a valid network assertion snapshot. Existing network assertions still fail closed if the requested capture never became active.
 
 ### Optional remote smoke test
 
@@ -168,6 +168,166 @@ mvn dependency:tree -Dincludes=io.github.test-lens
 ```
 
 Configure the consumer for `0.4.0`, confirm every Test Lens artifact resolves to that version, and run one remote BiDi test using the checks above.
+
+## Capture availability policy (0.7.1)
+
+A browser capture can be unavailable for reasons the test does not control: the session was created without BiDi, the
+provider did not open the BiDi endpoint, or a command got no answer. The consumer of the diagnostics decides what
+that means for the test:
+
+| `NetworkCaptureAvailability` | A capture that is unsupported or fails to start | Lifecycle log entry |
+| --- | --- | --- |
+| `OPTIONAL` (default) | `start(...)` returns. The state is reported and the test continues. This is the behavior of 0.7.0. | `WARN` |
+| `REQUIRED` | `start(...)` throws `NetworkDiagnosticsException`. | `ERROR`, status `FAILED` |
+
+<!-- API SIGNATURES: io.github.testlens.selenium.network.NetworkDiagnosticsOptions$Builder -->
+```java
+NetworkDiagnosticsOptions$Builder availability(NetworkCaptureAvailability availability)
+NetworkDiagnosticsOptions$Builder maxStartAttempts(int maxStartAttempts)
+```
+
+```java
+// The test is about the API calls of the page: without the capture it cannot prove anything.
+NetworkDiagnostics network = lens.network().start(NetworkDiagnosticsOptions.builder()
+        .captureMode(NetworkCaptureMode.BIDI)
+        .availability(NetworkCaptureAvailability.REQUIRED)
+        .build());
+```
+
+```java
+// The capture is extra evidence for the report. A provider outage must not stop the business flow.
+NetworkDiagnostics network = lens.network().start(NetworkDiagnosticsOptions.builder()
+        .captureMode(NetworkCaptureMode.BIDI)
+        .availability(NetworkCaptureAvailability.OPTIONAL)   // the default
+        .build());
+if (!network.captureState().available()) {
+    log.warn("Running without network capture: {}", network.captureState().describe());
+}
+```
+
+The policy is a property of the network diagnostics only. It does not depend on `ObservabilityMode`, and no
+observability mode changes it. It applies to `BIDI`, `AUTO` and `PERFORMANCE_LOGS`; `OFF` and `MANUAL` do not need a
+browser capture and never fail the policy.
+
+Under both policies:
+
+- **No fallback.** Lens never switches to CDP, to performance logs or to manual capture on its own. `activeMode` is
+  empty when the requested capture is not running.
+- **No check passes without data.** `assertNoFailedRequests()` and `expectResponse()...` throw
+  `NetworkAssertionError`; `waitForResponse(...)` returns `FAILED` or `SKIPPED` with the reason. An empty event list
+  of a capture that did not run is never read as "no failed requests".
+- **The rest of Lens works.** Locators, steps, assertions, screenshots, the trace and the reports do not depend on
+  the capture.
+
+### Reading the capture state
+
+<!-- API SIGNATURES: io.github.testlens.selenium.network.NetworkDiagnostics -->
+```java
+NetworkCaptureState captureState()
+```
+
+<!-- API SIGNATURES: io.github.testlens.selenium.network.NetworkCaptureState -->
+```java
+NetworkCaptureMode requestedMode()
+Optional<NetworkCaptureMode> activeMode()
+NetworkDiagnosticsStatus status()
+NetworkCaptureAvailability availability()
+boolean available()
+String message()
+String failureCategory()
+String failureStage()
+int startAttempts()
+Optional<Throwable> failure()
+Map<String, String> diagnostics()
+String describe()
+```
+
+`describe()` returns one line for a log or an assertion message:
+
+```text
+requested=BIDI, active=NONE, status=FAILED, availability=OPTIONAL, category=TRANSPORT_ERROR, stage=REGISTER_LISTENERS, attempts=1: WebDriver BiDi network capture unavailable for BIDI (TRANSPORT_ERROR): BiDi connection was created but network listener registration failed
+```
+
+| Field | Meaning |
+| --- | --- |
+| `requestedMode`, `activeMode` | What was asked for and what is running. `activeMode` is empty when nothing is. |
+| `status` | `STARTED`, `STOPPED`, `UNSUPPORTED` or `FAILED`, as in `summary().status()`. |
+| `failureCategory` | `UNSUPPORTED`, `INITIALIZATION_FAILED`, `REMOTE_ENDPOINT_UNAVAILABLE`, `SESSION_CLOSED`, `PROTOCOL_ERROR`, `TRANSPORT_ERROR`, `BINARY_INCOMPATIBILITY`, `CAPTURE_CALLBACK_FAILED` or `CAPTURE_START_FAILED`; empty for a healthy capture. |
+| `failureStage` | Where it failed, for example `DISCOVER_INTERFACE`, `AUGMENT_DRIVER`, `INITIALIZE_CONNECTION` or `REGISTER_LISTENERS`. |
+| `diagnostics` | Redacted details. A failed listener registration adds `failedListener` (for example `network.responseStarted`), `registeredListeners` and `listenerCount`. |
+| `failure` | A redacted copy of the exception with its cause chain, for example Selenium's `TimeoutException`. |
+
+`NetworkDiagnosticsException.captureState()` returns the same state for a `REQUIRED` capture that could not start.
+The reason of a failure stays readable after `stop()`. Messages, diagnostics and the exception copy pass through the
+central `RedactionPolicy`; a hub URL with credentials is never part of them.
+
+A command that gets no answer, such as the `session.subscribe` behind `BiDi.addListener`, is reported as
+`TRANSPORT_ERROR`. Before 0.7.1 every failed listener registration was reported as `PROTOCOL_ERROR`. `PROTOCOL_ERROR`
+now means that the browser answered with an error.
+
+### Bounded start recovery
+
+By default a capture is opened once. `maxStartAttempts(n)` allows up to `NetworkDiagnosticsOptions.MAX_START_ATTEMPTS`
+(3) attempts for failures another attempt can change:
+
+- `TRANSPORT_ERROR` — a command got no answer or the connection broke;
+- `REMOTE_ENDPOINT_UNAVAILABLE` — the remote BiDi endpoint could not be opened;
+- `INITIALIZATION_FAILED` — only for a session that advertises BiDi (`webSocketUrl`).
+
+```java
+NetworkDiagnostics network = lens.network().start(NetworkDiagnosticsOptions.builder()
+        .captureMode(NetworkCaptureMode.BIDI)
+        .availability(NetworkCaptureAvailability.REQUIRED)
+        .maxStartAttempts(2)          // one retry; the default is 1 (no retry)
+        .build());
+```
+
+An unsupported session, an incompatible Selenium version, a closed session and a subscription the browser rejected
+are not retried. Before a retry Lens removes the listeners of the failed attempt and closes the connection it opened
+for it, waits 250 ms multiplied by the attempt number, and logs
+`Network capture start attempt 1 of 2 failed (TRANSPORT_ERROR); retrying`. `stop()` and a new `start(...)` cancel the
+remaining attempts. `captureState().startAttempts()` reports how many were made.
+
+Recovery never extends a browser timeout and adds no command to a start that succeeds at the first attempt. Its cost
+exists only on the failure path: Selenium waits up to 30 seconds for the answer to one BiDi command, and that timeout
+is not configurable through Selenium's public API. With an endpoint that accepts the connection but never answers,
+each attempt can therefore take about 30 seconds. Choose `maxStartAttempts` with that in mind.
+
+### A capture that is lost while the test runs
+
+When a running capture fails — an event cannot be processed or the health check gets no answer — its status becomes
+`FAILED`, `activeMode` becomes empty and every later wait and assertion fails. Lens does not reconnect on its own: the
+events between the loss and a reconnect would be missing, and a report that looks complete would be wrong. Call
+`start(...)` again if the test can continue with a new capture.
+
+`stop()` and the end of the Lens session release the listeners and the connection of a lost capture. Under `REQUIRED`
+the loss is logged at `ERROR`, but Lens does not fail a passing test at the end of the session. To make the loss fail
+the test, end it with a check that needs the capture:
+
+```java
+network.assertNoFailedRequests();   // throws NetworkAssertionError when the capture is not valid
+```
+
+Lens notices a loss in one of three ways, and the lifecycle event names it in `lossDetectedBy`: `EVENT` (an event
+could not be processed), `WAIT` or `ASSERTION` (the health check that runs before a network wait or assertion got no
+answer) and `STOP` (the health check that runs when the capture is stopped). The time of the event is the time of the
+detection. The loss can be older: requests after the last recorded network event may be missing.
+
+A driver that is quit before the capture is stopped is found the same way, as a loss detected by `STOP`. Stop the
+capture or finish the Lens session before `driver.quit()`; the JUnit 5 and TestNG adapters already do that when they
+own the driver. `stop()` on a quit driver returns without an exception.
+
+The policy judges the **start**. A capture that started and failed a moment later is a lost capture, not a failed
+start: `start(...)` returns normally under `REQUIRED`, and the capture is held until `stop()`.
+
+### In reports and Failure Bundles
+
+A session report states the outcome in a panel named **Network capture unavailable** or **Network capture was lost**
+with the requested mode, the active mode, the status, the policy, the failure category, stage and listener, the
+number of start attempts and the root-cause exception. For a lost capture it says when and how the loss was detected
+and that the loss can be older than its detection. The panel is not part of *Why it failed* unless the test
+failed because a `REQUIRED` capture was missing. `network-summary.json` of a Failure Bundle carries `availability`,
+`failureCategory`, `failureStage`, `startAttempts` and `failureMessage` next to the requested and the active mode.
 
 ## Assertions and waits
 

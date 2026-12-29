@@ -3,7 +3,7 @@
 For BiDi network capture, stock Chrome/ChromeDriver 157.0.8103.78 on Windows passed the complete nine-version local/Grid matrix and both 50-redirect probes. Release CI verifies the same Linux-built frozen JAR on Windows; Linux stock 157/158 network integrity remains uncertified. No custom mapper is required; follow the [exact browser/transport boundary](../selenium-compatibility.md). It requires no Lens API or test-source change.
 
 
-Use Test Lens 0.7.0 runtime and adapter versions together; see [upgrade instructions](../whats-new-0.7.0.md).
+Use Test Lens 0.7.1 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.0-to-0.7.1.md).
 
 The `selenium-test-lens-junit5` module is the recommended JUnit Jupiter integration. It creates one `WebDriver`, `TestLens`, and trace session for every test invocation, injects the driver and Lens into the test method, finalizes diagnostics, and only then closes the driver.
 
@@ -17,7 +17,7 @@ Add the extension in test scope and keep Selenium explicit at the version manage
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-junit5</artifactId>
-    <version>0.7.0</version>
+    <version>0.7.1</version>
     <scope>test</scope>
 </dependency>
 
@@ -35,7 +35,7 @@ Gradle users can use Kotlin DSL:
 
 ```kotlin
 dependencies {
-    testImplementation("io.github.test-lens:selenium-test-lens-junit5:0.7.0")
+    testImplementation("io.github.test-lens:selenium-test-lens-junit5:0.7.1")
 }
 ```
 
@@ -43,7 +43,7 @@ or Groovy DSL:
 
 ```groovy
 dependencies {
-    testImplementation 'io.github.test-lens:selenium-test-lens-junit5:0.7.0'
+    testImplementation 'io.github.test-lens:selenium-test-lens-junit5:0.7.1'
 }
 ```
 
@@ -137,6 +137,14 @@ If setup fails after driver creation, the extension closes that driver and rethr
 Each `@ParameterizedTest` value and each `@RepeatedTest` repetition receives a different driver, Lens, session ID, scenario state, resource manager, and report directory. Nested tests are isolated the same way. The same extension object can serve concurrent invocations because current state is never kept in extension fields, a global singleton, or a `ThreadLocal`; it resides in `ExtensionContext.Store` under `context.getUniqueId()`. Scenario resources are cleaned during Lens finalization before the owned driver is quit. See [Managed Test State & Resources](../features/managed-test-state.md).
 
 Your driver factory and application test data must still be parallel-safe. Do not share a driver returned by the factory across invocations.
+
+### Attempts in reports (0.7.1)
+
+The extension labels every session with the test it belongs to and the number of the attempt. The test is identified
+by the class, the method and, for a parameterized or repeated test, the invocation index; display names and parameter
+values are not used. When the same test is executed again in the JVM, for example by a rerun mechanism of the build,
+the second session is attempt 2. The session report shows the attempt in its header, and a suite report groups the
+sessions as **Test → Attempt**. Screenshots and other artifacts carry the same test and attempt in the report manifest.
 
 ## Recovery-retry policy
 

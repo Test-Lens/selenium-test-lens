@@ -81,6 +81,9 @@ public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder inclu
 public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder compactTimeline(boolean)
 public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder theme(io.github.testlens.core.trace.export.HtmlReportTheme)
 public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder maxMessageLength(int)
+public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder packageArtifacts(boolean)
+public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder embedArtifacts(boolean)
+public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder maxPackagedArtifactBytes(long)
 public io.github.testlens.core.trace.export.TraceHtmlExportOptions build()
 ```
 
@@ -108,6 +111,9 @@ public boolean includeDurationSummary()
 public boolean compactTimeline()
 public io.github.testlens.core.trace.export.HtmlReportTheme theme()
 public int maxMessageLength()
+public boolean packageArtifacts()
+public boolean embedArtifacts()
+public long maxPackagedArtifactBytes()
 ```
 
 ## `io.github.testlens.core.trace.export.TraceHtmlExporter` {#io-github-testlens-core-trace-export-tracehtmlexporter}
@@ -124,6 +130,7 @@ public java.lang.String export(io.github.testlens.core.trace.UiTestLensSession)
 public java.lang.String export(io.github.testlens.core.trace.UiTestLensSession, io.github.testlens.core.trace.export.TraceHtmlExportOptions)
 public java.nio.file.Path exportTo(io.github.testlens.core.trace.UiTestLensSession, java.nio.file.Path)
 public java.nio.file.Path exportTo(io.github.testlens.core.trace.UiTestLensSession, java.nio.file.Path, io.github.testlens.core.trace.export.TraceHtmlExportOptions)
+public java.nio.file.Path exportPackagedTo(io.github.testlens.core.trace.UiTestLensSession, java.nio.file.Path, java.nio.file.Path, java.util.function.UnaryOperator<java.lang.String>, io.github.testlens.core.trace.export.TraceHtmlExportOptions)
 public java.nio.file.Path exportToDefault(io.github.testlens.core.trace.UiTestLensSession)
 public java.nio.file.Path exportToDefault(io.github.testlens.core.trace.UiTestLensSession, io.github.testlens.core.trace.export.TraceHtmlExportOptions)
 public java.lang.String exportSuite(java.util.List<io.github.testlens.core.trace.UiTestLensSession>)

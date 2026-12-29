@@ -194,6 +194,9 @@ public static final io.github.testlens.core.logging.UiTestLensEventType API
 public static final io.github.testlens.core.logging.UiTestLensEventType REACT
 public static final io.github.testlens.core.logging.UiTestLensEventType CLEANUP
 public static final io.github.testlens.core.logging.UiTestLensEventType ERROR
+public static final io.github.testlens.core.logging.UiTestLensEventType AUTH_STATE_STAGE_STARTED
+public static final io.github.testlens.core.logging.UiTestLensEventType AUTH_STATE_STAGE_PASSED
+public static final io.github.testlens.core.logging.UiTestLensEventType AUTH_STATE_STAGE_FAILED
 public static io.github.testlens.core.logging.UiTestLensEventType[] values()
 public static io.github.testlens.core.logging.UiTestLensEventType valueOf(java.lang.String)
 ```
