@@ -332,8 +332,7 @@ class TestLensTestNgListenerTest {
     }
 
     private static void assertReportsExist(Observation observation) {
-        Path directory = observation.options.outputRoot()
-                .resolve(sanitize(observation.session.metadata().name())).resolve(observation.session.id());
+        Path directory = sessionDirectory(observation.options.outputRoot(), observation.session);
         assertTrue(Files.isRegularFile(directory.resolve("trace.json")), directory.toString());
         assertTrue(Files.isRegularFile(directory.resolve("report.html")), directory.toString());
     }
@@ -345,11 +344,13 @@ class TestLensTestNgListenerTest {
         return events.get(0);
     }
 
-    private static String sanitize(String value) {
-        String safe = value.trim().toLowerCase(java.util.Locale.ROOT)
-                .replaceAll("[^a-z0-9._-]+", "-").replaceAll("-+", "-")
-                .replaceAll("(^[-.]+|[-.]+$)", "");
-        return safe.isBlank() ? "session" : safe;
+    /** The session id names the directory; the readable directory above it can be shortened. */
+    private static Path sessionDirectory(Path outputRoot, UiTestLensSession session) {
+        try (var paths = Files.find(outputRoot, 2, (path, attributes) -> path.endsWith(session.id()))) {
+            return paths.findFirst().orElseThrow(() -> new AssertionError("No directory for session " + session.id()));
+        } catch (java.io.IOException unreadable) {
+            throw new java.io.UncheckedIOException(unreadable);
+        }
     }
 
     @Listeners(TestLensTestNgListener.class)

@@ -37,6 +37,7 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ### Fixed
 
+- Paths of generated files are bounded, so reports open from nested CI work directories on Windows, where browsers open paths of at most 259 characters. The files of a session add at most 150 characters to `outputRoot`. A readable directory name above 48 characters and a screenshot label above 60 characters are cut and end with a short digest. A screenshot whose label exceeded the file name limit of the file system used to fail.
 - Reports no longer contain links to machine-specific paths such as `C:/test-failures/...` or `file:///...`. A screenshot captured outside the report directory used to be linked with its absolute path, which broke as soon as the report was copied, downloaded from CI or opened on another machine. Absolute paths, drive letters, `file:` URLs and `..` are no longer accepted as report links.
 - A report no longer links a file that does not exist: the archive link appears only after the archive was written, and a missing, empty, failed or disabled screenshot is shown with its status.
 - `report.html` inside `failure-bundle.zip` no longer points to `failure-bundle/...` paths that do not exist in the flattened archive.

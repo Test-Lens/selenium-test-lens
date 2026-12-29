@@ -41,7 +41,7 @@ class ReportArtifactIntegrityTest {
         String html = Files.readString(report);
 
         assertFalse(attached.id().isBlank(), "every artifact has a unique id");
-        String packaged = "assets/screenshots/failure-diagnostic-" + attached.id() + ".png";
+        String packaged = "assets/screenshots/failure-diagnostic-" + shortId(attached) + ".png";
         assertTrue(Files.isRegularFile(report.getParent().resolve(packaged)), "the file is copied into the report package");
         assertEquals(List.of(), ReportLinkChecker.problems(html, report.getParent()));
         assertTrue(html.contains("<a class=\"tl-shot tl-zoom\" data-zoom data-shot-group=\"why\" data-variant=\"hud\" href=\""
@@ -211,6 +211,28 @@ class ReportArtifactIntegrityTest {
     }
 
     @Test
+    void longCustomIdsAndPurposesGetShortNamesThatStayApart() throws Exception {
+        UiTestLensSession session = failedSession("Custom ids");
+        String id = "checkout-step-with-a-very-long-custom-identifier-".repeat(5);
+        String purpose = "evidence-required-by-the-audit-of-the-payment-process";
+        for (String suffix : List.of("1", "2")) {
+            session.attachArtifact(TraceArtifact.screenshot("Shot " + suffix, png(temp.resolve("in" + suffix).resolve("a.png"), suffix.hashCode()))
+                    .withMetadata(TraceArtifact.ID, id + suffix).withMetadata(TraceArtifact.PURPOSE, purpose));
+        }
+        Path report = new TraceHtmlExporter().exportTo(failed(session), temp.resolve("custom").resolve("report.html"));
+        assertEquals(List.of(), ReportLinkChecker.problems(Files.readString(report), report.getParent()));
+        try (var files = Files.list(report.getParent().resolve("assets/screenshots"))) {
+            List<String> names = files.map(file -> file.getFileName().toString()).toList();
+            assertEquals(2, names.size(), names.toString());
+            assertTrue(names.stream().allMatch(name -> name.length() <= 40), names.toString());
+        }
+    }
+
+    private static String shortId(TraceArtifact artifact) {
+        return artifact.id().replace("-", "").substring(0, 16);
+    }
+
+    @Test
     void sameNamedScreenshotsOfParallelSessionsNeverShareAFile() throws Exception {
         UiTestLensSession first = failedSession("Parallel A");
         UiTestLensSession second = failedSession("Parallel B");
@@ -220,8 +242,8 @@ class ReportArtifactIntegrityTest {
         String html = Files.readString(report);
 
         assertFalse(a.id().equals(b.id()));
-        Path packagedA = report.getParent().resolve("assets/screenshots/screenshot-" + a.id() + ".png");
-        Path packagedB = report.getParent().resolve("assets/screenshots/screenshot-" + b.id() + ".png");
+        Path packagedA = report.getParent().resolve("assets/screenshots/screenshot-" + shortId(a) + ".png");
+        Path packagedB = report.getParent().resolve("assets/screenshots/screenshot-" + shortId(b) + ".png");
         assertEquals(sha256(temp.resolve("a").resolve("failure.png")), sha256(packagedA));
         assertEquals(sha256(temp.resolve("b").resolve("failure.png")), sha256(packagedB));
         assertEquals(List.of(), ReportLinkChecker.problems(html, report.getParent()));

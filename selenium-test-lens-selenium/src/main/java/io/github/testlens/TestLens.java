@@ -814,6 +814,8 @@ public final class TestLens {
         delegate.emitConsumerOperation(action, description, status, level, failure);
     }
 
+    private static final int MAX_READABLE_DIRECTORY = 48;
+
     private Path sessionOutputDirectory(UiTestLensSession session) {
         return options.outputRoot().resolve(sanitize(session.metadata().name())).resolve(session.id());
     }
@@ -822,6 +824,11 @@ public final class TestLens {
         String safe = value == null ? "session" : value.trim().toLowerCase(java.util.Locale.ROOT)
                 .replaceAll("[^a-z0-9._-]+", "-").replaceAll("-+", "-")
                 .replaceAll("(^[-.]+|[-.]+$)", "");
-        return safe.isBlank() ? "session" : safe;
+        if (safe.isBlank()) return "session";
+        // The session id below this directory keeps sessions apart; this part is for the reader. It is bounded because
+        // browsers on Windows cannot open the report files of a long path. The digest separates equal prefixes.
+        if (safe.length() <= MAX_READABLE_DIRECTORY) return safe;
+        String digest = java.util.UUID.nameUUIDFromBytes(safe.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        return safe.substring(0, MAX_READABLE_DIRECTORY - 9).replaceAll("[-._]+$", "") + "-" + digest.substring(0, 8);
     }
 }

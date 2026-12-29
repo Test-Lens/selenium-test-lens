@@ -469,18 +469,19 @@ final class ReportArtifacts {
         }
     }
 
-    /** {@code <purpose-or-type>-<artifact id>.<extension>}: unique per artifact and free of user-supplied text. */
+    /** {@code <purpose-or-type>-<short artifact id>.<extension>}: short, unique per artifact and stable between exports. */
     private static String packagedName(TraceArtifact artifact, Path source) {
         String purpose = artifact.purpose().isBlank()
                 ? artifact.type().name().toLowerCase(Locale.ROOT).replace('_', '-') : artifact.purpose();
         String prefix = purpose.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
         if (prefix.isEmpty()) prefix = "artifact";
+        prefix = PackagedNames.bounded(prefix, 18);
         String id = artifact.id().isBlank() ? java.util.UUID.randomUUID().toString() : artifact.id();
-        id = id.replaceAll("[^A-Za-z0-9-]", "");
         String file = source.getFileName().toString();
         int dot = file.lastIndexOf('.');
         String extension = dot > 0 ? file.substring(dot + 1).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "") : "";
-        return prefix + "-" + id + (extension.isEmpty() ? "" : "." + extension);
+        return prefix + "-" + PackagedNames.shortId(id)
+                + (extension.isEmpty() || extension.length() > 8 ? "" : "." + extension);
     }
 
     /** Copies through a temporary sibling so a reader never sees a partially written file; returns the SHA-256. */

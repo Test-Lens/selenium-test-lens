@@ -156,7 +156,7 @@ A report written to a file is a package:
 report.html
 report.manifest.json
 assets/
-  screenshots/failed-step-<artifact id>.png
+  screenshots/failed-step-<start of the artifact id>.png
 failure-diagnostic.png
 failure-bundle.zip
 ```
@@ -170,6 +170,11 @@ failure-bundle.zip
   `CAPTURE_FAILED`, `REDACTION_FAILED`, `WRITE_FAILED`, `MISSING` or `SKIPPED_BY_CONFIGURATION`.
 - **Manifest.** `<report name>.manifest.json` lists every artifact with its id, type, purpose, session, test and
   attempt, the operation it belongs to, its relative path, status, size and SHA-256.
+- **Bounded paths.** Test names and screenshot labels can be long, and Windows browsers open paths of at most 259
+  characters. The files Test Lens creates for a session add at most 150 characters to `outputRoot`: the readable
+  directory name is limited to 48 characters and the label in a screenshot file name to 60. A longer name is cut and
+  ends with a short digest, so two tests with the same beginning do not share a directory. The report shows the full
+  test name. On Windows, keep the absolute path of `outputRoot` within 109 characters; no system setting is needed.
 - **Redaction.** A screenshot whose required [visual redaction](../security/visual-redaction.md) failed is never
   written, so it cannot be packaged. Disabled captures stay disabled.
 

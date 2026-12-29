@@ -116,6 +116,61 @@ class ReportPortabilityIT {
         }
     }
 
+    /**
+     * A CI agent on Windows works in a nested directory, and a browser there opens paths of at most 259 characters.
+     * The output root uses the full length that docs/observability/reports.md allows; the test name is far longer.
+     */
+    @Test
+    void reportOfALongNamedTestOpensFromTheNestedWorkDirectoryOfAnAgent() throws Exception {
+        Path agent = Files.createTempDirectory("tl").toRealPath();
+        String nested = agent.resolve("buildAgent").resolve("work").resolve("a1b2c3d4e5f60718") + java.io.File.separator;
+        assertTrue(nested.length() < 109, "the temporary directory leaves no room for the test: " + nested);
+        Path outputRoot = Path.of(nested + "m".repeat(109 - nested.length()));
+        assertEquals(109, outputRoot.toString().length());
+        String name = "LoginAfterSmsPasswordResetTest.customerSignsInAfterResettingThePassword" + "WithAnExpiredCode".repeat(12);
+
+        TestLensFinalizationResult result;
+        try (ObservabilityFixture fixture = ObservabilityFixture.start()) {
+            WebDriver driver = BrowserTestHarness.createDriver();
+            try {
+                TestLens lens = TestLens.attach(driver, TestLensOptions.builder().outputRoot(outputRoot)
+                        .screenshotOnFailure(true).failureBundleOptions(FailureBundleOptions.complete()).build());
+                lens.startSession(name).describeAttempt(name, 3);
+                Throwable failure = null;
+                try {
+                    lens.step("Fill the form", () -> {
+                        driver.get(fixture.url("/form"));
+                        assertTrue(lens.captureScreenshot("sign-in form " + "before the second factor ".repeat(12),
+                                io.github.testlens.selenium.evidence.ScreenshotCaptureOptions.builder()
+                                        .outputDirectory(outputRoot.resolve("screenshots")).build()).isCaptured());
+                        lens.locator(By.cssSelector("input[type='email']"), "Email").waitUntilVisible(Duration.ofMillis(500));
+                    });
+                } catch (Throwable expected) {
+                    failure = expected;
+                }
+                assertNotNull(failure, "the hidden e-mail field never becomes visible");
+                result = lens.finishFailed(failure);
+            } finally {
+                driver.quit();
+            }
+        }
+        Path unzipped = result.outputDirectory().resolve("unzipped");
+        unzip(result.failureBundleArchive().orElseThrow(), unzipped);
+
+        WebDriver viewer = BrowserTestHarness.createDriver();
+        try {
+            viewer.manage().window().setSize(new Dimension(1440, 1000));
+            for (Path report : List.of(result.htmlReport(), unzipped.resolve("report.html"))) {
+                ReportInteractions.openedFailedReport(viewer, report);
+                ReportInteractions.failureScreenshot(viewer);
+                assertTrue(viewer.findElements(By.cssSelector("img[src^='assets/screenshots/']")).size() > 0,
+                        "the step screenshot is packaged");
+            }
+        } finally {
+            viewer.quit();
+        }
+    }
+
     private static void copyTree(Path source, Path target) throws IOException {
         try (var paths = Files.walk(source)) {
             for (Path path : paths.toList()) {

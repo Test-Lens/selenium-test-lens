@@ -482,11 +482,10 @@ class FailureBundleCaptureTest {
         TestLensFinalizationResult result = lens.finishFailed(new AssertionError("failure"));
 
         assertEquals(sessionDirectory, result.outputDirectory());
-        String packaged = "assets/screenshots/screenshot-" + attached.id() + ".png";
+        String packaged = "assets/screenshots/screenshot-" + attached.id().replace("-", "").substring(0, 16) + ".png";
         try (ZipFile zip = new ZipFile(result.failureBundleArchive().orElseThrow().toFile())) {
             List<String> entries = zip.stream().map(java.util.zip.ZipEntry::getName).toList();
-            assertTrue(entries.stream().anyMatch(entry -> entry.startsWith("assets/screenshots/") && entry.contains(attached.id())),
-                    packaged + " in " + entries);
+            assertTrue(entries.contains(packaged), packaged + " in " + entries);
             assertTrue(entries.stream().noneMatch(entry -> entry.contains("unrelated-dump")), entries.toString());
         }
         Path unzipped = temp.resolve("unzipped-published-only");
