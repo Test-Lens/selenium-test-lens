@@ -4,6 +4,27 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-30
+
+Failure screenshots show the page that failed, or the report says why there is none. The public API changed by additions only.
+
+### Added
+
+- `TestLens.captureFailureEvidence()` captures the failure screenshots and the page-bound parts of the failure bundle at once and keeps the session open. A later failed finalization uses this evidence instead of capturing again. Custom listeners that finalize after teardown code can call it as soon as a test has failed.
+- Masks supplied when a screenshot is taken. A `VisualMaskProvider` is asked for masks before every image and every full-page tile and works independently of `VisualRedactionOptions`. Set it for all screenshots of a Lens with `TestLensOptions.Builder.maskProvider(...)`, for one screenshot with `ScreenshotCaptureOptions.Builder.maskProvider(...)`, or for the failure screenshots with `TestLens.captureFailureEvidence(VisualMaskProvider)`. Supplied masks are always fail-closed. `VisualMaskRule.ifPresent(...)` masks an element that a page may not have, and `named(...)` gives a mask the name reports use.
+- `ScreenshotCaptureOptions.Builder.viewportFallback(boolean)` (default `false`) allows a viewport image when a full-page capture fails. It requires the original document and newly verified masks. Failure bundles use it; the report states the full-page failure next to the image.
+- `ScreenshotCapture.forCurrentDocument()` returns a service that refuses images of any other document, and `documentReplaced()` reports whether the browser has left it.
+
+### Fixed
+
+- A `FULL_PAGE` screenshot never shows a page that replaced the original one. After a navigation or a reload between two tiles the capture was repeated on the new page, which was then published as the failure screenshot, for example an HTTP 403 page. After a navigation directly behind a tile the capture failed with `javascript error: Full-page capture state is unavailable` and the clean screenshot showed the new page. Every image is now confirmed to belong to the document that was open when the capture began, and the diagnostic and the clean screenshot to the same document. Otherwise the report states `DOCUMENT_CHANGED` or `BROWSING_CONTEXT_CHANGED`. The first part of the original page is kept if it had already been captured. The page source of a page that replaced the failed one is no longer stored.
+- Losing the temporary script state of a full-page capture in an unchanged document no longer fails the capture and no longer leaves the animation guard or hidden fixed elements in the page.
+- Screenshots that several threads take in one browser session are taken one after another. They could scroll, mask and restore the page of each other.
+- A password input that is not displayed, for example in a closed login dialog, no longer withholds every screenshot under the default `STRICT` masking. An element in a `display: none` subtree has no pixels to mask.
+- A failed mask is reported with its cause: which mask failed (its name or number and its locator strategy, never the locator) and why, for example `no element matched on the current page`. A failed element lookup was reported as `TARGET_MISSING`. An incomplete mask under `BEST_EFFORT` was not visible in the report at all and is now stated next to the image and in the bundle manifest.
+- Failure screenshots of TestNG tests with `DriverScope.PER_CLASS` and an `@AfterMethod`, and of JUnit 5 tests with an `@AfterEach`, show the page on which the test failed. They were taken after those methods, so a teardown that signed out, cleared cookies or navigated left its own page, for example an HTTP 403, in the images, in `context.json` and in the optional page source. The order was the same in 0.7.0 and earlier versions. `PER_METHOD` was not affected.
+- An attempt that TestNG retries with `PER_CLASS` and an `@AfterMethod` now keeps its failure screenshots. It is still reported as `SKIPPED` and has no failure bundle archive.
+
 ## [0.7.1] - 2026-12-29
 
 ### Added

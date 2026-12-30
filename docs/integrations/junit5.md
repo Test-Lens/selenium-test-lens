@@ -3,7 +3,7 @@
 For BiDi network capture, stock Chrome/ChromeDriver 157.0.8103.78 on Windows passed the complete nine-version local/Grid matrix and both 50-redirect probes. Release CI verifies the same Linux-built frozen JAR on Windows; Linux stock 157/158 network integrity remains uncertified. No custom mapper is required; follow the [exact browser/transport boundary](../selenium-compatibility.md). It requires no Lens API or test-source change.
 
 
-Use Test Lens 0.7.1 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.0-to-0.7.1.md).
+Use Test Lens 0.7.2 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.1-to-0.7.2.md).
 
 The `selenium-test-lens-junit5` module is the recommended JUnit Jupiter integration. It creates one `WebDriver`, `TestLens`, and trace session for every test invocation, injects the driver and Lens into the test method, finalizes diagnostics, and only then closes the driver.
 
@@ -17,7 +17,7 @@ Add the extension in test scope and keep Selenium explicit at the version manage
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-junit5</artifactId>
-    <version>0.7.1</version>
+    <version>0.7.2</version>
     <scope>test</scope>
 </dependency>
 
@@ -35,7 +35,7 @@ Gradle users can use Kotlin DSL:
 
 ```kotlin
 dependencies {
-    testImplementation("io.github.test-lens:selenium-test-lens-junit5:0.7.1")
+    testImplementation("io.github.test-lens:selenium-test-lens-junit5:0.7.2")
 }
 ```
 
@@ -43,7 +43,7 @@ or Groovy DSL:
 
 ```groovy
 dependencies {
-    testImplementation 'io.github.test-lens:selenium-test-lens-junit5:0.7.1'
+    testImplementation 'io.github.test-lens:selenium-test-lens-junit5:0.7.2'
 }
 ```
 
@@ -154,7 +154,7 @@ If a test starts `lens.network()`, all three Lens finalizers stop its active cap
 
 Use one aligned Selenium runtime across the adapter and application. Select its version from the [Lens release-specific compatibility matrix](../selenium-compatibility.md), then verify a real request/response on the actual local or remote session. Connection availability alone does not certify working capture; mapping or transport failure invalidates network assertions.
 
-For final `FAILED`, the extension waits for the complete failure-bundle pipeline—including reports, HUD cleanup, manifest, and ZIP—before `driver.quit()`. Partial evidence never replaces the test throwable. Configure it through the same `lensOptions(...)`; raw page source and browser console remain opt-in.
+The extension captures the failure screenshots and the page context directly after the failed test or `@BeforeEach` method, before any `@AfterEach` method can sign out or navigate. For final `FAILED`, it waits for the complete failure-bundle pipeline—including reports, HUD cleanup, manifest, and ZIP—before `driver.quit()`. Partial evidence never replaces the test throwable. Configure it through the same `lensOptions(...)`; raw page source and browser console remain opt-in.
 
 The extension propagates `TestLensOptions.redactionPolicy(...)` and `visualRedaction(...)` unchanged to every invocation. Redaction completes during Lens finalization before the extension's single `driver.quit()`; it neither replaces the execution throwable nor changes passed/failed/aborted mapping. Optional page source and console remain best-effort text protection, while configured visual masks protect screenshot pixels.
 # JUnit 5 integration

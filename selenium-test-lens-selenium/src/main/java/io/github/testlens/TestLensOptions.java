@@ -7,10 +7,13 @@ import io.github.testlens.core.redaction.RedactionPolicy;
 import io.github.testlens.selenium.locator.UiLocatorOptions;
 import io.github.testlens.selenium.evidence.FailureBundleOptions;
 import io.github.testlens.hud.HudOptions;
+import io.github.testlens.selenium.evidence.VisualMaskProvider;
 import io.github.testlens.selenium.evidence.VisualRedactionOptions;
 import io.github.testlens.selenium.health.PageHealthOptions;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Consumer-level configuration. Defaults are suitable for local and CI execution. */
 public final class TestLensOptions {
@@ -24,6 +27,7 @@ public final class TestLensOptions {
     private final FailureBundleOptions failureBundleOptions;
     private final RedactionPolicy redactionPolicy;
     private final VisualRedactionOptions visualRedaction;
+    private final List<VisualMaskProvider> maskProviders;
     private final HighlightOptions highlightOptions;
     private final TraceRetentionOptions traceRetention;
     private final ObservabilityMode observabilityMode;
@@ -46,6 +50,7 @@ public final class TestLensOptions {
         this.redactionPolicy = builder.redactionPolicy == null ? RedactionPolicy.defaults() : builder.redactionPolicy;
         this.visualRedaction = builder.visualRedaction == null
                 ? VisualRedactionOptions.defaults() : builder.visualRedaction;
+        this.maskProviders = List.copyOf(builder.maskProviders);
         this.traceRetention = builder.traceRetention == null
                 ? TraceRetentionOptions.defaults() : builder.traceRetention;
         this.observabilityMode = ObservabilityModeResolver.resolve(builder.observabilityMode);
@@ -95,6 +100,12 @@ public final class TestLensOptions {
      * @since 0.3.0
      */
     public VisualRedactionOptions visualRedaction() { return visualRedaction; }
+    /**
+     * Returns the providers asked for additional masks whenever this Lens takes a screenshot.
+     * @return immutable provider list
+     * @since 0.7.2
+     */
+    public List<VisualMaskProvider> maskProviders() { return maskProviders; }
 
     /**
      * Returns the automatic Page Health Guard configuration. The guard is active by default.
@@ -116,6 +127,7 @@ public final class TestLensOptions {
         private RedactionPolicy redactionPolicy = RedactionPolicy.defaults();
         private HudOptions hudOptions;
         private VisualRedactionOptions visualRedaction = VisualRedactionOptions.defaults();
+        private final List<VisualMaskProvider> maskProviders = new ArrayList<>();
         private HighlightOptions highlightOptions;
         private TraceRetentionOptions traceRetention = TraceRetentionOptions.defaults();
         private boolean traceRetentionExplicit;
@@ -193,6 +205,19 @@ public final class TestLensOptions {
          */
         public Builder visualRedaction(VisualRedactionOptions value) {
             visualRedaction = value == null ? VisualRedactionOptions.defaults() : value;
+            return this;
+        }
+        /**
+         * Adds a provider of masks that are determined when a screenshot is taken. It applies to every screenshot of
+         * the Lens, including failure screenshots taken by the test framework adapters, and does not depend on
+         * {@link #visualRedaction(VisualRedactionOptions)}. Providers accumulate.
+         * @param value mask provider
+         * @return this builder
+         * @since 0.7.2
+         */
+        public Builder maskProvider(VisualMaskProvider value) {
+            if (value == null) throw new IllegalArgumentException("maskProvider must not be null");
+            maskProviders.add(value);
             return this;
         }
         /**

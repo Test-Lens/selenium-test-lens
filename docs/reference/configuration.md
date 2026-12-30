@@ -86,6 +86,7 @@ and fully functional. These overrides deliberately reduce FAST's performance ben
 | `screenshotOnFailure(value)` | `boolean` | `true` | Enables best-effort automatic screenshot for a final `FAILED` result, including policy-induced failure; final passed/skipped results never request it. |
 | `failureBundleOptions(value)` | `FailureBundleOptions` | safe defaults | Configures automatic bundle collectors and limits for final `FAILED`; raw page source and browser console default to disabled. |
 | `visualRedaction(value)` | `VisualRedactionOptions` | password-safe defaults | Configures temporary browser-side masks for screenshot pixels. |
+| `maskProvider(value)` | `VisualMaskProvider` | none | Since 0.7.2. Adds masks that are determined when a screenshot is taken, independently of `visualRedaction`; providers accumulate and are read with `maskProviders()`. |
 | `redactionPolicy(value)` | `RedactionPolicy` | `RedactionPolicy.defaults()` | Central diagnostic redaction used by logger fan-out, trace, network/API overlays, reports, and failure-bundle text; null restores the safe default. |
 | `traceRetention(value)` | `TraceRetentionOptions` | 4,096 events / 8 MiB / 256 KiB per event, `RETAIN_TRACE` | Hard per-session count and estimated-byte bounds. Null restores defaults. `SUMMARY_ONLY` releases passed detail after terminal summary creation. Added in `0.4.0`. |
 | `cleanupHudOnFinish(value)` | `boolean` | `true` | Best-effort removal of injected visual artifacts. |
@@ -257,6 +258,8 @@ The builder exposes **all** of: `background`, `foreground`, `mutedForeground`, `
 | `maxTileCount(int)` | 200 | Rejects a full-page grid requiring too many screenshots. |
 | `purpose(String)` | empty | Since 0.7.1. Label of what the screenshot is for, shown in reports and the manifest. |
 | `operationId(String)` | empty | Since 0.7.1. Step or operation the screenshot belongs to; reports show it there. |
+| `maskProvider(VisualMaskProvider)` | none | Since 0.7.2. Adds masks for this screenshot to those of the Lens; providers accumulate. |
+| `viewportFallback(boolean)` | false | Since 0.7.2. Allows a viewport image of the same document when `FULL_PAGE` fails. Failure bundles always allow it. |
 
 `FailureBundleOptions.screenshotCaptureMode(...)` selects the same mode for diagnostic and clean failure screenshots; its default is also `VIEWPORT`.
 

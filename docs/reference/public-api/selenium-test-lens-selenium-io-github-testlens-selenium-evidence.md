@@ -73,6 +73,8 @@ public int maxConsoleEntries()
 ```java
 public io.github.testlens.selenium.evidence.ScreenshotCapture(org.openqa.selenium.WebDriver)
 public io.github.testlens.selenium.evidence.ScreenshotCapture(org.openqa.selenium.WebDriver, io.github.testlens.selenium.evidence.VisualRedactionOptions)
+public io.github.testlens.selenium.evidence.ScreenshotCapture forCurrentDocument()
+public boolean documentReplaced()
 public io.github.testlens.selenium.evidence.ScreenshotCaptureResult capture(java.lang.String, io.github.testlens.selenium.evidence.ScreenshotCaptureOptions)
 public io.github.testlens.selenium.evidence.ScreenshotCaptureResult capture(java.lang.String, io.github.testlens.selenium.evidence.ScreenshotCaptureOptions, io.github.testlens.core.trace.UiTestLensSession)
 ```
@@ -121,6 +123,8 @@ public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder max
 public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder maxTileCount(int)
 public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder purpose(java.lang.String)
 public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder operationId(java.lang.String)
+public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder maskProvider(io.github.testlens.selenium.evidence.VisualMaskProvider)
+public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder viewportFallback(boolean)
 public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions build()
 ```
 
@@ -146,6 +150,8 @@ public long maxPixelCount()
 public int maxTileCount()
 public java.lang.String purpose()
 public java.lang.String operationId()
+public java.util.List<io.github.testlens.selenium.evidence.VisualMaskProvider> maskProviders()
+public boolean viewportFallback()
 public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder toBuilder()
 ```
 
@@ -324,6 +330,18 @@ public static io.github.testlens.selenium.evidence.VisualMaskMode[] values()
 public static io.github.testlens.selenium.evidence.VisualMaskMode valueOf(java.lang.String)
 ```
 
+## `io.github.testlens.selenium.evidence.VisualMaskProvider` {#io-github-testlens-selenium-evidence-visualmaskprovider}
+
+- Artifact/module: `selenium-test-lens-selenium`
+- Package: `io.github.testlens.selenium.evidence`
+- Classification: `USER_API`
+- Type kind: `interface`
+- Functional documentation: [docs/security/visual-redaction.md](../../security/visual-redaction.md)
+
+```java
+public abstract java.util.List<io.github.testlens.selenium.evidence.VisualMaskRule> masks(org.openqa.selenium.WebDriver)
+```
+
 ## `io.github.testlens.selenium.evidence.VisualMaskRule` {#io-github-testlens-selenium-evidence-visualmaskrule}
 
 - Artifact/module: `selenium-test-lens-selenium`
@@ -334,8 +352,12 @@ public static io.github.testlens.selenium.evidence.VisualMaskMode valueOf(java.l
 
 ```java
 public io.github.testlens.selenium.evidence.VisualMaskRule(org.openqa.selenium.By, io.github.testlens.selenium.evidence.VisualMaskMode)
+public static io.github.testlens.selenium.evidence.VisualMaskRule ifPresent(org.openqa.selenium.By, io.github.testlens.selenium.evidence.VisualMaskMode)
+public io.github.testlens.selenium.evidence.VisualMaskRule named(java.lang.String)
 public org.openqa.selenium.By locator()
 public io.github.testlens.selenium.evidence.VisualMaskMode mode()
+public boolean required()
+public java.lang.String name()
 ```
 
 ## `io.github.testlens.selenium.evidence.VisualRedactionFailurePolicy` {#io-github-testlens-selenium-evidence-visualredactionfailurepolicy}

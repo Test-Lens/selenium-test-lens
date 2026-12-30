@@ -1,6 +1,15 @@
 # Selenium compatibility
 
-This policy applies to **Test Lens 0.7.1**. The sections below 0.7.1 describe earlier releases.
+This policy applies to **Test Lens 0.7.2**. The sections below 0.7.2 describe earlier releases.
+
+## Test Lens 0.7.2
+
+0.7.2 does not change the network package, the dependency versions or the baselines: Java 17 and Selenium 4.39.0 remain
+the compile and minimum tested baselines, and Selenium 4.55.0 is the newest verified runtime. The network qualification
+of 0.7.1 below therefore still applies. The changed code takes screenshots. Its lifecycle tests ran on Selenium 4.39.0
+with local Chrome and Firefox, and on Selenium 4.55.0 through a Selenium Grid 4.55.0 with Chrome. No run against
+BrowserStack or another hosted provider was made. Release-specific results are recorded in the
+[0.7.2 release evidence](maintainers/production-release-0.7.2.md).
 
 ## Test Lens 0.7.1
 

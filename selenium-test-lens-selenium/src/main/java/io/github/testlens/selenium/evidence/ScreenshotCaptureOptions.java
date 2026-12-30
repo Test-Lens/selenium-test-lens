@@ -1,6 +1,8 @@
 package io.github.testlens.selenium.evidence;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Configures naming, publication, attachment, mode, and resource limits for screenshot evidence. */
 public final class ScreenshotCaptureOptions {
@@ -18,6 +20,8 @@ public final class ScreenshotCaptureOptions {
     private final int maxTileCount;
     private final String purpose;
     private final String operationId;
+    private final List<VisualMaskProvider> maskProviders;
+    private final boolean viewportFallback;
 
     private ScreenshotCaptureOptions(Builder builder) {
         this.outputDirectory = builder.outputDirectory == null
@@ -34,6 +38,8 @@ public final class ScreenshotCaptureOptions {
         this.maxTileCount = builder.maxTileCount;
         this.purpose = builder.purpose == null ? "" : builder.purpose.trim();
         this.operationId = builder.operationId == null ? "" : builder.operationId.trim();
+        this.maskProviders = List.copyOf(builder.maskProviders);
+        this.viewportFallback = builder.viewportFallback;
     }
 
     public static ScreenshotCaptureOptions defaults() {
@@ -88,6 +94,22 @@ public final class ScreenshotCaptureOptions {
     public String operationId() { return operationId; }
 
     /**
+     * Returns the providers asked for additional masks when the screenshot is taken.
+     *
+     * @return immutable provider list
+     * @since 0.7.2
+     */
+    public List<VisualMaskProvider> maskProviders() { return maskProviders; }
+
+    /**
+     * Reports whether a failed full-page capture may be replaced by an image of the viewport.
+     *
+     * @return fallback state; {@code false} by default
+     * @since 0.7.2
+     */
+    public boolean viewportFallback() { return viewportFallback; }
+
+    /**
      * Returns a builder initialized with these options.
      *
      * @since 0.7.1
@@ -104,6 +126,8 @@ public final class ScreenshotCaptureOptions {
         builder.maxTileCount = maxTileCount;
         builder.purpose = purpose;
         builder.operationId = operationId;
+        builder.maskProviders.addAll(maskProviders);
+        builder.viewportFallback = viewportFallback;
         return builder;
     }
 
@@ -118,6 +142,8 @@ public final class ScreenshotCaptureOptions {
         private int maxTileCount = DEFAULT_MAX_TILE_COUNT;
         private String purpose = "";
         private String operationId = "";
+        private final List<VisualMaskProvider> maskProviders = new ArrayList<>();
+        private boolean viewportFallback;
 
         private Builder() {
         }
@@ -207,6 +233,36 @@ public final class ScreenshotCaptureOptions {
          */
         public Builder operationId(String operationId) {
             this.operationId = operationId;
+            return this;
+        }
+
+        /**
+         * Adds a provider of masks that are determined when the screenshot is taken. Providers accumulate and add to
+         * the masks configured for the Lens; they never replace one.
+         *
+         * @param value mask provider
+         * @return this builder
+         * @since 0.7.2
+         */
+        public Builder maskProvider(VisualMaskProvider value) {
+            if (value == null) throw new IllegalArgumentException("maskProvider must not be null");
+            maskProviders.add(value);
+            return this;
+        }
+
+        /**
+         * Allows an image of the viewport when a {@link ScreenshotCaptureMode#FULL_PAGE} capture fails. It is taken only
+         * if the original document is still open, and with newly resolved and verified masks. After a navigation the
+         * first part of the original page is used if it had already been captured; the new page never is. The result keeps
+         * {@code FULL_PAGE} as the requested mode and the failure in {@link ScreenshotCaptureResult#exception()}. There
+         * is no fallback after a failed mask. Failure bundles always allow it.
+         *
+         * @param value fallback state
+         * @return this builder
+         * @since 0.7.2
+         */
+        public Builder viewportFallback(boolean value) {
+            viewportFallback = value;
             return this;
         }
 

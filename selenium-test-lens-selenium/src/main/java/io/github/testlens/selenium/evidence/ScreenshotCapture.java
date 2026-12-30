@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -49,6 +50,7 @@ public final class ScreenshotCapture {
     private static final Logger LOGGER = Logger.getLogger(ScreenshotCapture.class.getName());
     private final WebDriver driver;
     private final VisualRedactionOptions visualRedaction;
+    private final CapturedDocument boundDocument;
 
     public ScreenshotCapture(WebDriver driver) {
         this(driver, VisualRedactionOptions.defaults());
@@ -61,9 +63,37 @@ public final class ScreenshotCapture {
      * @since 0.3.0
      */
     public ScreenshotCapture(WebDriver driver, VisualRedactionOptions visualRedaction) {
+        this(driver, visualRedaction, null);
+    }
+
+    private ScreenshotCapture(WebDriver driver, VisualRedactionOptions visualRedaction, CapturedDocument boundDocument) {
         if (driver == null) throw new IllegalArgumentException("driver must not be null");
         this.driver = driver;
         this.visualRedaction = visualRedaction == null ? VisualRedactionOptions.defaults() : visualRedaction;
+        this.boundDocument = boundDocument;
+    }
+
+    /**
+     * Returns a capture service for the document that is open now. After a navigation, a reload or a switch to another
+     * window or frame it returns a failed result instead of an image of the other page. Use it when several images have
+     * to show the same page.
+     *
+     * @return capture service bound to the current document
+     * @since 0.7.2
+     */
+    public ScreenshotCapture forCurrentDocument() {
+        return new ScreenshotCapture(driver, visualRedaction, CapturedDocument.current(driver));
+    }
+
+    /**
+     * Reports whether the browser has left the document of {@link #forCurrentDocument()}.
+     *
+     * @return {@code true} when another document is open; {@code false} when it is the same one, when this cannot be
+     *         determined, or when this service is not bound to a document
+     * @since 0.7.2
+     */
+    public boolean documentReplaced() {
+        return boundDocument != null && boundDocument.state() == CapturedDocument.State.REPLACED;
     }
 
     public ScreenshotCaptureResult capture(String name, ScreenshotCaptureOptions options) {
@@ -85,6 +115,15 @@ public final class ScreenshotCapture {
                     TraceArtifactStatus.CAPTURE_FAILED));
         }
 
+        // Waiting for another capture of the same session is not part of the reported duration.
+        try (CaptureLock ignored = CaptureLock.acquire(driver)) {
+            return captureExclusively(effectiveName, effective, session, takesScreenshot);
+        }
+    }
+
+    private ScreenshotCaptureResult captureExclusively(String effectiveName, ScreenshotCaptureOptions effective,
+                                                       UiTestLensSession session, TakesScreenshot takesScreenshot) {
+        ScreenshotCaptureMode requestedMode = effective.captureMode();
         Path destination = null;
         Path temporary = null;
         long started = System.nanoTime();
@@ -95,18 +134,27 @@ public final class ScreenshotCapture {
             destination = EvidencePathStrategy.screenshotPath(effectiveName, effective).toAbsolutePath().normalize();
             validateDestination(output, destination);
             phase = TraceArtifactStatus.CAPTURE_FAILED;
-            VisualRedactionController masks = new VisualRedactionController(driver, visualRedaction);
+            VisualRedactionController masks = new VisualRedactionController(driver, visualRedaction,
+                    effective.maskProviders());
             CaptureData captured;
             Throwable captureFailure = null;
+            CapturedDocument document = boundDocument == null ? CapturedDocument.current(driver) : boundDocument;
             try {
-                if (requestedMode == ScreenshotCaptureMode.FULL_PAGE) {
-                    captured = captureFullPage(takesScreenshot, (JavascriptExecutor) driver, effective, masks);
-                } else {
-                    masks.apply();
-                    captured = captureViewport(takesScreenshot);
+                if (boundDocument != null && document.state() == CapturedDocument.State.REPLACED) {
+                    throw document.replaced("before this image was taken", null);
                 }
+                captured = requestedMode == ScreenshotCaptureMode.FULL_PAGE
+                        ? captureFullPage(takesScreenshot, effective, masks, document)
+                        : captureViewport(takesScreenshot, masks, document, false);
+                // The masks went away with the original page, so a failed removal cannot invalidate its image.
+                if (captured.fallbackCause() instanceof CapturedDocument.DocumentChangedException left) captureFailure = left;
             } catch (IOException | RuntimeException failure) {
-                captureFailure = failure;
+                // Whatever broke first, a page that is no longer there is the reason a reader needs.
+                RuntimeException replaced = failure instanceof CapturedDocument.DocumentChangedException
+                        || document.state() != CapturedDocument.State.REPLACED ? null
+                        : document.replaced("while it was being photographed", failure);
+                captureFailure = replaced == null ? failure : replaced;
+                if (replaced != null) throw replaced;
                 throw failure;
             } finally {
                 masks.remove(captureFailure);
@@ -124,8 +172,15 @@ public final class ScreenshotCapture {
             }
 
             TraceArtifact artifact = null;
-            String message = masks.warnings().isEmpty() ? "Screenshot captured"
-                    : "Screenshot captured with visual-redaction warning(s): " + String.join("; ", masks.warnings());
+            List<String> warnings = new ArrayList<>(masks.warnings());
+            warnings.addAll(captured.warnings());
+            if (document.uncertain()) warnings.add("the browser could not confirm which page was open when the capture "
+                    + "began, so the image can show a later page");
+            if (document.addressChanged()) warnings.add("the address of the page changed during the capture without a "
+                    + "new document, so the image can show a later view of the application");
+            String message = warnings.isEmpty() ? "Screenshot captured"
+                    : "Screenshot captured with " + (warnings.size() == masks.warnings().size() ? "visual-redaction " : "")
+                            + "warning(s): " + String.join("; ", warnings);
             if (effective.attachToSession()) {
                 if (session != null) {
                     artifact = describe(TraceArtifact.screenshot(effectiveName, destination), effective)
@@ -135,17 +190,22 @@ public final class ScreenshotCapture {
                             .withMetadata("height", String.valueOf(captured.image().getHeight()))
                             .withMetadata("tileCount", String.valueOf(captured.tileCount()))
                             .withMetadata("durationMs", String.valueOf(elapsedMillis(started)));
+                    if (captured.mode() != requestedMode) {
+                        artifact = artifact.withMetadata("requestedMode", requestedMode.name());
+                    }
+                    if (!warnings.isEmpty()) artifact = artifact.withStatus(TraceArtifactStatus.CAPTURED, message);
                     artifact = session.attachArtifact(artifact);
                 } else {
                     message = message + "; no UiTestLensSession attached";
                 }
             }
             return ScreenshotCaptureResult.captured(effectiveName, destination, artifact, message,
-                    captured.mode(), captured.image().getWidth(), captured.image().getHeight(), captured.tileCount());
+                    requestedMode, captured.mode(), captured.image().getWidth(), captured.image().getHeight(),
+                    captured.tileCount(), captured.fallbackCause());
         } catch (UnsupportedContextException unsupported) {
             return unavailable(session, effective, TraceArtifactStatus.CAPTURE_FAILED,
                     ScreenshotCaptureResult.skipped(effectiveName, unsupported.getMessage(), requestedMode));
-        } catch (IOException | RuntimeException failure) {
+        } catch (IOException | RuntimeException | OutOfMemoryError failure) {
             // A screenshot whose required masking failed is never published, whatever else went wrong.
             TraceArtifactStatus status = redactionFailure(failure) ? TraceArtifactStatus.REDACTION_FAILED : phase;
             return unavailable(session, effective, status, ScreenshotCaptureResult.failed(effectiveName, destination,
@@ -198,6 +258,8 @@ public final class ScreenshotCapture {
     }
 
     private static boolean redactionFailure(Throwable failure) {
+        // The masks of the original page cannot match a page that replaced it.
+        if (failure instanceof CapturedDocument.DocumentChangedException) return false;
         java.util.Set<Throwable> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         for (Throwable current = failure; current != null && seen.add(current); current = current.getCause()) {
             if (current instanceof VisualRedactionException) return true;
@@ -208,15 +270,73 @@ public final class ScreenshotCapture {
         return false;
     }
 
-    private CaptureData captureViewport(TakesScreenshot screenshots) throws IOException {
+    /** Masks and photographs the visible part, then confirms that the image shows the expected document. */
+    private static CaptureData captureViewport(TakesScreenshot screenshots, VisualRedactionController masks,
+                                               CapturedDocument document, boolean confirmationRequired) throws IOException {
+        if (document.insideFrame()) masks.insideFrame();
+        masks.apply();
         File source = screenshots.getScreenshotAs(OutputType.FILE);
         if (source == null) throw new IOException("Screenshot file is unavailable");
         BufferedImage image = decode(Files.readAllBytes(source.toPath()));
-        return new CaptureData(ScreenshotCaptureMode.VIEWPORT, image, 1);
+        List<String> warnings = new ArrayList<>();
+        switch (document.state()) {
+            case SAME -> { }
+            case REPLACED -> throw document.replaced("while the viewport was being photographed", null);
+            case UNREADABLE -> {
+                String unconfirmed = "the browser did not confirm that the image shows the original page";
+                if (confirmationRequired) throw new IllegalStateException(unconfirmed);
+                if (document.known()) warnings.add(unconfirmed);
+            }
+        }
+        return new CaptureData(ScreenshotCaptureMode.VIEWPORT, image, 1, warnings, null);
     }
 
-    private CaptureData captureFullPage(TakesScreenshot screenshots, JavascriptExecutor javascript,
-                                        ScreenshotCaptureOptions options, VisualRedactionController masks) throws IOException {
+    /**
+     * Takes the full-page image or, when that was allowed, a smaller image of the same document: the viewport with newly
+     * resolved and verified masks while the document is open, otherwise the first tile, if the browser had confirmed
+     * that it shows the original document. A failed mask in the original document never leads to a fallback, and neither
+     * does a capture inside a frame, because the masks of the page around it are not looked up.
+     */
+    private CaptureData captureFullPage(TakesScreenshot screenshots, ScreenshotCaptureOptions options,
+                                        VisualRedactionController masks, CapturedDocument document) throws IOException {
+        AtomicReference<BufferedImage> confirmedTile = new AtomicReference<>();
+        try {
+            return stitchFullPage(screenshots, (JavascriptExecutor) driver, options, masks, document, confirmedTile);
+        } catch (IOException | RuntimeException failure) {
+            boolean replaced = failure instanceof CapturedDocument.DocumentChangedException
+                    || document.state() == CapturedDocument.State.REPLACED;
+            if (!options.viewportFallback() || failure instanceof UnsupportedContextException
+                    || failure instanceof VisualRedactionException && !replaced) throw failure;
+            LOGGER.log(Level.FINE, "Full-page screenshot falls back to a smaller image", failure);
+            RuntimeException left = failure instanceof CapturedDocument.DocumentChangedException changed ? changed
+                    : replaced ? document.replaced("during the full-page capture", failure) : null;
+            if (left == null) {
+                try {
+                    CaptureData visible = captureViewport(screenshots, masks, document, true);
+                    return new CaptureData(visible.mode(), visible.image(), visible.tileCount(),
+                            List.of("the full-page capture failed, so the image shows only the visible part of the page: "
+                                    + causeFor(failure)), failure);
+                } catch (CapturedDocument.DocumentChangedException changed) {
+                    changed.addSuppressed(failure);
+                    left = changed;
+                } catch (IOException | RuntimeException fallbackFailure) {
+                    IllegalStateException both = new IllegalStateException(messageFor(failure)
+                            + "; the viewport fallback failed: " + messageFor(fallbackFailure), failure);
+                    both.addSuppressed(fallbackFailure);
+                    throw both;
+                }
+            }
+            if (confirmedTile.get() == null) throw left;
+            return new CaptureData(ScreenshotCaptureMode.VIEWPORT, confirmedTile.get(), 1,
+                    List.of("the image shows only the top of the original page, taken before the full-page capture was "
+                            + "interrupted: " + causeFor(left)), left);
+        }
+    }
+
+    private static CaptureData stitchFullPage(TakesScreenshot screenshots, JavascriptExecutor javascript,
+                                        ScreenshotCaptureOptions options, VisualRedactionController masks,
+                                        CapturedDocument document,
+                                        AtomicReference<BufferedImage> confirmedTile) throws IOException {
         LOGGER.fine("Full-page screenshot capture");
         String overlayKey = OVERLAY_STATE_KEY_PREFIX + UUID.randomUUID().toString().replace("-", "");
         Throwable primary = null;
@@ -224,7 +344,8 @@ public final class ScreenshotCapture {
             installOverlaySnapshot(javascript, overlayKey);
             for (int attempt = 1; attempt <= FULL_PAGE_MAX_ATTEMPTS; attempt++) {
                 try {
-                    CaptureData captured = captureFullPageAttempt(screenshots, javascript, options, masks, attempt);
+                    CaptureData captured = captureFullPageAttempt(
+                            screenshots, javascript, options, masks, document, confirmedTile, attempt);
                     LOGGER.fine("Full-page screenshot captured");
                     return captured;
                 } catch (ViewportGeometryChangedException changed) {
@@ -244,19 +365,20 @@ public final class ScreenshotCapture {
         }
     }
 
-    private CaptureData captureFullPageAttempt(TakesScreenshot screenshots, JavascriptExecutor javascript,
+    private static CaptureData captureFullPageAttempt(TakesScreenshot screenshots, JavascriptExecutor javascript,
                                                 ScreenshotCaptureOptions options,
-                                                VisualRedactionController masks, int attempt) throws IOException {
+                                                VisualRedactionController masks, CapturedDocument document,
+                                                AtomicReference<BufferedImage> confirmedTile, int attempt) throws IOException {
         String stateKey = STATE_KEY_PREFIX + UUID.randomUUID().toString().replace("-", "");
         PageSnapshot page;
         try {
-            page = snapshotAndPrepare(javascript, stateKey);
+            page = snapshotAndPrepare(javascript, stateKey, document);
         } catch (RuntimeException snapshotFailure) {
-            restore(javascript, stateKey, snapshotFailure);
+            restore(javascript, stateKey, document, null, snapshotFailure);
             throw snapshotFailure;
         }
         if (!page.topLevel()) {
-            restore(javascript, stateKey, null);
+            restore(javascript, stateKey, document, page, null);
             throw new UnsupportedContextException(
                     "Full-page capture is supported only in the current top-level browsing context");
         }
@@ -283,7 +405,7 @@ public final class ScreenshotCapture {
                 long rowBottom = coveredBottom;
                 for (long x : xs) {
                     Position requested = new Position(x, requestedY);
-                    PageSnapshot current = scrollAndObserve(javascript, stateKey, x, requestedY);
+                    PageSnapshot current = scrollAndObserve(javascript, document, x, requestedY);
                     int observedTile = tileIndex;
                     LOGGER.fine(() -> "Full-page attempt " + attempt + " tile=" + observedTile
                             + " geometry=" + current);
@@ -330,13 +452,15 @@ public final class ScreenshotCapture {
                     capturedTileCount++;
                     rowCoveredRight = Math.max(rowCoveredRight, actual.x() + page.viewportWidth());
                     rowBottom = Math.max(rowBottom, actual.y() + page.viewportHeight());
-                    hideRepeatedElements(javascript, stateKey);
+                    // Runs in the page the tile was taken from, or reveals that the tile shows another one.
+                    hideRepeatedElements(javascript, stateKey, document);
+                    if (capturedTileCount == 1) confirmedTile.set(tile);
                 }
                 coveredBottom = rowBottom;
                 int stableSamples = 0;
                 while (coveredBottom >= extent.currentHeight()
                         && stableSamples < REQUIRED_STABLE_BOTTOM_SAMPLES) {
-                    PageSnapshot sample = observe(javascript, stateKey);
+                    PageSnapshot sample = observe(javascript, document);
                     LOGGER.fine(() -> "Full-page attempt " + attempt + " bottom-sample=" + sample);
                     Position requested = new Position(0, requestedY);
                     requireStableGeometry(page, sample, attempt, tileIndex, requested, extent);
@@ -361,18 +485,20 @@ public final class ScreenshotCapture {
             if (stitched.getWidth() != outputWidth || stitched.getHeight() != outputHeight) {
                 stitched = resizeCanvas(stitched, outputWidth, outputHeight);
             }
-            return new CaptureData(ScreenshotCaptureMode.FULL_PAGE, stitched, capturedTileCount);
+            return new CaptureData(ScreenshotCaptureMode.FULL_PAGE, stitched, capturedTileCount, List.of(), null);
         } catch (RuntimeException failure) {
             primary = failure;
             throw failure;
         } finally {
-            restore(javascript, stateKey, primary);
+            restore(javascript, stateKey, document, page, primary);
         }
     }
 
-    private static PageSnapshot snapshotAndPrepare(JavascriptExecutor js, String key) {
+    private static PageSnapshot snapshotAndPrepare(JavascriptExecutor js, String key, CapturedDocument document) {
         Object result = js.executeAsyncScript("""
                 const key = arguments[0], done = arguments[arguments.length - 1];
+                const identity = {document: DOCUMENT_IDENTITY, address: location.href};
+                if (arguments[1] && identity.document !== arguments[1]) { done(identity); return; }
                 const root = document.documentElement;
                 const css = `
                   *, *::before, *::after {
@@ -384,22 +510,18 @@ public final class ScreenshotCapture {
                     scroll-behavior: auto !important;
                   }
                   html, body { scroll-behavior: auto !important; scroll-snap-type: none !important; }
+                  [data-test-lens-screenshot-guard="${key}"] { --test-lens-screenshot-guard: 1; }
                 `;
-                const state = {token: key, hidden: [], scrollX: window.scrollX, scrollY: window.scrollY,
-                  sheet: null, style: null};
                 if (typeof CSSStyleSheet === 'function' && 'adoptedStyleSheets' in document) {
                   const sheet = new CSSStyleSheet();
                   sheet.replaceSync(css);
                   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-                  state.sheet = sheet;
                 } else {
                   const style = document.createElement('style');
                   style.setAttribute('data-test-lens-screenshot-guard', key);
                   style.textContent = css;
                   (document.head || root).appendChild(style);
-                  state.style = style;
                 }
-                window[key] = state;
                 requestAnimationFrame(() => requestAnimationFrame(() => {
                   const body = document.body;
                   const width = Math.max(root ? root.scrollWidth : 0, root ? root.offsetWidth : 0,
@@ -409,16 +531,18 @@ public final class ScreenshotCapture {
                   done({documentWidth: width, documentHeight: height, viewportWidth: window.innerWidth,
                     viewportHeight: window.innerHeight, scrollX: window.scrollX, scrollY: window.scrollY,
                     devicePixelRatio: window.devicePixelRatio, topLevel: window.top === window,
-                    contextToken: key});
+                    document: DOCUMENT_IDENTITY, address: location.href});
                 }));
-                """, key);
-        return pageSnapshot(result);
+                """.replace("DOCUMENT_IDENTITY", CapturedDocument.IDENTITY), key, document.identity());
+        return pageSnapshot(result, document, "while the full-page capture was being prepared");
     }
 
-    private static PageSnapshot scrollAndObserve(JavascriptExecutor js, String key, long x, long y) {
+    private static PageSnapshot scrollAndObserve(JavascriptExecutor js, CapturedDocument document, long x, long y) {
         Object result = js.executeAsyncScript("""
-                const key = arguments[0], x = arguments[1], y = arguments[2];
+                const x = arguments[0], y = arguments[1];
                 const done = arguments[arguments.length - 1];
+                const identity = {document: DOCUMENT_IDENTITY, address: location.href};
+                if (identity.document !== arguments[2]) { done(identity); return; }
                 window.scrollTo(x, y);
                 requestAnimationFrame(() => requestAnimationFrame(() => {
                   const root = document.documentElement, body = document.body;
@@ -429,16 +553,15 @@ public final class ScreenshotCapture {
                     viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
                     scrollX: window.scrollX, scrollY: window.scrollY,
                     devicePixelRatio: window.devicePixelRatio, topLevel: window.top === window,
-                    contextToken: window[key] && window[key].token === key ? key : ''};
+                    document: DOCUMENT_IDENTITY, address: location.href};
                   done(result);
                 }));
-                """, key, x, y);
-        return pageSnapshot(result);
+                """.replace("DOCUMENT_IDENTITY", CapturedDocument.IDENTITY), x, y, document.identity());
+        return pageSnapshot(result, document, "between two tiles of the full-page capture");
     }
 
-    private static PageSnapshot observe(JavascriptExecutor js, String key) {
+    private static PageSnapshot observe(JavascriptExecutor js, CapturedDocument document) {
         Object result = js.executeAsyncScript("""
-                const key = arguments[0];
                 const done = arguments[arguments.length - 1];
                 requestAnimationFrame(() => requestAnimationFrame(() => {
                   const root = document.documentElement, body = document.body;
@@ -449,17 +572,22 @@ public final class ScreenshotCapture {
                     viewportWidth: window.innerWidth, viewportHeight: window.innerHeight,
                     scrollX: window.scrollX, scrollY: window.scrollY,
                     devicePixelRatio: window.devicePixelRatio, topLevel: window.top === window,
-                    contextToken: window[key] && window[key].token === key ? key : ''};
+                    document: DOCUMENT_IDENTITY, address: location.href};
                   done(result);
                 }));
-                """, key);
-        return pageSnapshot(result);
+                """.replace("DOCUMENT_IDENTITY", CapturedDocument.IDENTITY));
+        return pageSnapshot(result, document, "while the bottom of the page was being checked");
     }
 
-    private static void hideRepeatedElements(JavascriptExecutor js, String key) {
-        js.executeScript("""
-                const state = window[arguments[0]];
-                if (!state || state.token !== arguments[0]) throw new Error('Full-page capture state is unavailable');
+    /**
+     * Hides the fixed and sticky elements of the tile that was just taken. The previous inline value is kept on the
+     * element itself, so the page can be restored even when it dropped every script object of the capture.
+     */
+    private static void hideRepeatedElements(JavascriptExecutor js, String key, CapturedDocument document) {
+        Object result = js.executeScript("""
+                const key = arguments[0], identity = {document: DOCUMENT_IDENTITY, address: location.href};
+                if (identity.document !== arguments[1]) return identity;
+                if (!window[key]) Object.defineProperty(window, key, {value: [], configurable: true, enumerable: false});
                 for (const element of document.querySelectorAll('*')) {
                   if (element === document.documentElement || element === document.body) continue;
                   const style = getComputedStyle(element);
@@ -467,33 +595,50 @@ public final class ScreenshotCapture {
                   const rect = element.getBoundingClientRect();
                   if (rect.bottom <= 0 || rect.right <= 0 || rect.top >= innerHeight || rect.left >= innerWidth) continue;
                   if (style.visibility === 'hidden' || style.display === 'none') continue;
-                  state.hidden.push({element, value: element.style.getPropertyValue('visibility'),
-                    priority: element.style.getPropertyPriority('visibility')});
+                  element.setAttribute('data-test-lens-capture-hidden', [key,
+                    element.style.getPropertyPriority('visibility'), element.style.getPropertyValue('visibility')].join('|'));
+                  window[key].push(element);
                   element.style.setProperty('visibility', 'hidden', 'important');
                 }
-                """, key);
+                return identity;
+                """.replace("DOCUMENT_IDENTITY", CapturedDocument.IDENTITY), key, document.identity());
+        if (!(result instanceof Map<?, ?> observed)) {
+            throw new IllegalStateException("The browser did not confirm which page the tile shows");
+        }
+        document.confirm(observed, "while a tile of the full-page capture was being taken");
     }
 
-    private static void restore(JavascriptExecutor js, String key, Throwable primary) {
+    /**
+     * Removes everything the capture changed in the page. The list in {@code window} only adds elements the page has
+     * detached meanwhile; markers in the document find the rest without it. The key is unique, so this is safe in any
+     * document; only the scroll position belongs to the original one.
+     */
+    private static void restore(JavascriptExecutor js, String key, CapturedDocument document, PageSnapshot original,
+                                Throwable primary) {
         try {
             Object restored = js.executeScript("""
-                    const state = window[arguments[0]];
-                    if (!state) return true;
-                    if (state.token !== arguments[0]) return false;
-                    for (let i = state.hidden.length - 1; i >= 0; i--) {
-                      const item = state.hidden[i];
-                      if (!item.element || !item.element.style) continue;
-                      if (item.value) item.element.style.setProperty('visibility', item.value, item.priority || '');
-                      else item.element.style.removeProperty('visibility');
+                    const key = arguments[0], x = arguments[2], y = arguments[3];
+                    const marker = 'data-test-lens-capture-hidden';
+                    const hidden = new Set([...(Array.isArray(window[key]) ? window[key] : []),
+                      ...document.querySelectorAll(`[${marker}^="${key}|"]`)]);
+                    for (const element of hidden) {
+                      const [owner, priority, ...value] = (element.getAttribute(marker) || '').split('|');
+                      if (owner !== key) continue;
+                      if (value.join('|')) element.style.setProperty('visibility', value.join('|'), priority);
+                      else element.style.removeProperty('visibility');
+                      element.removeAttribute(marker);
                     }
-                    if (state.sheet && 'adoptedStyleSheets' in document) {
-                      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(sheet => sheet !== state.sheet);
+                    if ('adoptedStyleSheets' in document) {
+                      const guard = `[data-test-lens-screenshot-guard="${key}"]`;
+                      document.adoptedStyleSheets = [...document.adoptedStyleSheets].filter(sheet =>
+                        ![...sheet.cssRules].some(rule => rule.selectorText === guard));
                     }
-                    if (state.style && state.style.isConnected) state.style.remove();
-                    window.scrollTo(state.scrollX, state.scrollY);
-                    delete window[arguments[0]];
-                    return true;
-                    """, key);
+                    document.querySelectorAll(`style[data-test-lens-screenshot-guard="${key}"]`).forEach(node => node.remove());
+                    if (x !== null && DOCUMENT_IDENTITY === arguments[1]) window.scrollTo(x, y);
+                    delete window[key];
+                    return !document.querySelector(`[${marker}^="${key}|"]`);
+                    """.replace("DOCUMENT_IDENTITY", CapturedDocument.IDENTITY), key, document.identity(),
+                    original == null ? null : original.scrollX(), original == null ? null : original.scrollY());
             if (!Boolean.TRUE.equals(restored)) throw new IllegalStateException("Full-page capture state could not be restored");
         } catch (RuntimeException restorationFailure) {
             if (primary != null) primary.addSuppressed(restorationFailure);
@@ -505,12 +650,8 @@ public final class ScreenshotCapture {
         js.executeScript("""
                 const key = arguments[0];
                 const host = document.getElementById('selenium-overlay-host');
-                const state = {token: key, host, snapshot: null, visibility: '', visibilityPriority: ''};
-                window[key] = state;
                 if (!host || !host.shadowRoot) return false;
 
-                state.visibility = host.style.getPropertyValue('visibility');
-                state.visibilityPriority = host.style.getPropertyPriority('visibility');
                 const hostRect = host.getBoundingClientRect();
                 const hostStyle = getComputedStyle(host);
                 const snapshot = host.cloneNode(false);
@@ -543,7 +684,9 @@ public final class ScreenshotCapture {
                 }`;
                 root.appendChild(freeze);
                 (document.body || document.documentElement).appendChild(snapshot);
-                state.snapshot = snapshot;
+                // The previous value stays on the host, so restoring it does not depend on a script object.
+                host.setAttribute('data-test-lens-capture-visibility', [key,
+                  host.style.getPropertyPriority('visibility'), host.style.getPropertyValue('visibility')].join('|'));
                 host.style.setProperty('visibility', 'hidden', 'important');
                 return true;
                 """, key);
@@ -552,16 +695,15 @@ public final class ScreenshotCapture {
     private static void restoreOverlay(JavascriptExecutor js, String key, Throwable primary) {
         try {
             Object restored = js.executeScript("""
-                    const state = window[arguments[0]];
-                    if (!state) return true;
-                    if (state.token !== arguments[0]) return false;
-                    if (state.snapshot && state.snapshot.isConnected) state.snapshot.remove();
-                    if (state.host && state.host.style) {
-                      if (state.visibility) state.host.style.setProperty(
-                        'visibility', state.visibility, state.visibilityPriority || '');
-                      else state.host.style.removeProperty('visibility');
+                    const key = arguments[0], marker = 'data-test-lens-capture-visibility';
+                    document.querySelectorAll(`[data-test-lens-overlay-snapshot="${key}"]`).forEach(node => node.remove());
+                    const host = document.querySelector(`[${marker}^="${key}|"]`);
+                    if (host) {
+                      const [, priority, value] = host.getAttribute(marker).split('|');
+                      if (value) host.style.setProperty('visibility', value, priority);
+                      else host.style.removeProperty('visibility');
+                      host.removeAttribute(marker);
                     }
-                    delete window[arguments[0]];
                     return true;
                     """, key);
             if (!Boolean.TRUE.equals(restored)) {
@@ -644,9 +786,6 @@ public final class ScreenshotCapture {
     private static void requireStableGeometry(PageSnapshot initial, PageSnapshot current, int attempt, int tile,
                                               Position requested, CaptureExtent extent) {
         List<String> changes = new ArrayList<>();
-        if (!current.topLevel() || !initial.contextToken().equals(current.contextToken())) {
-            changes.add("top-level browsing context identity");
-        }
         if (initial.documentWidth() != current.documentWidth()) changes.add("documentWidth");
         if (initial.viewportWidth() != current.viewportWidth()) changes.add("viewportWidth");
         if (initial.viewportHeight() != current.viewportHeight()) changes.add("viewportHeight");
@@ -734,12 +873,13 @@ public final class ScreenshotCapture {
                 + ", latestGeometry=" + latest.geometryDescription();
     }
 
-    private static PageSnapshot pageSnapshot(Object value) {
+    private static PageSnapshot pageSnapshot(Object value, CapturedDocument document, String phase) {
         if (!(value instanceof Map<?, ?> map)) throw new IllegalStateException("Invalid page geometry response");
+        document.confirm(map, phase);
         return new PageSnapshot(number(map, "documentWidth"), number(map, "documentHeight"),
                 number(map, "viewportWidth"), number(map, "viewportHeight"),
                 number(map, "scrollX"), number(map, "scrollY"), decimal(map, "devicePixelRatio"),
-                Boolean.TRUE.equals(map.get("topLevel")), string(map, "contextToken"));
+                Boolean.TRUE.equals(map.get("topLevel")));
     }
 
     private static long number(Map<?, ?> map, String key) {
@@ -758,12 +898,6 @@ public final class ScreenshotCapture {
             throw new IllegalStateException("Invalid page geometry: " + key);
         }
         return number.doubleValue();
-    }
-
-    private static String string(Map<?, ?> map, String key) {
-        Object value = map.get(key);
-        if (!(value instanceof String string)) throw new IllegalStateException("Missing page geometry: " + key);
-        return string;
     }
 
     private static int scaledDimension(long css, double scale, String label) {
@@ -851,10 +985,20 @@ public final class ScreenshotCapture {
         return message == null || message.isBlank() ? throwable.getClass().getSimpleName() : message;
     }
 
-    private record CaptureData(ScreenshotCaptureMode mode, BufferedImage image, int tileCount) { }
+    /** The first line of the failure and, when a wrapper hides it, of its root cause. */
+    private static String causeFor(Throwable failure) {
+        Throwable root = failure;
+        for (int depth = 0; depth < 16 && root.getCause() != null; depth++) root = root.getCause();
+        String message = messageFor(failure).lines().findFirst().orElse("");
+        String origin = messageFor(root).lines().findFirst().orElse("");
+        return message.contains(origin) ? message
+                : message + " (caused by " + root.getClass().getSimpleName() + ": " + origin + ")";
+    }
+
+    private record CaptureData(ScreenshotCaptureMode mode, BufferedImage image, int tileCount, List<String> warnings,
+                               Throwable fallbackCause) { }
     private record PageSnapshot(long documentWidth, long documentHeight, long viewportWidth, long viewportHeight,
-                                long scrollX, long scrollY, double devicePixelRatio, boolean topLevel,
-                                String contextToken) {
+                                long scrollX, long scrollY, double devicePixelRatio, boolean topLevel) {
         private String geometryDescription() {
             return "{documentWidth=" + documentWidth + ", documentHeight=" + documentHeight
                     + ", viewportWidth=" + viewportWidth + ", viewportHeight=" + viewportHeight

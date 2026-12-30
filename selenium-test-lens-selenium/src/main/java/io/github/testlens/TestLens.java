@@ -15,6 +15,7 @@ import io.github.testlens.selenium.assertions.UiAssertionOptions;
 import io.github.testlens.selenium.auth.AuthStateManager;
 import io.github.testlens.selenium.evidence.ScreenshotCaptureOptions;
 import io.github.testlens.selenium.evidence.ScreenshotCaptureResult;
+import io.github.testlens.selenium.evidence.VisualMaskProvider;
 import io.github.testlens.selenium.locator.UiLocator;
 import io.github.testlens.selenium.network.NetworkDiagnostics;
 import io.github.testlens.selenium.steps.UiStepOptions;
@@ -46,6 +47,8 @@ public final class TestLens {
     private final Object finalizationLock = new Object();
     private UiTestLensSession finalizedSession;
     private FacadeFinalization finalization;
+    private FailureEvidence failureEvidence;
+    private VisualMaskProvider failureMasks;
     private final Map<UiTestLensSession, ScenarioScope> scenarioScopes = new IdentityHashMap<>();
     private final FinalizationObserver finalizationObserver;
     private final SuiteStateManager suiteState;
@@ -70,6 +73,7 @@ public final class TestLens {
                         observability.liveHud(), observability.automaticFeedback()),
                 this.options.redactionPolicy(),
                 this.options.locatorOptions(), this.options.visualRedaction(), this.options.pageHealth());
+        this.delegate.configureMaskProviders(this.options.maskProviders());
         this.delegate.configureAutomaticTargetLabels(observability.mode() != ObservabilityMode.FAST);
     }
 
@@ -130,6 +134,8 @@ public final class TestLens {
         synchronized (finalizationLock) {
             finalizedSession = null;
             finalization = null;
+            failureEvidence = null;
+            failureMasks = null;
         }
         session.addEvent(TraceEvent.builder(TraceEventType.CUSTOM, TraceStatus.INFO,
                         "Effective observability configuration")
@@ -403,6 +409,81 @@ public final class TestLens {
         return finish(FinalizationOutcome.FAILED, originalFailure, null);
     }
 
+    /**
+     * Captures the evidence that only the live page can give: the failure screenshots and, with the failure bundle,
+     * the page context, browser metadata, console and page source that are enabled. Call it as soon as a test has
+     * failed when teardown code signs out, navigates or clears cookies before {@link #finishFailed(Throwable)} runs.
+     *
+     * <p>The session stays open. A failed finalization of the same session uses this evidence instead of capturing
+     * again. Only the first call for a session captures; without an active session, or after its finalization, the
+     * call does nothing. Capture problems are reported by the finalization result and are not thrown. The browser is
+     * not navigated and no window or session is opened.</p>
+     *
+     * @since 0.7.2
+     */
+    public void captureFailureEvidence() { captureEvidenceNow(null); }
+
+    /**
+     * Captures like {@link #captureFailureEvidence()} and asks the provider for the masks the failed page needs. They
+     * add to the masks of {@link TestLensOptions} and cover the diagnostic and the clean screenshot. If they cannot be
+     * applied, neither image is written and the report states the reason. A {@code null} provider counts as such a
+     * failure. The provider has no effect when the evidence of the session has already been captured.
+     *
+     * @param masks provider of the masks for the failure screenshots
+     * @since 0.7.2
+     */
+    public void captureFailureEvidence(VisualMaskProvider masks) {
+        // Sensitive content was announced, so a missing provider must not lead to an unmasked image.
+        captureEvidenceNow(masks == null ? driver -> null : masks);
+    }
+
+    private void captureEvidenceNow(VisualMaskProvider masks) {
+        UiTestLensSession session = delegate.session().orElse(null);
+        if (session == null || session.metadata().status() != TraceStatus.STARTED) return;
+        // The lock is held while capturing so that a concurrent finalizer waits for the evidence.
+        synchronized (finalizationLock) {
+            if (finalization != null && finalizedSession == session) return;
+            if (failureEvidence == null || failureEvidence.session() != session) {
+                // Kept for the finalizer, which has to apply the same masks if it captures again.
+                if (masks != null) failureMasks = masks;
+                try {
+                    failureEvidence = captureEvidence(session, sessionOutputDirectory(session));
+                } catch (RuntimeException | Error unavailable) {
+                    // The finalizer captures again and reports what is wrong; the test failure stays the failure.
+                    failureEvidence = null;
+                }
+            }
+        }
+    }
+
+    private FailureEvidence evidenceFor(UiTestLensSession session, Path directory) {
+        synchronized (finalizationLock) {
+            if (failureEvidence != null && failureEvidence.session() == session) return failureEvidence;
+        }
+        return captureEvidence(session, directory);
+    }
+
+    private FailureEvidence captureEvidence(UiTestLensSession session, Path directory) {
+        List<Throwable> diagnostics = new ArrayList<>();
+        FailureBundleCapture bundle = null;
+        Path screenshot = null;
+        VisualMaskProvider requested;
+        synchronized (finalizationLock) { requested = failureMasks; }
+        if (options.failureBundleOptions().enabled()) {
+            List<VisualMaskProvider> providers = new ArrayList<>(options.maskProviders());
+            if (requested != null) providers.add(requested);
+            bundle = new FailureBundleCapture(driver(), delegate, session, options, directory, providers);
+            screenshot = bundle.captureDiagnosticScreenshot(options.screenshotOnFailure());
+            bundle.captureCleanScreenshot(options.screenshotOnFailure());
+            bundle.captureBrowserState();
+        } else if (options.screenshotOnFailure()) {
+            screenshot = captureLegacyFailureScreenshot(directory, diagnostics, requested);
+        } else {
+            recordFailureScreenshotDisabled(session);
+        }
+        return new FailureEvidence(session, bundle, screenshot, diagnostics);
+    }
+
     /** Runs the facade finalization pipeline once and requests a skipped terminal outcome. */
     public TestLensFinalizationResult finishSkipped(String reason) {
         return finish(FinalizationOutcome.SKIPPED, null, reason);
@@ -499,23 +580,18 @@ public final class TestLens {
         boolean failedOutcome = outcome == FinalizationOutcome.FAILED || predictedPolicyViolation != null;
         if (failedOutcome) markFailureFreeze(session,
                 outcome == FinalizationOutcome.FAILED ? originalFailure : predictedPolicyViolation);
-        FailureBundleCapture bundle = failedOutcome && options.failureBundleOptions().enabled()
-                ? new FailureBundleCapture(driver(), delegate, session, options, directory) : null;
+        FailureBundleCapture bundle = null;
         Path screenshotPath = null;
 
         if (failedOutcome) {
             observe(FinalizationStage.FAILURE_EVIDENCE);
             Throwable effectiveFailure = outcome == FinalizationOutcome.FAILED
                     ? originalFailure : predictedPolicyViolation;
-            if (bundle != null) {
-                screenshotPath = bundle.captureDiagnosticScreenshot(options.screenshotOnFailure());
-                bundle.captureCleanScreenshot(options.screenshotOnFailure());
-                bundle.captureRemaining(effectiveFailure, predictedPolicyViolation != null);
-            } else if (options.screenshotOnFailure()) {
-                screenshotPath = captureLegacyFailureScreenshot(directory, diagnostics);
-            } else {
-                recordFailureScreenshotDisabled(session);
-            }
+            FailureEvidence evidence = evidenceFor(session, directory);
+            bundle = evidence.bundle();
+            screenshotPath = evidence.screenshot();
+            diagnostics.addAll(evidence.diagnostics());
+            if (bundle != null) bundle.captureRemaining(effectiveFailure, predictedPolicyViolation != null);
         }
 
         Throwable cleanupFailure = cleanupScenario(session);
@@ -530,16 +606,11 @@ public final class TestLens {
                 originalFailure = cleanupFailure;
                 failedOutcome = true;
                 markFailureFreeze(session, cleanupFailure);
-                if (options.failureBundleOptions().enabled()) {
-                    bundle = new FailureBundleCapture(driver(), delegate, session, options, directory);
-                    screenshotPath = bundle.captureDiagnosticScreenshot(options.screenshotOnFailure());
-                    bundle.captureCleanScreenshot(options.screenshotOnFailure());
-                    bundle.captureRemaining(cleanupFailure, false);
-                } else if (options.screenshotOnFailure()) {
-                    screenshotPath = captureLegacyFailureScreenshot(directory, diagnostics);
-                } else {
-                    recordFailureScreenshotDisabled(session);
-                }
+                FailureEvidence evidence = evidenceFor(session, directory);
+                bundle = evidence.bundle();
+                screenshotPath = evidence.screenshot();
+                diagnostics.addAll(evidence.diagnostics());
+                if (bundle != null) bundle.captureRemaining(cleanupFailure, false);
             }
         }
 
@@ -703,16 +774,17 @@ public final class TestLens {
         }
     }
 
-    private Path captureLegacyFailureScreenshot(Path directory, List<Throwable> diagnostics) {
+    private Path captureLegacyFailureScreenshot(Path directory, List<Throwable> diagnostics, VisualMaskProvider masks) {
         try {
-            ScreenshotCaptureResult screenshot = delegate.captureScreenshot("failure", ScreenshotCaptureOptions.builder()
+            ScreenshotCaptureOptions.Builder capture = ScreenshotCaptureOptions.builder()
                     .outputDirectory(directory.resolve("screenshots"))
                     .fileNamePrefix("failure")
                     .includeTimestamp(false)
                     .overwriteExisting(false)
                     .attachToSession(true)
-                    .purpose("failure-diagnostic")
-                    .build());
+                    .purpose("failure-diagnostic");
+            if (masks != null) capture.maskProvider(masks);
+            ScreenshotCaptureResult screenshot = delegate.captureScreenshot("failure", capture.build());
             if (!screenshot.isCaptured() && screenshot.exception() != null) diagnostics.add(screenshot.exception());
             return screenshot.path();
         } catch (RuntimeException failure) {
@@ -742,6 +814,9 @@ public final class TestLens {
     interface FinalizationObserver {
         void before(FinalizationStage stage);
     }
+
+    private record FailureEvidence(UiTestLensSession session, FailureBundleCapture bundle, Path screenshot,
+                                   List<Throwable> diagnostics) { }
 
     private record FinalizationRequest(FinalizationOutcome outcome, Throwable originalFailure,
                                        String skipReason, boolean finishSession) { }

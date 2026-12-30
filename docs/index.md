@@ -10,9 +10,9 @@ hide:
 
 <img class="lens-home-logo" src="assets/brand/test-lens-logo-horizontal.png" alt="Test Lens" width="720" height="184">
 
-<span class="lens-release-badge">Current stable release: 0.7.1</span>
+<span class="lens-release-badge">Current stable release: 0.7.2</span>
 
-Version 0.7.1 makes a failed locator, a failed login and a missing network capture explain themselves, in a report that follows the steps of the test.
+Version 0.7.2 makes failure screenshots show the page that failed, or says why there is no image, and accepts masks for personal data at capture time.
 
 # Test Lens — Selenium observability and diagnostic evidence
 
@@ -26,7 +26,7 @@ Adopt it gradually: keep your runner, WebDriver factory, Page Objects, raw Selen
 [AI Integration Prompt Builder](ai-assisted-integration.md){ .md-button }
 [Explore capabilities](#product-capabilities){ .md-button }
 
-<small>This source targets versioned release 0.7.1; the production `latest` alias is changed only by the separate documentation publication step. [Read what changes in 0.7.1](whats-new-0.7.1.md) or [browse exact public signatures](reference/public-api-catalog.md).</small>
+<small>This source targets versioned release 0.7.2; the production `latest` alias is changed only by the separate documentation publication step. [Read what changes in 0.7.2](whats-new-0.7.2.md) or [browse exact public signatures](reference/public-api-catalog.md).</small>
 
 </div>
 
@@ -257,7 +257,7 @@ The [AI Integration Builder](ai-assisted-integration.md) creates a version-bound
 
 | Surface | Requirement and boundary |
 |---|---|
-| Base library | Java 17+, the `io.github.test-lens:selenium-test-lens:0.7.1` artifact, and Selenium kept as an explicit consumer dependency. Lens attaches to a caller-owned driver. |
+| Base library | Java 17+, the `io.github.test-lens:selenium-test-lens:0.7.2` artifact, and Selenium kept as an explicit consumer dependency. Lens attaches to a caller-owned driver. |
 | JUnit 5 / TestNG | Optional published adapter artifacts. Use them only when the adapter should own the configured driver/session lifecycle. |
 | Allure | Optional `selenium-test-lens-allure` artifact and an active Allure lifecycle. It publishes finalized evidence; it is not the evidence collector. |
 | React/SPA | Optional `selenium-test-lens-react` artifact. Detection is based on observable DOM states and known markup conventions. |
@@ -267,7 +267,17 @@ The [AI Integration Builder](ai-assisted-integration.md) creates a version-bound
 
 Selector/application tooling artifacts are separately published implementation dependencies in 0.5.1; their technical Java surfaces are not all stable USER API. Compatibility tooling, migration tooling, Selector Lab, examples, and browser-test modules remain unpublished. [See the maintained product capability inventory](maintainers/product-capability-map.md) for the release boundary and evidence behind this overview.
 
-## What's new in 0.7.1
+## What's new in 0.7.2
+
+Failure screenshots are taken directly after the failure, before teardown code can sign out or navigate, and each image
+is confirmed to belong to the document that was open when the capture began. If the page was replaced, the report states
+`DOCUMENT_CHANGED` instead of showing another page. Masks for personal data can be supplied when the image is taken, and
+a mask that fails is reported with its cause. Java 17 and Selenium 4.39.0 remain the baseline, and existing public
+signatures are unchanged.
+
+[Read what changes in 0.7.2](whats-new-0.7.2.md) | [Migrate from 0.7.1](migrating-0.7.1-to-0.7.2.md) | [TestNG without the adapter](integrations/testng-manual.md)
+
+## Release 0.7.1
 
 A failed locator wait reports the method that was called, the redacted selector, the expected condition, the timeout,
 the elapsed time and the last observed element state. Every locator wait accepts a per-call timeout. The HTML report

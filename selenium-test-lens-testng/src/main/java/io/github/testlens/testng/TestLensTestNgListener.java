@@ -174,7 +174,11 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
         InvocationState invocation = state(result);
         try {
             if (invocation != null) {
-                if (isTerminalFailureCandidate(invoked, result)) markFailureWatermark(invocation, result);
+                if (isTerminalFailureCandidate(invoked, result)) {
+                    markFailureWatermark(invocation, result);
+                    // The session is finished after the AfterMethod hooks, which may leave the page that failed.
+                    invocation.lens.captureFailureEvidence();
+                }
                 invocation.observe(result, invoked);
                 if (invoked.isTestMethod() && invocation.expectedAfterMethods().isEmpty()) {
                     owner.finish(invocation, result);

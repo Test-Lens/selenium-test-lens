@@ -141,6 +141,8 @@ VisualRedactionOptions visual = VisualRedactionOptions.builder()
 
 `TestLensOptions.visualRedaction(...)` defaults to automatic SOLID masking of password inputs and the fail-closed `STRICT` policy. Explicit masks are required targets. `BEST_EFFORT` is an opt-in that can publish a partially masked screenshot with diagnostics. `solidColor` accepts `#RRGGBB`, blur radius is 2–32 px, and padding is 0–32 px.
 
+Since 0.7.2 `TestLensOptions.Builder.maskProvider(...)` adds masks that are determined when a screenshot is taken. They work independently of `visualRedaction(...)` and are always fail-closed. See [Masks supplied at capture time](security/visual-redaction.md#masks-supplied-at-capture-time-072).
+
 This controls screenshot pixels only. Configure diagnostic text separately with `RedactionPolicy`. Review the [complete visual-redaction boundary](security/visual-redaction.md) before publishing evidence.
 
 ## Page Health Guard

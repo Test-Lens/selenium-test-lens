@@ -7,7 +7,7 @@
     <parent>
         <groupId>io.github.test-lens</groupId>
         <artifactId>selenium-test-lens-parent</artifactId>
-    <version>0.7.1</version>
+    <version>0.7.2</version>
     </parent>
 
     <artifactId>selenium-test-lens-browser-tests</artifactId>
@@ -81,6 +81,12 @@
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-testkit</artifactId>
+            <version>1.10.2</version>
             <scope>test</scope>
         </dependency>
     </dependencies>

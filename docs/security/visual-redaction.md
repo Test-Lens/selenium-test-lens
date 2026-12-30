@@ -23,6 +23,30 @@ TestLens lens = TestLens.attach(driver, TestLensOptions.builder()
         .build());
 ```
 
+## Masks supplied at capture time (0.7.2)
+
+Configured masks are fixed when the Lens is created. When the sensitive elements depend on the page or on test data, supply the masks at the moment the image is taken:
+
+```java
+VisualMaskProvider customerData = page -> List.of(
+        VisualMaskRule.ifPresent(By.cssSelector("[data-pii]"), VisualMaskMode.SOLID).named("customer data"));
+
+// for every screenshot of the Lens, including the failure screenshots of the JUnit 5 and TestNG adapters
+TestLensOptions.builder().maskProvider(customerData).build();
+
+// for one screenshot
+ScreenshotCaptureOptions.builder().maskProvider(customerData).build();
+
+// for the diagnostic and the clean failure screenshot, called directly after the failure
+lens.captureFailureEvidence(customerData);
+```
+
+The provider is called before every image, before every full-page tile and again when the page changed while the masks were installed. Its masks add to `VisualRedactionOptions` and work the same way when those are disabled. `ObservabilityMode` has no influence on them.
+
+Supplied masks are always fail-closed, also under `BEST_EFFORT`: when the provider throws or returns `null`, or a mask cannot be applied, no image is written. `ifPresent(...)` accepts a page without a matching element, such as an error page; every element that does match must still be masked, and a failed lookup is a failure. `new VisualMaskRule(...)` requires a match.
+
+A screenshot shows the whole page, also when the driver is in a frame, but masks are looked up only in the current frame. When masks were supplied and the driver is in a frame, no image is written; call `driver.switchTo().defaultContent()` before the capture. Masks configured in `VisualRedactionOptions` keep the image, and the report states that they were not looked up on the page around the frame. To cover the content of a frame, mask its `iframe` element.
+
 ## Modes and safe defaults
 
 `SOLID` covers the complete bounding rectangle with an opaque surface. It is the recommended security-oriented mode for passwords, credentials, tokens, customer identifiers, and other confidential data. The default color is neutral `#2B2F36`; `solidColor(...)` accepts only `#RRGGBB`.
@@ -37,7 +61,11 @@ TestLens lens = TestLens.attach(driver, TestLensOptions.builder()
 
 `STRICT` is the default and fail-closed choice. A missing/stale target, locator failure, overlay failure, geometry mismatch, or missing browser confirmation returns a failed screenshot result and does not publish the PNG. Automatic password discovery may legitimately find zero fields. In failure collection, the screenshot component is marked failed and its diagnostic is aggregated with the bundle/finalization diagnostics; the original test failure remains the session outcome.
 
-`BEST_EFFORT` is an explicit opt-in. Test Lens masks every target it can resolve, captures evidence, and places a structured summary in `ScreenshotCaptureResult.message()`: requested, installed, verified, failed, and non-secret reason categories. An absent automatic password selector is normal; an absent explicit locator is a warning.
+The report names each failed mask and its cause, for example `dynamic mask "customer data" (css selector): the element moved or changed its size while it was being masked`. A mask is identified by its name, or by its number, and by the locator strategy. The locator itself is never reported, because it can contain the sensitive value; neither are the messages of a failed lookup or provider.
+
+An element that is not displayed because it or an ancestor has `display: none` has no pixels and needs no mask. Since 0.7.2 it no longer withholds the screenshot.
+
+`BEST_EFFORT` is an explicit opt-in. Test Lens masks every target it can resolve, captures evidence, and places a structured summary in `ScreenshotCaptureResult.message()`: requested, installed, verified, failed, and non-secret reason categories. An absent automatic password selector is normal; an absent explicit locator is a warning. Since 0.7.2 the report shows the warning next to the image.
 
 ## Capture coverage and lifecycle
 

@@ -250,6 +250,124 @@ class VisualRedactionCaptureTest {
         }
     }
 
+    @Test
+    void masksSuppliedAtCaptureTimeApplyWhileConfiguredMaskingIsDisabled() {
+        MaskDriver driver = new MaskDriver(false, false, true);
+        List<WebDriver> asked = new ArrayList<>();
+        VisualMaskProvider provider = current -> {
+            asked.add(current);
+            return List.of(new VisualMaskRule(By.id("email"), VisualMaskMode.SOLID));
+        };
+
+        ScreenshotCaptureResult first = capture(driver, VisualRedactionOptions.disabled(), "first", provider);
+        ScreenshotCaptureResult second = capture(driver, VisualRedactionOptions.disabled(), "second", provider);
+
+        assertTrue(first.isCaptured(), first.message());
+        assertTrue(second.isCaptured(), second.message());
+        assertEquals(List.of(driver, driver), asked, "the provider is asked again for every image");
+        assertEquals(2, driver.applyCalls);
+        assertEquals(2, driver.removeCalls);
+    }
+
+    @Test
+    void optionalMaskAcceptsAPageWithoutTheElementButNotAFailedLookup() {
+        MaskDriver absent = new MaskDriver(false);
+        VisualMaskProvider provider = current -> List.of(
+                VisualMaskRule.ifPresent(By.id("email"), VisualMaskMode.SOLID).named("customer e-mail"));
+        ScreenshotCaptureResult captured = capture(absent, VisualRedactionOptions.disabled(), "absent", provider);
+        assertTrue(captured.isCaptured(), captured.message());
+        assertFalse(captured.message().contains("warning"), captured.message());
+
+        MaskDriver broken = new MaskDriver(false);
+        broken.lookupFailure = new org.openqa.selenium.InvalidSelectorException("//td[text()='jan@example.test']");
+        ScreenshotCaptureResult refused = capture(broken, VisualRedactionOptions.disabled(), "broken", provider);
+        assertRefused(broken, refused, "dynamic mask \"customer e-mail\" (id): the element lookup threw InvalidSelectorException");
+        java.io.StringWriter trace = new java.io.StringWriter();
+        refused.exception().printStackTrace(new java.io.PrintWriter(trace));
+        assertFalse(trace.toString().contains("jan@example.test"), "a selector can contain the value it should hide");
+    }
+
+    @Test
+    void failedDynamicMaskNamesItsCauseAndWithholdsTheImageUnderEveryPolicy() {
+        VisualMaskProvider missing = current -> List.of(
+                new VisualMaskRule(By.xpath("//td[text()='jan@example.test']"), VisualMaskMode.SOLID));
+        VisualMaskProvider throwing = current -> { throw new IllegalStateException("customer jan@example.test"); };
+        Map<VisualMaskProvider, String> expected = new java.util.LinkedHashMap<>();
+        expected.put(missing, "dynamic mask #1 (xpath): no element matched on the current page");
+        expected.put(throwing, "mask provider #1: threw IllegalStateException");
+        expected.put(current -> { throw new NoClassDefFoundError("customer jan@example.test"); },
+                "mask provider #1: threw NoClassDefFoundError");
+        expected.put(current -> new java.util.AbstractList<>() {
+            @Override public VisualMaskRule get(int index) { throw new IllegalStateException("customer jan@example.test"); }
+            @Override public int size() { return 1; }
+        }, "mask provider #1: threw IllegalStateException");
+        expected.put(current -> null, "mask provider #1: returned null instead of a list");
+        expected.put(current -> java.util.Collections.singletonList(null), "mask provider #1: returned a null mask");
+        for (VisualRedactionFailurePolicy policy : VisualRedactionFailurePolicy.values()) {
+            VisualRedactionOptions configured = VisualRedactionOptions.builder().maskPasswordInputs(false)
+                    .failurePolicy(policy).build();
+            expected.forEach((provider, reason) -> {
+                MaskDriver driver = new MaskDriver(false);
+                assertRefused(driver, capture(driver, configured, "refused", provider), reason);
+            });
+        }
+    }
+
+    @Test
+    void elementThatIsNotRenderedNeedsNoMask() {
+        BatchDriver driver = new BatchDriver(1, List.of(Map.of("installed", 0, "verified", 0,
+                "statuses", List.of(Map.of("index", 0, "status", "NOT_RENDERED")), "blurFallback", false)));
+
+        ScreenshotCaptureResult result = capture(driver, VisualRedactionOptions.defaults(), "hidden-password");
+
+        assertTrue(result.isCaptured(), result.message());
+        assertFalse(result.message().contains("warning"), result.message());
+        assertEquals(1, driver.applyCalls);
+    }
+
+    @Test
+    void reportShowsWhichConfiguredMaskWasIncompleteNextToABestEffortImage() throws Exception {
+        MaskDriver driver = new MaskDriver(false);
+        VisualRedactionOptions masks = VisualRedactionOptions.builder().maskPasswordInputs(false)
+                .mask(By.id("missing"), VisualMaskMode.SOLID)
+                .failurePolicy(VisualRedactionFailurePolicy.BEST_EFFORT).build();
+        io.github.testlens.core.trace.UiTestLensSession session = io.github.testlens.core.trace.UiTestLensSession.start("Best effort");
+
+        ScreenshotCaptureResult result = new ScreenshotCapture(driver, masks).capture("best", ScreenshotCaptureOptions.builder()
+                .outputDirectory(tempDir.resolve("best")).build(), session);
+        session.finishFailed(new AssertionError("failed"));
+        Path report = tempDir.resolve("best").resolve("report.html");
+        session.exportHtml(report);
+
+        assertTrue(result.isCaptured(), result.message());
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.CAPTURED, session.artifacts().get(0).status());
+        String html = Files.readString(report);
+        assertTrue(html.contains("<img "), "the image is still shown");
+        assertTrue(html.contains("configured mask #1 (id): no element matched on the current page"), html);
+    }
+
+    @Test
+    void maskProvidersAccumulateAndSurviveToBuilder() {
+        VisualMaskProvider first = current -> List.of(), second = current -> List.of();
+        ScreenshotCaptureOptions options = ScreenshotCaptureOptions.builder().maskProvider(first).build()
+                .toBuilder().maskProvider(second).build();
+        assertEquals(List.of(first, second), options.maskProviders());
+    }
+
+    private void assertRefused(MaskDriver driver, ScreenshotCaptureResult result, String reason) {
+        assertFalse(result.isCaptured());
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.REDACTION_FAILED, result.artifactStatus());
+        assertTrue(result.message().contains(reason), result.message());
+        assertFalse(result.message().contains("jan@example.test"), result.message());
+        assertEquals(0, driver.screenshotCalls, "no image is requested without its masks");
+    }
+
+    private ScreenshotCaptureResult capture(WebDriver driver, VisualRedactionOptions masks, String name,
+                                            VisualMaskProvider provider) {
+        return new ScreenshotCapture(driver, masks).capture(name, ScreenshotCaptureOptions.builder()
+                .outputDirectory(tempDir).fileNamePrefix("shot").includeTimestamp(false).maskProvider(provider).build());
+    }
+
     private ScreenshotCaptureResult capture(WebDriver driver, VisualRedactionOptions masks, String name) {
         return new ScreenshotCapture(driver, masks).capture(name, ScreenshotCaptureOptions.builder()
                 .outputDirectory(tempDir).fileNamePrefix("shot").includeTimestamp(false).build());
@@ -262,6 +380,7 @@ class VisualRedactionCaptureTest {
         private final boolean confirmed;
         int applyCalls, removeCalls, screenshotCalls, typographyInstallCalls;
         boolean typographyInstalled, failTypographyInstall;
+        RuntimeException lookupFailure;
         MaskDriver(boolean failScreenshot) { this(failScreenshot, false, false, true); }
         MaskDriver(boolean failScreenshot, boolean staleApply) {
             this(failScreenshot, staleApply, false, true);
@@ -276,6 +395,7 @@ class VisualRedactionCaptureTest {
             this.confirmed = confirmed;
         }
         @Override public List<WebElement> findElements(By by) {
+            if (lookupFailure != null) throw lookupFailure;
             if (!staleApply && !blurFallback) return List.of();
             WebElement element = (WebElement) Proxy.newProxyInstance(WebElement.class.getClassLoader(),
                     new Class<?>[]{WebElement.class}, (proxy, method, args) -> null);
@@ -298,6 +418,7 @@ class VisualRedactionCaptureTest {
                     "verified", confirmed ? count : 0, "statuses", statuses, "blurFallback", blurFallback);
         }
         @Override public Object executeScript(String script, Object... args) {
+            if (script.contains("performance.timeOrigin")) return null;
             if (script.contains("modules.visualTypography") && script.contains("return !!")) {
                 return typographyInstalled;
             }
@@ -368,6 +489,7 @@ class VisualRedactionCaptureTest {
             return reply;
         }
         @Override public Object executeScript(String script, Object... args) {
+            if (script.contains("performance.timeOrigin")) return null;
             if (script.contains("modules.visualTypography") && script.contains("return !!")) {
                 return typographyInstalled;
             }

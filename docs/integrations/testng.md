@@ -3,7 +3,7 @@
 For BiDi network capture, stock Chrome/ChromeDriver 157.0.8103.78 on Windows passed the complete nine-version local/Grid matrix and both 50-redirect probes. Release CI verifies the same Linux-built frozen JAR on Windows; Linux stock 157/158 network integrity remains uncertified. No custom mapper is required; follow the [exact browser/transport boundary](../selenium-compatibility.md). It requires no Lens API or test-source change.
 
 
-Use Test Lens 0.7.1 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.0-to-0.7.1.md).
+Use Test Lens 0.7.2 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.1-to-0.7.2.md).
 
 The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `TestLens`, and session for every physical TestNG test-method invocation. Release 0.4.0 also offers explicit class-scoped driver reuse while retaining a separate Test Lens session and report for every invocation. Adding the dependency alone does not register a listener.
 
@@ -15,7 +15,7 @@ The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `Te
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-testng</artifactId>
-    <version>0.7.1</version>
+    <version>0.7.2</version>
     <scope>test</scope>
 </dependency>
 ```
@@ -23,10 +23,12 @@ The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `Te
 Declare Selenium separately at the version selected by the test project. TestNG is a dependency of this adapter only; core, overlay, the main runtime, React, and the JUnit 5 adapter do not depend on it.
 
 Gradle Kotlin DSL uses
-`testImplementation("io.github.test-lens:selenium-test-lens-testng:0.7.1")`;
+`testImplementation("io.github.test-lens:selenium-test-lens-testng:0.7.2")`;
 Groovy DSL uses
-`testImplementation 'io.github.test-lens:selenium-test-lens-testng:0.7.1'`.
-These coordinates target release 0.7.1.
+`testImplementation 'io.github.test-lens:selenium-test-lens-testng:0.7.2'`.
+These coordinates target release 0.7.2.
+
+If your project creates its own driver and `TestLens` in `@BeforeMethod`, use [TestNG without the adapter](testng-manual.md) instead.
 
 !!! note "Test Engineering Studio scope"
     This adapter remains supported for TestNG runtime lifecycle integration. The current complete Test Engineering
@@ -158,6 +160,7 @@ The managed envelope is:
 adapter: acquire/reuse driver + start invocation session
 user: all applicable BeforeMethod hooks
 user: Test body or TestNG skip caused by setup
+adapter: after a failure, capture the failure screenshots and page context
 user: all applicable AfterMethod hooks
 adapter: finish/export invocation session and clear callback binding
 user: applicable AfterClass hooks
@@ -191,7 +194,7 @@ The listener never uploads reports. A test may explicitly finalize and synchrono
 
 If cleanup fails after an already failed or skipped test, the cleanup error is suppressed on the original throwable. Cleanup failure after a passed test changes the TestNG result to failure. A setup failure remains primary; a driver already created before attach/session failure is still closed once.
 
-For `FAILURE` and `SUCCESS_PERCENTAGE_FAILURE`, the listener completes the failure bundle before its single `driver.quit()`. A partial bundle does not change TestNG status or replace the original throwable. Policy-induced failure follows the same ordering and is not finalized twice.
+For `FAILURE` and `SUCCESS_PERCENTAGE_FAILURE`, the listener completes the failure bundle before its single `driver.quit()`. With `PER_CLASS`, the screenshots, the page context and the optional console and page source are captured directly after the failed test or `BeforeMethod`, before any `AfterMethod` can sign out or navigate. A partial bundle does not change TestNG status or replace the original throwable. Policy-induced failure follows the same ordering and is not finalized twice.
 
 Disabled tests, configuration methods, dependency-skipped methods, and tests blocked by a failed `@BeforeMethod` do not create a driver or empty session. Calling `TestLensTestNgContext.current()` outside a managed test method throws `IllegalStateException`.
 
@@ -226,7 +229,7 @@ never presented as an earlier attempt of a row that passed.
 
 With `PER_CLASS` and an `@AfterMethod`, a session ends after that method, and TestNG has by then changed the result of
 an execution it is going to retry to skipped. Attempt 1 of a retried test is therefore reported as `SKIPPED`, without a
-failure bundle, as it was in 0.7.0; its trace still holds the failure. Without an `@AfterMethod`, and with `PER_METHOD`,
+failure bundle archive, as it was in 0.7.0; its trace still holds the failure and its failure screenshots. Without an `@AfterMethod`, and with `PER_METHOD`,
 the attempt is reported as `FAILED`.
 
 The session report shows the attempt in its header, and a suite report groups the sessions as **Test → Attempt**.
