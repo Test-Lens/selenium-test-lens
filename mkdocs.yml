@@ -121,11 +121,14 @@ nav:
       - Integrations overview: integrations/index.md
       - JUnit 5: integrations/junit5.md
       - TestNG: integrations/testng.md
+      - TestNG without the adapter: integrations/testng-manual.md
       - Allure: integrations/allure.md
   - Migration:
       - From raw Selenium: migration.md
+      - From 0.7.1 to 0.7.2: migrating-0.7.1-to-0.7.2.md
       - From 0.7.0 to 0.7.1: migrating-0.7.0-to-0.7.1.md
   - Releases:
+      - What's new in 0.7.2: whats-new-0.7.2.md
       - What's new in 0.7.1: whats-new-0.7.1.md
       - What's new in 0.7.0: whats-new-0.7.0.md
       - What's new in 0.6.0: whats-new-0.6.0.md
@@ -152,6 +155,8 @@ nav:
       - BiDi compatibility audit: maintainers/selenium-bidi-audit.md
       - 0.5.2 release validation: maintainers/selenium-bidi-release-0.5.2.md
       - 0.5.1 regression audit: maintainers/selenium-051-regression-audit.md
+      - 0.7.2 production release: maintainers/production-release-0.7.2.md
+      - 0.7.2 GitHub release notes: maintainers/release-notes-0.7.2.md
       - 0.7.1 production release: maintainers/production-release-0.7.1.md
       - 0.7.1 GitHub release notes: maintainers/release-notes-0.7.1.md
       - 0.7.0 production release: maintainers/production-release-0.7.0.md
@@ -183,8 +188,8 @@ nav:
       - Compatibility run manifests: maintainers/compatibility-run-manifests.md
       - Migration Git preflight and checkpoints: maintainers/migration-git-checkpoints.md
       - Changelog: https://github.com/Test-Lens/selenium-test-lens/blob/main/CHANGELOG.md
-      - Maven Central: https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.1
-      - Javadoc: https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.7.1/
+      - Maven Central: https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.2
+      - Javadoc: https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.7.2/
 markdown_extensions:
   - admonition
   - attr_list
@@ -215,7 +220,7 @@ validation:
 
 extra:
   ai_integration:
-    target_release: 0.7.1
+    target_release: 0.7.2
     release_status: published
     public_docs_root: https://test-lens.github.io/selenium-test-lens/
   build:
@@ -223,7 +228,7 @@ extra:
   version:
     provider: mike
     default: latest
-    current: 0.7.1
+    current: 0.7.2
     is_dev: true
     is_snapshot: false
     stable_url: https://test-lens.github.io/selenium-test-lens/latest/

@@ -1,6 +1,6 @@
-# Observability limitations (0.7.1)
+# Observability limitations (0.7.2)
 
-Test Lens reports what it observed and says where its observation ends. This page lists the limits of 0.7.1 so that a
+Test Lens reports what it observed and says where its observation ends. This page lists the limits of 0.7.2 so that a
 report is not read as saying more than it does.
 
 ## What is observed
@@ -84,7 +84,12 @@ Lens does not invent an element state, a match count or a selector for a command
   artifact with the status `REDACTION_FAILED`. There is no unredacted fallback.
 - Automatic masking of password inputs does not cover values that an application renders elsewhere, for example a
   one-time code shown as text. Projects with page-specific sensitive regions must configure their own mask rules in
-  `VisualRedactionOptions`.
+  `VisualRedactionOptions` or supply them [at capture time](../security/visual-redaction.md#masks-supplied-at-capture-time-072).
+- An image is confirmed to belong to the document that was open when the capture began. A page change **between the
+  failure of the test and the start of the capture** is not detected, and neither is a Lens that is attached to another
+  driver than the one the test uses.
+- When the test code switches the window or the frame while a full-page capture runs, the capture cannot return to the
+  original page. Temporary changes of Test Lens, such as masks or hidden fixed elements, can remain there.
 - A capture that is disabled by configuration is reported as `SKIPPED_BY_CONFIGURATION` and is not worked around.
 - Masks are resolved in the current Selenium browsing context. Child iframes are not traversed automatically, closed
   shadow roots cannot be targeted, and a `canvas` or `video` element can only be masked as a whole. See

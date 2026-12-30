@@ -4,6 +4,10 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-30
+
+Failure screenshots show the page that failed, or the report says why there is none. The public API changed by additions only.
+
 ### Added
 
 - `TestLens.captureFailureEvidence()` captures the failure screenshots and the page-bound parts of the failure bundle at once and keeps the session open. A later failed finalization uses this evidence instead of capturing again. Custom listeners that finalize after teardown code can call it as soon as a test has failed.
