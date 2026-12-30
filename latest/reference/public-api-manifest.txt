@@ -1,6 +1,6 @@
 # Generated stable/advanced API compatibility manifest. Do not edit by hand.
-# Types: 306
-# Public callable methods/constructors: 2378
+# Types: 307
+# Public callable methods/constructors: 2393
 # Regenerate: mvn -DskipTests compile; ./scripts/check-public-api.ps1 -Update
 
 MODULE selenium-test-lens-core
@@ -1377,6 +1377,8 @@ TYPE io.github.testlens.TestLens
   public io.github.testlens.selenium.auth.AuthStateManager authState()
   public io.github.testlens.TestLensFinalizationResult finishPassed()
   public io.github.testlens.TestLensFinalizationResult finishFailed(java.lang.Throwable)
+  public void captureFailureEvidence()
+  public void captureFailureEvidence(io.github.testlens.selenium.evidence.VisualMaskProvider)
   public io.github.testlens.TestLensFinalizationResult finishSkipped(java.lang.String)
 TYPE io.github.testlens.TestLensAlert
   public io.github.testlens.TestLensAlert waitUntilPresent()
@@ -1418,6 +1420,7 @@ TYPE io.github.testlens.TestLensOptions$Builder
   public io.github.testlens.TestLensOptions$Builder highlights(io.github.testlens.HighlightOptions)
   public io.github.testlens.TestLensOptions$Builder highlight(io.github.testlens.HighlightOptions)
   public io.github.testlens.TestLensOptions$Builder visualRedaction(io.github.testlens.selenium.evidence.VisualRedactionOptions)
+  public io.github.testlens.TestLensOptions$Builder maskProvider(io.github.testlens.selenium.evidence.VisualMaskProvider)
   public io.github.testlens.TestLensOptions$Builder pageHealth(io.github.testlens.selenium.health.PageHealthOptions)
   public io.github.testlens.TestLensOptions build()
 TYPE io.github.testlens.TestLensOptions
@@ -1438,6 +1441,7 @@ TYPE io.github.testlens.TestLensOptions
   public io.github.testlens.HighlightOptions highlights()
   public io.github.testlens.HighlightOptions highlight()
   public io.github.testlens.selenium.evidence.VisualRedactionOptions visualRedaction()
+  public java.util.List<io.github.testlens.selenium.evidence.VisualMaskProvider> maskProviders()
   public io.github.testlens.selenium.health.PageHealthOptions pageHealth()
 TYPE io.github.testlens.TestRunScope
   public static io.github.testlens.TestRunScope open()
@@ -1957,6 +1961,8 @@ TYPE io.github.testlens.selenium.evidence.FailureBundleOptions
 TYPE io.github.testlens.selenium.evidence.ScreenshotCapture
   public io.github.testlens.selenium.evidence.ScreenshotCapture(org.openqa.selenium.WebDriver)
   public io.github.testlens.selenium.evidence.ScreenshotCapture(org.openqa.selenium.WebDriver, io.github.testlens.selenium.evidence.VisualRedactionOptions)
+  public io.github.testlens.selenium.evidence.ScreenshotCapture forCurrentDocument()
+  public boolean documentReplaced()
   public io.github.testlens.selenium.evidence.ScreenshotCaptureResult capture(java.lang.String, io.github.testlens.selenium.evidence.ScreenshotCaptureOptions)
   public io.github.testlens.selenium.evidence.ScreenshotCaptureResult capture(java.lang.String, io.github.testlens.selenium.evidence.ScreenshotCaptureOptions, io.github.testlens.core.trace.UiTestLensSession)
 TYPE io.github.testlens.selenium.evidence.ScreenshotCaptureException
@@ -1977,6 +1983,8 @@ TYPE io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder
   public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder maxTileCount(int)
   public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder purpose(java.lang.String)
   public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder operationId(java.lang.String)
+  public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder maskProvider(io.github.testlens.selenium.evidence.VisualMaskProvider)
+  public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder viewportFallback(boolean)
   public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions build()
 TYPE io.github.testlens.selenium.evidence.ScreenshotCaptureOptions
   public static final long DEFAULT_MAX_PIXEL_COUNT
@@ -1993,6 +2001,8 @@ TYPE io.github.testlens.selenium.evidence.ScreenshotCaptureOptions
   public int maxTileCount()
   public java.lang.String purpose()
   public java.lang.String operationId()
+  public java.util.List<io.github.testlens.selenium.evidence.VisualMaskProvider> maskProviders()
+  public boolean viewportFallback()
   public io.github.testlens.selenium.evidence.ScreenshotCaptureOptions$Builder toBuilder()
 TYPE io.github.testlens.selenium.evidence.ScreenshotCaptureResult
   public static io.github.testlens.selenium.evidence.ScreenshotCaptureResult captured(java.lang.String, java.nio.file.Path, io.github.testlens.core.trace.TraceArtifact, java.lang.String)
@@ -2078,10 +2088,16 @@ TYPE io.github.testlens.selenium.evidence.VisualMaskMode
   public static final io.github.testlens.selenium.evidence.VisualMaskMode BLUR
   public static io.github.testlens.selenium.evidence.VisualMaskMode[] values()
   public static io.github.testlens.selenium.evidence.VisualMaskMode valueOf(java.lang.String)
+TYPE io.github.testlens.selenium.evidence.VisualMaskProvider
+  public abstract java.util.List<io.github.testlens.selenium.evidence.VisualMaskRule> masks(org.openqa.selenium.WebDriver)
 TYPE io.github.testlens.selenium.evidence.VisualMaskRule
   public io.github.testlens.selenium.evidence.VisualMaskRule(org.openqa.selenium.By, io.github.testlens.selenium.evidence.VisualMaskMode)
+  public static io.github.testlens.selenium.evidence.VisualMaskRule ifPresent(org.openqa.selenium.By, io.github.testlens.selenium.evidence.VisualMaskMode)
+  public io.github.testlens.selenium.evidence.VisualMaskRule named(java.lang.String)
   public org.openqa.selenium.By locator()
   public io.github.testlens.selenium.evidence.VisualMaskMode mode()
+  public boolean required()
+  public java.lang.String name()
 TYPE io.github.testlens.selenium.evidence.VisualRedactionFailurePolicy
   public static final io.github.testlens.selenium.evidence.VisualRedactionFailurePolicy BEST_EFFORT
   public static final io.github.testlens.selenium.evidence.VisualRedactionFailurePolicy STRICT
