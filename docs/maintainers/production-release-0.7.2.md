@@ -93,7 +93,7 @@ its `performance.timeOrigin`.
 | Uploaded bundle | SHA-256 `b57fe6fa5f20baa00aa4a75329d2ccd8c098a303c4048a6cdd12a420bc94bd1c` |
 | Public artifacts | 16 coordinates under `io.github.test-lens`, the same set as 0.7.1. All 366 files downloaded from `repo1.maven.org` are byte-identical with the uploaded bundle. |
 | Artifact checks | 61/61 signatures valid against the full fingerprint; 244/244 checksums valid; 16/16 POMs at 0.7.2; 15 JARs with maximum class-file major 61 (Java 17); `maven-metadata.xml` reports `release` 0.7.2 for all 16 coordinates |
-| Tag | Signed annotated tag [`v0.7.2`](https://github.com/Test-Lens/selenium-test-lens/tree/v0.7.2) on the release source. Its signature is valid for the full fingerprint above. |
+| Tag | Signed annotated tag [`v0.7.2`](https://github.com/Test-Lens/selenium-test-lens/tree/v0.7.2) on the release source. Its signature is valid for the full fingerprint above. GitHub shows `unknown_key`, as for the previous releases, because the public key is not registered there. |
 | Documentation | Documentation run [52734629944](https://github.com/Test-Lens/selenium-test-lens/actions/runs/52734629944) published `/0.7.2/` with the `latest` alias (`gh-pages` `604a8ced`). |
 | Pages deployment | As with the previous releases, the Pages deployment of the tag run reused a build version that had already been deployed from `main`, and `/0.7.2/` returned 404 afterwards. The next deployment from `main` serves the complete `gh-pages` tree. |
 | GitHub Release | [Selenium Test Lens 0.7.2 — Screenshots of the page that failed](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.2) |
