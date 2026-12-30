@@ -98,7 +98,7 @@
     <meta name="test-lens-docs-public-root" content="https://test-lens.github.io/selenium-test-lens/">
     <meta name="test-lens-docs-source-kind" content="development">
     <meta name="test-lens-docs-release-status" content="published">
-    <meta name="test-lens-docs-source-revision" content="bd8d027dd97d551e18a5b6e5a620285ccfee644f">
+    <meta name="test-lens-docs-source-revision" content="bf7c6466072476169b620eb63062ef77b435aa48">
   
 
   </head>
@@ -3709,6 +3709,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#publication-receipts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Publication receipts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-release-consumer-smoke-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-release consumer smoke (2026-12-30)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4786,6 +4808,28 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#publication-receipts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Publication receipts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-release-consumer-smoke-2026-12-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-release consumer smoke (2026-12-30)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4819,8 +4863,8 @@
 <h1 id="test-lens-072-production-release">Test Lens 0.7.2 production release<a class="headerlink" href="#test-lens-072-production-release" title="Permanent link">&para;</a></h1>
 <p>This document records the release process and the pre-publication evidence for <strong>Selenium Test Lens 0.7.2 —
 Screenshots of the page that failed</strong>. 0.7.2 follows 0.7.1 directly.</p>
-<p><strong>Status: release candidate.</strong> Nothing is published until the publication receipts are listed at the end of this
-document.</p>
+<p><strong>Status: published on 2026-12-30.</strong> The owner published the deployment of the release source <code>bd8d027d</code>. The
+publication receipts are listed at the end of this document.</p>
 <h2 id="scope">Scope<a class="headerlink" href="#scope" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -4953,6 +4997,112 @@ The locator code and the test are the same as in 0.7.1 and were not changed.</p>
 <h3 id="not-covered">Not covered<a class="headerlink" href="#not-covered" title="Permanent link">&para;</a></h3>
 <p>No run against BrowserStack or another hosted provider was made, and Safari was not tested. The identity of a page is
 its <code>performance.timeOrigin</code>.</p>
+<h3 id="publication-receipts">Publication receipts<a class="headerlink" href="#publication-receipts" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Receipt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Release source</td>
+<td><code>bd8d027dd97d551e18a5b6e5a620285ccfee644f</code>, the merge of <a href="https://github.com/Test-Lens/selenium-test-lens/pull/11">PR #11</a>. Its tree is identical to the PR head <code>9dfefc0c</code>.</td>
+</tr>
+<tr>
+<td>Hosted checks on the PR head</td>
+<td>CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52726261078">52726261078</a> and Documentation <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52726261034">52726261034</a>: every blocking job passed, including Windows / Chrome 157, both browser suites and the consumers on JDK 17 and 21. Both non-blocking Chrome 158 canaries failed.</td>
+</tr>
+<tr>
+<td>Hosted checks on the release source</td>
+<td>CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52728967040">52728967040</a>, Documentation <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52728966983">52728966983</a> and Release Check <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52728972784">52728972784</a>: success. The non-blocking Chrome 158 canary failed locally and passed through Grid.</td>
+</tr>
+<tr>
+<td>Chrome 158 canaries</td>
+<td>They run a raw protocol probe without Test Lens. Both failures of the PR run are in the same assertion of the probe, <code>eachControlledRedirectHasBothRawCompletedResponses</code>.</td>
+</tr>
+<tr>
+<td>Signing</td>
+<td>Built with JDK 17.0.20 and the <code>central-release</code> profile from a clean worktree at the release source, with key <code>7C21B14451B2C876E87796C2723272178ED7A876</code> (gpg-agent and pinentry; no passphrase stored)</td>
+</tr>
+<tr>
+<td>Central deployment</td>
+<td><code>3a32a9aa-1fd4-4902-b5a0-ce52a7e0827f</code>: VALIDATED with <code>autoPublish=false</code>, then published by the owner in the Central Portal</td>
+</tr>
+<tr>
+<td>Uploaded bundle</td>
+<td>SHA-256 <code>b57fe6fa5f20baa00aa4a75329d2ccd8c098a303c4048a6cdd12a420bc94bd1c</code></td>
+</tr>
+<tr>
+<td>Public artifacts</td>
+<td>16 coordinates under <code>io.github.test-lens</code>, the same set as 0.7.1. All 366 files downloaded from <code>repo1.maven.org</code> are byte-identical with the uploaded bundle.</td>
+</tr>
+<tr>
+<td>Artifact checks</td>
+<td>61/61 signatures valid against the full fingerprint; 244/244 checksums valid; 16/16 POMs at 0.7.2; 15 JARs with maximum class-file major 61 (Java 17); <code>maven-metadata.xml</code> reports <code>release</code> 0.7.2 for all 16 coordinates</td>
+</tr>
+<tr>
+<td>Tag</td>
+<td>Signed annotated tag <a href="https://github.com/Test-Lens/selenium-test-lens/tree/v0.7.2"><code>v0.7.2</code></a> on the release source. Its signature is valid for the full fingerprint above. GitHub shows <code>unknown_key</code>, as for the previous releases, because the public key is not registered there.</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td>Documentation run <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/52734629944">52734629944</a> published <code>/0.7.2/</code> with the <code>latest</code> alias (<code>gh-pages</code> <code>604a8ced</code>).</td>
+</tr>
+<tr>
+<td>Pages deployment</td>
+<td>As with the previous releases, the Pages deployment of the tag run reused a build version that had already been deployed from <code>main</code>, and <code>/0.7.2/</code> returned 404 afterwards. The next deployment from <code>main</code> serves the complete <code>gh-pages</code> tree.</td>
+</tr>
+<tr>
+<td>GitHub Release</td>
+<td><a href="https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.2">Selenium Test Lens 0.7.2 — Screenshots of the page that failed</a></td>
+</tr>
+<tr>
+<td>Post-release consumer smoke</td>
+<td>See the next section</td>
+</tr>
+</tbody>
+</table>
+<h3 id="post-release-consumer-smoke-2026-12-30">Post-release consumer smoke (2026-12-30)<a class="headerlink" href="#post-release-consumer-smoke-2026-12-30" title="Permanent link">&para;</a></h3>
+<p>The four consumer projects resolved 0.7.2 from Maven Central only: an empty local repository per Maven run, an empty
+<code>GRADLE_USER_HOME</code> per Gradle run, no mirrors and no local installation. All 76 resolved Test Lens JAR and POM files are
+byte-identical with the published bundle. Tests ran on Windows with JDK 17 and local headless Chrome 158.</p>
+<table>
+<thead>
+<tr>
+<th>Consumer</th>
+<th>Selenium 4.39.0</th>
+<th>Selenium 4.55.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Maven, TestNG without the adapter</td>
+<td>5/5 PASS</td>
+<td>5/5 PASS</td>
+</tr>
+<tr>
+<td>Maven, JUnit 5 extension and Allure</td>
+<td>15/15 PASS</td>
+<td>15/15 PASS</td>
+</tr>
+<tr>
+<td>Maven, TestNG listener and factory</td>
+<td>2/2 PASS</td>
+<td>2/2 PASS</td>
+</tr>
+<tr>
+<td>Gradle 8.10.2, JUnit 5 and Allure</td>
+<td>15/15 PASS</td>
+<td>15/15 PASS</td>
+</tr>
+</tbody>
+</table>
+<p>The checks of 0.7.1 were kept. The new project uses the listener and base class of
+<a href="../../integrations/testng-manual/">TestNG without the adapter</a> with <code>RetryAnalyzer</code>, <code>FAST</code>, full-page capture, masks
+supplied at capture time and a failure inside a frame. The Maven consumers also passed against the staged files before
+publication.</p>
 
 
 
