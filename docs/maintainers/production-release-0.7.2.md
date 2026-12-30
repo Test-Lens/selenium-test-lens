@@ -3,8 +3,8 @@
 This document records the release process and the pre-publication evidence for **Selenium Test Lens 0.7.2 —
 Screenshots of the page that failed**. 0.7.2 follows 0.7.1 directly.
 
-**Status: release candidate.** Nothing is published until the publication receipts are listed at the end of this
-document.
+**Status: published on 2026-12-30.** The owner published the deployment of the release source `bd8d027d`. The
+publication receipts are listed at the end of this document.
 
 ## Scope
 
@@ -79,3 +79,40 @@ The locator code and the test are the same as in 0.7.1 and were not changed.
 
 No run against BrowserStack or another hosted provider was made, and Safari was not tested. The identity of a page is
 its `performance.timeOrigin`.
+
+### Publication receipts
+
+| Item | Receipt |
+| --- | --- |
+| Release source | `bd8d027dd97d551e18a5b6e5a620285ccfee644f`, the merge of [PR #11](https://github.com/Test-Lens/selenium-test-lens/pull/11). Its tree is identical to the PR head `9dfefc0c`. |
+| Hosted checks on the PR head | CI [52726261078](https://github.com/Test-Lens/selenium-test-lens/actions/runs/52726261078) and Documentation [52726261034](https://github.com/Test-Lens/selenium-test-lens/actions/runs/52726261034): every blocking job passed, including Windows / Chrome 157, both browser suites and the consumers on JDK 17 and 21. Both non-blocking Chrome 158 canaries failed. |
+| Hosted checks on the release source | CI [52728967040](https://github.com/Test-Lens/selenium-test-lens/actions/runs/52728967040), Documentation [52728966983](https://github.com/Test-Lens/selenium-test-lens/actions/runs/52728966983) and Release Check [52728972784](https://github.com/Test-Lens/selenium-test-lens/actions/runs/52728972784): success. The non-blocking Chrome 158 canary failed locally and passed through Grid. |
+| Chrome 158 canaries | They run a raw protocol probe without Test Lens. Both failures of the PR run are in the same assertion of the probe, `eachControlledRedirectHasBothRawCompletedResponses`. |
+| Signing | Built with JDK 17.0.20 and the `central-release` profile from a clean worktree at the release source, with key `7C21B14451B2C876E87796C2723272178ED7A876` (gpg-agent and pinentry; no passphrase stored) |
+| Central deployment | `3a32a9aa-1fd4-4902-b5a0-ce52a7e0827f`: VALIDATED with `autoPublish=false`, then published by the owner in the Central Portal |
+| Uploaded bundle | SHA-256 `b57fe6fa5f20baa00aa4a75329d2ccd8c098a303c4048a6cdd12a420bc94bd1c` |
+| Public artifacts | 16 coordinates under `io.github.test-lens`, the same set as 0.7.1. All 366 files downloaded from `repo1.maven.org` are byte-identical with the uploaded bundle. |
+| Artifact checks | 61/61 signatures valid against the full fingerprint; 244/244 checksums valid; 16/16 POMs at 0.7.2; 15 JARs with maximum class-file major 61 (Java 17); `maven-metadata.xml` reports `release` 0.7.2 for all 16 coordinates |
+| Tag | Signed annotated tag [`v0.7.2`](https://github.com/Test-Lens/selenium-test-lens/tree/v0.7.2) on the release source. Its signature is valid for the full fingerprint above. |
+| Documentation | Documentation run [52734629944](https://github.com/Test-Lens/selenium-test-lens/actions/runs/52734629944) published `/0.7.2/` with the `latest` alias (`gh-pages` `604a8ced`). |
+| Pages deployment | As with the previous releases, the Pages deployment of the tag run reused a build version that had already been deployed from `main`, and `/0.7.2/` returned 404 afterwards. The next deployment from `main` serves the complete `gh-pages` tree. |
+| GitHub Release | [Selenium Test Lens 0.7.2 — Screenshots of the page that failed](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.2) |
+| Post-release consumer smoke | See the next section |
+
+### Post-release consumer smoke (2026-12-30)
+
+The four consumer projects resolved 0.7.2 from Maven Central only: an empty local repository per Maven run, an empty
+`GRADLE_USER_HOME` per Gradle run, no mirrors and no local installation. All 76 resolved Test Lens JAR and POM files are
+byte-identical with the published bundle. Tests ran on Windows with JDK 17 and local headless Chrome 158.
+
+| Consumer | Selenium 4.39.0 | Selenium 4.55.0 |
+| --- | --- | --- |
+| Maven, TestNG without the adapter | 5/5 PASS | 5/5 PASS |
+| Maven, JUnit 5 extension and Allure | 15/15 PASS | 15/15 PASS |
+| Maven, TestNG listener and factory | 2/2 PASS | 2/2 PASS |
+| Gradle 8.10.2, JUnit 5 and Allure | 15/15 PASS | 15/15 PASS |
+
+The checks of 0.7.1 were kept. The new project uses the listener and base class of
+[TestNG without the adapter](../integrations/testng-manual.md) with `RetryAnalyzer`, `FAST`, full-page capture, masks
+supplied at capture time and a failure inside a frame. The Maven consumers also passed against the staged files before
+publication.
