@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.AfterTestExecutionCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolutionException;
 import org.junit.jupiter.api.extension.ParameterResolver;
@@ -165,6 +166,14 @@ public final class TestLensExtension
                 .attribute("testlens.recorder.failureWatermark", "true")
                 .attribute("runner", "junit5")
                 .build());
+        captureFailureEvidence(context, failure);
+    }
+
+    /** The session is finished after the user's AfterEach methods, which may leave the page that failed. */
+    void captureFailureEvidence(ExtensionContext context, Throwable failure) {
+        if (failure instanceof TestAbortedException) return;
+        InvocationState state = store(context).get(stateKey(context), InvocationState.class);
+        if (state != null) state.lens.captureFailureEvidence();
     }
 
     @Override
@@ -355,9 +364,15 @@ public final class TestLensExtension
     }
 }
 
-interface FailureWatermarkCallback extends AfterTestExecutionCallback {
+interface FailureWatermarkCallback extends AfterTestExecutionCallback, LifecycleMethodExecutionExceptionHandler {
     @Override
     default void afterTestExecution(ExtensionContext context) {
         ((TestLensExtension) this).markFailureWatermark(context);
+    }
+
+    @Override
+    default void handleBeforeEachMethodExecutionException(ExtensionContext context, Throwable failure) throws Throwable {
+        ((TestLensExtension) this).captureFailureEvidence(context, failure);
+        throw failure;
     }
 }

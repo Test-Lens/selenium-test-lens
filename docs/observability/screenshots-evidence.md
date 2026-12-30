@@ -19,6 +19,18 @@ try {
 }
 ```
 
+Finalization photographs the page that is open at that moment. The JUnit 5 and TestNG adapters therefore capture the evidence as soon as a test has failed. If your own listener or base class calls `finishFailed(...)` after teardown code, call `captureFailureEvidence()` first, directly after the failure:
+
+```java
+lens.captureFailureEvidence(); // the page that failed is still open
+signOut();
+lens.finishFailed(failure);    // uses the evidence captured above
+```
+
+If the page shows sensitive data that the configured masks do not cover, pass the masks with the call: `captureFailureEvidence(maskProvider)`. See [Masks supplied at capture time](../security/visual-redaction.md#masks-supplied-at-capture-time-072).
+
+Both images belong to the document that was open when the first one was started. If the browser navigates, reloads or is switched to another window or frame in between, the new page is not photographed; the report states `DOCUMENT_CHANGED` or `BROWSING_CONTEXT_CHANGED` instead. The page can still change between the failure of the test and the start of the capture, which Test Lens cannot detect.
+
 Failed finalization first attempts `failure-diagnostic.png` with the current HUD/highlight, then temporarily hides only Test Lens artifacts for the separately requested `failure-bundle/failure-clean.png`. In full-page mode the diagnostic image contains one frozen snapshot of the complete overlay; the clean image starts from the intentionally hidden overlay state. Sensitive masks are installed independently on both images: “clean” never means unredacted. Both are controlled by `screenshotOnFailure`; independent flags live in `FailureBundleOptions`. Previous HUD visibility is restored in `finally` before normal cleanup. No failed action, click, locator resolve, frame switch, or navigation is repeated. Passed and skipped finalization never requests either screenshot. See [Failure bundles](failure-bundles.md).
 
 ## Explicit screenshots
@@ -48,7 +60,11 @@ At the beginning of the overall capture, the implementation snapshots the comple
 
 Full-page capture treats viewport width, viewport height, document width, device-pixel ratio, and top-level browsing-context identity as hard stitching invariants. A hard-invariant change retries the entire guarded capture once; the first partial image is discarded. Document height is instead a dynamic capture extent: growth appends newly required bottom positions, shrinkage clamps the remaining extent, actual browser scroll positions prevent duplicate bottom tiles, and two consecutive post-scroll geometry samples must confirm that the captured bottom is stable before final allocation and cropping.
 
-Dynamic capture remains bounded by `maxPixelCount` (40 million by default), `maxTileCount` (200 by default), at most eight increases beyond the previous maximum document height, and a geometry-observation budget derived from the configured tile limit. Continued growth reports `DOCUMENT_HEIGHT_DID_NOT_STABILIZE`; pixel/tile extent limits report `CAPTURE_HEIGHT_LIMIT_EXCEEDED`; hard changes report `VIEWPORT_GEOMETRY_CHANGED`; and a PNG/tile failure reports `TILE_CAPTURE_FAILED`. Limits, non-stabilizing height, invalid PNG, or restoration failure are not retried and produce an explicit non-captured result with no partial final file.
+Dynamic capture remains bounded by `maxPixelCount` (40 million by default), `maxTileCount` (200 by default), at most eight increases beyond the previous maximum document height, and a geometry-observation budget derived from the configured tile limit. Every tile is confirmed to come from the document that was open when the capture began; a page that replaced it is reported as `DOCUMENT_CHANGED` and never stitched, retried or published. Continued growth reports `DOCUMENT_HEIGHT_DID_NOT_STABILIZE`; pixel/tile extent limits report `CAPTURE_HEIGHT_LIMIT_EXCEEDED`; hard changes report `VIEWPORT_GEOMETRY_CHANGED`; and a PNG/tile failure reports `TILE_CAPTURE_FAILED`. Limits, non-stabilizing height, invalid PNG, or restoration failure are not retried and produce an explicit non-captured result with no partial final file.
+
+With `viewportFallback(true)`, which failure bundles always use, a failed full-page capture is replaced by an image of the viewport. The original document must still be open, and all masks are resolved and verified again. If the document was replaced after the first tile, that tile of the original page is used. The result keeps `FULL_PAGE` as `requestedMode()`, reports `VIEWPORT` as `capturedMode()` and carries the full-page failure in `exception()` and `message()`. A failed mask has no fallback.
+
+Captures of one browser session run one after another, also when several threads or differently decorated drivers request them.
 
 The original scroll position is restored and the guard stylesheet is removed in `finally`, including capture failures and retry boundaries. One overlay snapshot is retained across a dimension retry, then removed in the outer `finally`; the live host's exact prior inline visibility and priority are restored without reinjection. Highlight cleanup timers and HUD rendering may continue normally on the hidden live tree, but cannot change the frozen evidence clone; after capture the live overlay resumes at its naturally elapsed lifecycle state. Visual-mask locators and document rectangles are refreshed after every scroll and before every tile. Other visible `fixed` and `sticky` page elements are captured in the first tile in which they appear and then hidden with `visibility` for later tiles; their original inline value and priority are restored. Scanning covers the open document tree, not closed shadow roots.
 
@@ -76,6 +92,8 @@ ScreenshotCapture(WebDriver driver)
 ScreenshotCapture(WebDriver driver, VisualRedactionOptions visualRedaction)
 ScreenshotCaptureResult capture(String name, ScreenshotCaptureOptions options)
 ScreenshotCaptureResult capture(String name, ScreenshotCaptureOptions options, UiTestLensSession session)
+ScreenshotCapture forCurrentDocument()
+boolean documentReplaced()
 ```
 
 The constructor rejects a null driver. A null options argument uses `ScreenshotCaptureOptions.defaults()`. A null or blank name becomes `"Screenshot"`. The two-argument overload captures without a session. The three-argument overload can attach the resulting `TraceArtifact` when `options.attachToSession()` is true and `session` is non-null. A driver without `TakesScreenshot`, or an I/O/runtime failure during capture, produces a failed result rather than throwing from these methods.

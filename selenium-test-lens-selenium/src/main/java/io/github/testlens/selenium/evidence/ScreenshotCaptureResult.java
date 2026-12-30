@@ -84,9 +84,10 @@ public final class ScreenshotCaptureResult {
     }
 
     static ScreenshotCaptureResult captured(String name, Path path, TraceArtifact artifact, String message,
-                                            ScreenshotCaptureMode mode, int width, int height, int tileCount) {
-        return new ScreenshotCaptureResult(ScreenshotCaptureStatus.CAPTURED, name, path, artifact, message, null,
-                Instant.now(), mode, mode, width, height, tileCount);
+                                            ScreenshotCaptureMode requestedMode, ScreenshotCaptureMode capturedMode,
+                                            int width, int height, int tileCount, Throwable fallbackCause) {
+        return new ScreenshotCaptureResult(ScreenshotCaptureStatus.CAPTURED, name, path, artifact, message, fallbackCause,
+                Instant.now(), requestedMode, capturedMode, width, height, tileCount);
     }
 
     static ScreenshotCaptureResult failed(String name, Path path, String message, Throwable exception,
@@ -126,6 +127,10 @@ public final class ScreenshotCaptureResult {
         return message;
     }
 
+    /**
+     * Returns what prevented the requested image: the capture failure, or the full-page failure of a captured image
+     * that shows only the viewport (see {@link ScreenshotCaptureOptions.Builder#viewportFallback(boolean)}).
+     */
     public Throwable exception() {
         return exception;
     }

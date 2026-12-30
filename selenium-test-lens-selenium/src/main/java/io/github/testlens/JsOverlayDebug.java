@@ -108,6 +108,7 @@ public final class JsOverlayDebug {
     private final RedactionPolicy redactionPolicy;
     private final UiLocatorOptions locatorOptions;
     private final VisualRedactionOptions visualRedaction;
+    private volatile List<io.github.testlens.selenium.evidence.VisualMaskProvider> maskProviders = List.of();
     private final SessionTraceLogSink sessionTraceLogSink = new SessionTraceLogSink();
     private final HudLogSink hudLogSink = new HudLogSink();
     private OverlayPolicy overlayPolicy = OverlayPolicy.none();
@@ -489,7 +490,9 @@ public final class JsOverlayDebug {
     }
 
     public ScreenshotCaptureResult captureScreenshot(String name, ScreenshotCaptureOptions options) {
-        ScreenshotCaptureOptions effectiveOptions = options == null ? ScreenshotCaptureOptions.defaults() : options;
+        ScreenshotCaptureOptions.Builder masked = (options == null ? ScreenshotCaptureOptions.defaults() : options).toBuilder();
+        maskProviders.forEach(masked::maskProvider);
+        ScreenshotCaptureOptions effectiveOptions = masked.build();
         long started = System.nanoTime();
         emitScreenshotCaptureStarted(name, effectiveOptions);
         ScreenshotCaptureResult result = new ScreenshotCapture(driver, visualRedaction).capture(name, effectiveOptions, session);
@@ -618,6 +621,10 @@ public final class JsOverlayDebug {
     boolean observationActive() {
         UiTestLensSession current = session;
         return current != null && current.metadata().status() == io.github.testlens.core.trace.TraceStatus.STARTED;
+    }
+
+    void configureMaskProviders(List<io.github.testlens.selenium.evidence.VisualMaskProvider> providers) {
+        maskProviders = List.copyOf(providers);
     }
 
     void configureAutomaticTargetLabels(boolean enabled) {

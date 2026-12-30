@@ -24,6 +24,8 @@ ScenarioResourceManager resources()
 SuiteStateManager suiteState()
 TestLensFinalizationResult finishPassed()
 TestLensFinalizationResult finishFailed(Throwable originalFailure)
+void captureFailureEvidence()
+void captureFailureEvidence(VisualMaskProvider masks)
 TestLensFinalizationResult finishSkipped(String reason)
 ```
 

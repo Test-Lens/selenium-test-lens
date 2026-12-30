@@ -91,6 +91,71 @@ class FailureBundleCaptureTest {
                 .findFirst().orElseThrow().failure().exceptionType());
     }
 
+    /** An announced mask that fails withholds both images, also from the finalizer, and the report names the cause. */
+    @Test
+    void failedMaskForTheFailureScreenshotsIsExplainedAndNeverFallsBackToAnUnmaskedImage() throws Exception {
+        for (ObservabilityMode mode : ObservabilityMode.values()) {
+            for (boolean bundle : new boolean[]{true, false}) {
+                DriverFixture fixture = driver("<html><body>page</body></html>", List.of());
+                TestLens lens = TestLens.attach(fixture.driver, TestLensOptions.builder().observabilityMode(mode)
+                        .outputRoot(temp.resolve(mode + "-" + bundle))
+                        .visualRedaction(io.github.testlens.selenium.evidence.VisualRedactionOptions.disabled())
+                        .failureBundleOptions(FailureBundleOptions.builder().enabled(bundle).build()).build());
+                lens.startSession("failed mask");
+
+                lens.captureFailureEvidence(driver -> { throw new IllegalStateException("jan@example.test"); });
+                TestLensFinalizationResult result = lens.finishFailed(new AssertionError("primary"));
+
+                assertEquals(0, fixture.screenshots.get(), "no image is taken without the requested masks");
+                assertTrue(result.failureScreenshot() == null || Files.notExists(result.failureScreenshot()));
+                List<io.github.testlens.core.trace.TraceArtifact> shots = result.session().artifacts().stream()
+                        .filter(artifact -> artifact.type() == io.github.testlens.core.trace.TraceArtifactType.SCREENSHOT).toList();
+                assertEquals(bundle ? 2 : 1, shots.size());
+                for (var shot : shots) {
+                    assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.REDACTION_FAILED, shot.status());
+                    assertTrue(shot.statusReason().contains("mask provider #1: threw IllegalStateException"), shot.statusReason());
+                }
+                assertTrue(Files.readString(result.htmlReport()).contains("mask provider #1: threw IllegalStateException"));
+                try (var files = Files.walk(result.outputDirectory())) {
+                    for (Path file : files.filter(Files::isRegularFile).toList()) {
+                        assertFalse(file.toString().endsWith(".png"), file.toString());
+                        assertFalse(new String(Files.readAllBytes(file), java.nio.charset.StandardCharsets.UTF_8)
+                                .contains("jan@example.test"), file.toString());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void missingProviderCountsAsAFailedMaskAndMasksDoNotLeakIntoTheNextSession() {
+        DriverFixture fixture = driver("<html><body>page</body></html>", List.of());
+        TestLens lens = TestLens.attach(fixture.driver, options(FailureBundleOptions.complete()));
+        lens.startSession("null provider");
+        lens.captureFailureEvidence(null);
+        assertNull(lens.finishFailed(new AssertionError("primary")).failureScreenshot());
+        assertEquals(0, fixture.screenshots.get());
+
+        lens.startSession("next");
+        assertNotNull(lens.finishFailed(new AssertionError("primary")).failureScreenshot());
+        assertEquals(2, fixture.screenshots.get());
+    }
+
+    @Test
+    void lensWideMaskProviderIsAskedForBothFailureImagesAndExplicitScreenshots() {
+        AtomicInteger asked = new AtomicInteger();
+        DriverFixture fixture = driver("<html><body>page</body></html>", List.of());
+        TestLens lens = TestLens.attach(fixture.driver, TestLensOptions.builder().outputRoot(temp)
+                .observabilityMode(ObservabilityMode.FAST)
+                .maskProvider(driver -> { asked.incrementAndGet(); return List.of(); }).build());
+        lens.startSession("lens-wide");
+        assertTrue(lens.captureScreenshot("explicit", io.github.testlens.selenium.evidence.ScreenshotCaptureOptions.builder()
+                .outputDirectory(temp.resolve("explicit")).build()).isCaptured());
+        assertEquals(1, asked.get());
+        assertNotNull(lens.finishFailed(new AssertionError("primary")).failureScreenshot());
+        assertEquals(3, asked.get());
+    }
+
     /** Regression: component details used to replace the component, status, path and archive attributes. */
     @Test
     void bundleEventsKeepComponentStatusPathAndArchiveNextToDetails() throws Exception {
@@ -673,6 +738,93 @@ class FailureBundleCaptureTest {
         assertTrue(report.contains("/api/orders"), "what was captured before the loss stays in the report");
     }
 
+    /** Regression: a teardown that leaves the failed page ran before the only capture, so the images showed its page. */
+    @Test
+    void evidenceCapturedAtTheFailureIsUsedByALaterFinalization() throws Exception {
+        DriverFixture fixture = driver("<html><body>page</body></html>", List.of());
+        List<String> calls = new ArrayList<>();
+        java.util.concurrent.atomic.AtomicReference<String> url = new java.util.concurrent.atomic.AtomicReference<>("https://app.test/failed");
+        WebDriver browser = recording(fixture.driver, calls, url);
+        TestLens lens = TestLens.attach(browser, options(FailureBundleOptions.complete()));
+        var session = lens.startSession("early evidence");
+        calls.clear();
+
+        lens.captureFailureEvidence();
+        lens.captureFailureEvidence();
+        assertEquals(TraceStatus.STARTED, session.metadata().status());
+        assertTrue(calls.stream().noneMatch(Set.of("get", "navigate", "switchTo", "close", "quit")::contains), calls.toString());
+        url.set("https://app.test/after-teardown");
+        calls.clear();
+        TestLensFinalizationResult result = lens.finishFailed(new AssertionError("boom"));
+
+        assertEquals(2, fixture.screenshots.get(), "one diagnostic and one clean image");
+        assertEquals(List.of("screenshot", "hide", "screenshot", "restore"), fixture.captureOrder);
+        assertFalse(calls.contains("getCurrentUrl"), "the page context belongs to the failure: " + calls);
+        String context = Files.readString(result.outputDirectory().resolve("failure-bundle/context.json"));
+        assertTrue(context.contains("app.test\\u002ffailed"), context);
+        assertTrue(Files.isRegularFile(result.failureScreenshot()));
+        assertTrue(Files.readString(result.outputDirectory().resolve("failure-bundle/failure.json")).contains("boom"));
+        assertTrue(result.failureBundleArchive().isPresent());
+        assertEquals(2, result.session().artifacts().stream()
+                .filter(artifact -> artifact.name().startsWith("Failure ")).filter(artifact -> artifact.path() != null
+                        && artifact.path().toString().endsWith(".png")).count());
+        lens.captureFailureEvidence();
+        assertEquals(2, fixture.screenshots.get(), "a finished session captures nothing");
+    }
+
+    @Test
+    void earlyEvidenceBelongsToOneSessionAndDoesNotTurnASkippedSessionIntoAFailureBundle() {
+        DriverFixture fixture = driver("", List.of());
+        TestLens lens = TestLens.attach(fixture.driver, options(FailureBundleOptions.defaults()));
+        lens.captureFailureEvidence();
+        assertEquals(0, fixture.screenshots.get(), "no active session");
+        lens.startSession("retried attempt");
+        lens.captureFailureEvidence();
+        TestLensFinalizationResult skipped = lens.finishSkipped("retried");
+        assertEquals(TraceStatus.SKIPPED, skipped.session().metadata().status());
+        assertTrue(skipped.failureBundleManifest().isEmpty());
+        assertTrue(skipped.failureBundleArchive().isEmpty());
+
+        lens.startSession("next attempt");
+        TestLensFinalizationResult failed = lens.finishFailed(new AssertionError("boom"));
+        assertEquals(4, fixture.screenshots.get(), "the next session captures its own images");
+        assertTrue(failed.failureScreenshot().startsWith(failed.outputDirectory()));
+    }
+
+    @Test
+    void earlyEvidenceRespectsDisabledScreenshotsAndNeverThrows() {
+        DriverFixture fixture = driver("", List.of());
+        TestLens disabled = TestLens.attach(fixture.driver, TestLensOptions.builder().outputRoot(temp)
+                .screenshotOnFailure(false).build());
+        disabled.startSession("disabled");
+        disabled.captureFailureEvidence();
+        disabled.finishFailed(new AssertionError("boom"));
+        assertEquals(0, fixture.screenshots.get());
+
+        screenshotFailure = new WebDriverException("browser gone");
+        TestLens broken = TestLens.attach(driver("", List.of()).driver, TestLensOptions.builder().outputRoot(temp)
+                .failureBundleOptions(FailureBundleOptions.builder().enabled(false).build()).build());
+        broken.startSession("broken");
+        broken.captureFailureEvidence();
+        TestLensFinalizationResult result = broken.finishFailed(new AssertionError("boom"));
+        assertTrue(Files.notExists(result.failureScreenshot()));
+        assertTrue(result.diagnosticFailures().stream().anyMatch(failure -> String.valueOf(failure).contains("browser gone")));
+    }
+
+    private WebDriver recording(WebDriver target, List<String> calls, java.util.concurrent.atomic.AtomicReference<String> url) {
+        return (WebDriver) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{WebDriver.class, JavascriptExecutor.class, TakesScreenshot.class, HasCapabilities.class},
+                (proxy, method, args) -> {
+                    calls.add(method.getName());
+                    if (method.getName().equals("getCurrentUrl")) return url.get();
+                    try {
+                        return method.invoke(target, args);
+                    } catch (java.lang.reflect.InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                });
+    }
+
     private TestLensOptions options(FailureBundleOptions bundle) {
         return TestLensOptions.builder().outputRoot(temp).failureBundleOptions(bundle).build();
     }
@@ -716,15 +868,9 @@ class FailureBundleCaptureTest {
                         case "executeScript" -> {
                             String script = String.valueOf(args[0]);
                             if (script.contains("cloneNode(false)")) yield false;
-                            if (script.contains("state.snapshot && state.snapshot.isConnected")) yield true;
-                            if (script.contains("window[key] =")) yield Map.of(
-                                    "documentWidth", 4, "documentHeight", 6,
-                                    "viewportWidth", 4, "viewportHeight", 3,
-                                    "scrollX", 0, "scrollY", scrollY.get(),
-                                    "devicePixelRatio", 1.0, "topLevel", true,
-                                    "contextToken", "test-context");
-                            if (script.contains("querySelectorAll('*')")) yield null;
-                            if (script.contains("state.hidden.length")) { scrollY.set(0); yield true; }
+                            if (script.contains("removeAttribute(marker)")) { scrollY.set(0); yield true; }
+                            if (script.contains("performance.timeOrigin")) yield Map.of(
+                                    "document", "document-1", "address", "http://127.0.0.1/test", "topLevel", true);
                             if (script.contains("style.visibility='hidden'")) { order.add("hide"); yield Map.of("present", true, "visibility", ""); }
                             if (script.contains("t&&t.present")) { order.add("restore"); yield null; }
                             if (script.contains("window.innerWidth")) yield Map.of("width", 1000, "height", 700);
@@ -733,22 +879,21 @@ class FailureBundleCaptureTest {
                         case "executeAsyncScript" -> {
                             String script = String.valueOf(args[0]);
                             Object[] scriptArguments = (Object[]) args[1];
-                            String contextToken = String.valueOf(scriptArguments[0]);
                             if (script.contains("data-test-lens-screenshot-guard")) {
                                 yield Map.of("documentWidth", 4, "documentHeight", 6,
                                         "viewportWidth", 4, "viewportHeight", 3,
                                         "scrollX", 0, "scrollY", scrollY.get(),
                                         "devicePixelRatio", 1.0, "topLevel", true,
-                                        "contextToken", contextToken);
+                                        "document", "document-1");
                             }
                             if (script.contains("window.scrollTo(x, y)")) {
-                                scrollY.set(Math.min(((Number) scriptArguments[2]).intValue(), 3));
+                                scrollY.set(Math.min(((Number) scriptArguments[1]).intValue(), 3));
                             }
                             yield Map.of("documentWidth", 4, "documentHeight", 6,
                                     "viewportWidth", 4, "viewportHeight", 3,
                                     "scrollX", 0, "scrollY", scrollY.get(),
                                     "devicePixelRatio", 1.0, "topLevel", true,
-                                    "contextToken", contextToken);
+                                    "document", "document-1");
                         }
                         case "getCurrentUrl" -> "http://127.0.0.1/test";
                         case "getTitle" -> "Bundle test";

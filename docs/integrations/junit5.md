@@ -154,7 +154,7 @@ If a test starts `lens.network()`, all three Lens finalizers stop its active cap
 
 Use one aligned Selenium runtime across the adapter and application. Select its version from the [Lens release-specific compatibility matrix](../selenium-compatibility.md), then verify a real request/response on the actual local or remote session. Connection availability alone does not certify working capture; mapping or transport failure invalidates network assertions.
 
-For final `FAILED`, the extension waits for the complete failure-bundle pipeline—including reports, HUD cleanup, manifest, and ZIP—before `driver.quit()`. Partial evidence never replaces the test throwable. Configure it through the same `lensOptions(...)`; raw page source and browser console remain opt-in.
+The extension captures the failure screenshots and the page context directly after the failed test or `@BeforeEach` method, before any `@AfterEach` method can sign out or navigate. For final `FAILED`, it waits for the complete failure-bundle pipeline—including reports, HUD cleanup, manifest, and ZIP—before `driver.quit()`. Partial evidence never replaces the test throwable. Configure it through the same `lensOptions(...)`; raw page source and browser console remain opt-in.
 
 The extension propagates `TestLensOptions.redactionPolicy(...)` and `visualRedaction(...)` unchanged to every invocation. Redaction completes during Lens finalization before the extension's single `driver.quit()`; it neither replaces the execution throwable nor changes passed/failed/aborted mapping. Optional page source and console remain best-effort text protection, while configured visual masks protect screenshot pixels.
 # JUnit 5 integration

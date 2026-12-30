@@ -20,7 +20,7 @@ FailureBundleOptions bundle = FailureBundleOptions.builder()
         .build();
 ```
 
-The same mode applies to diagnostic and clean images, whose names remain `failure-diagnostic.png` and `failure-clean.png`. The manifest records requested/completed mode, image dimensions, tile count, and a safe failure reason. A stitching failure remains a collector failure: it cannot replace the original test failure or cause finalization to repeat. See [Screenshots and evidence](screenshots-evidence.md#portable-full-page-capture).
+The same mode applies to diagnostic and clean images, whose names remain `failure-diagnostic.png` and `failure-clean.png`. The manifest records requested/completed mode, image dimensions, tile count, and a safe failure reason. Since 0.7.2 a failed full-page capture is replaced by a viewport image of the same document, or by the first tile of the original page if the browser has left it; the manifest and the report state the cause next to the image. If no such image exists, or a mask failed, the screenshot is reported as missing with its cause. A page that replaced the failed one is never shown: `context.json` then contains `documentReplacedDuringCapture`, and the page source is skipped. A stitching failure remains a collector failure: it cannot replace the original test failure or cause finalization to repeat. See [Screenshots and evidence](screenshots-evidence.md#portable-full-page-capture).
 
 ## Safe defaults and complete capture
 

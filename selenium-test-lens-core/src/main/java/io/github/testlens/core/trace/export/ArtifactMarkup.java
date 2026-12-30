@@ -65,6 +65,10 @@ final class ArtifactMarkup {
         } else if (!entry.linkable()) {
             out.append("<p class=\"tl-artifact-missing\">").append(status(entry)).append("</p>");
         }
+        String note = entry.artifact().statusReason();
+        if (entry.linkable() && !note.isBlank()) {
+            out.append("<p class=\"tl-artifact-missing\"><span class=\"tl-artifact-reason\">").append(escape(note)).append("</span></p>");
+        }
         out.append("<figcaption><strong>").append(escape(name)).append("</strong><span>").append(escape(purpose));
         if (!owner.isEmpty()) out.append(" &middot; ").append(escape(owner));
         String size = sizeLabel(entry.sizeBytes());
@@ -91,7 +95,9 @@ final class ArtifactMarkup {
     static String link(ReportArtifacts.Entry entry) {
         String label = entry.artifact().name();
         if (entry.linkable() && !entry.embedded()) {
-            return "<a href=\"" + escape(entry.href()) + "\">" + escape(label) + "</a>";
+            String note = entry.artifact().statusReason();
+            return "<a href=\"" + escape(entry.href()) + "\">" + escape(label) + "</a>"
+                    + (note.isBlank() ? "" : " <span class=\"tl-artifact-reason\">" + escape(note) + "</span>");
         }
         if (entry.linkable()) return "<span>" + escape(label) + "</span> <span class=\"tl-ev-status captured\">Embedded</span>";
         return "<span>" + escape(label) + "</span> " + status(entry);

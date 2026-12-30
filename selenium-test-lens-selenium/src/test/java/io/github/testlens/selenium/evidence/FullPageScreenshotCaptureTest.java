@@ -297,6 +297,162 @@ class FullPageScreenshotCaptureTest {
         assertTrue(result.message().contains("JavascriptExecutor"));
     }
 
+    @Test
+    void replacedDocumentIsNeverPublishedWhateverTheCaptureWasDoing() {
+        for (ScreenshotCaptureMode mode : ScreenshotCaptureMode.values()) {
+            for (boolean fallback : new boolean[]{false, true}) {
+                StitchDriver driver = new StitchDriver(4, 7, 4, 3, 1.0);
+                driver.interfereAfterScreenshot = 1;
+                driver.interference = () -> driver.document = "document-2";
+
+                ScreenshotCaptureResult result = capture(driver, mode, fallback);
+
+                assertFalse(result.isCaptured());
+                assertTrue(result.message().contains("DOCUMENT_CHANGED"), result.message());
+                assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.CAPTURE_FAILED, result.artifactStatus());
+                assertEquals(1, driver.screenshotCalls, "the new page is not photographed");
+                assertFalse(Files.exists(tempDir.resolve("shot_page.png")));
+            }
+        }
+    }
+
+    @Test
+    void switchedWindowKeepsOnlyTheTileOfTheOriginalPageAndOnlyWhenAFallbackIsAllowed() throws Exception {
+        for (boolean fallback : new boolean[]{false, true}) {
+            StitchDriver driver = new StitchDriver(4, 7, 4, 3, 1.0);
+            driver.interfereAfterScreenshot = 2;
+            driver.interference = () -> { driver.document = "document-2"; driver.window = "window-2"; };
+
+            ScreenshotCaptureResult result = capture(driver, ScreenshotCaptureMode.FULL_PAGE, fallback);
+
+            assertEquals(fallback, result.isCaptured());
+            assertTrue(result.message().contains("BROWSING_CONTEXT_CHANGED"), result.message());
+            assertTrue(result.exception().getMessage().contains("BROWSING_CONTEXT_CHANGED"));
+            assertEquals(2, driver.screenshotCalls, "the other window is not photographed");
+            assertEquals(0, driver.switchCalls, "the capture does not switch windows itself");
+            if (fallback) {
+                assertEquals(ScreenshotCaptureMode.VIEWPORT, result.capturedMode());
+                assertTrue(result.message().contains("only the top of the original page"), result.message());
+                BufferedImage image = ImageIO.read(result.path().toFile());
+                for (int y = 0; y < 3; y++) assertEquals(colorAt(1, y), image.getRGB(1, y));
+            }
+        }
+    }
+
+    @Test
+    void routeChangeInTheSameDocumentIsStatedNextToTheImage() {
+        StitchDriver driver = new StitchDriver(4, 7, 4, 3, 1.0);
+        driver.interfereAfterScreenshot = 1;
+        driver.interference = () -> driver.address = "https://app.test/login?token=secret";
+
+        ScreenshotCaptureResult result = capture(driver, ScreenshotCaptureMode.FULL_PAGE, false);
+
+        assertTrue(result.isCaptured(), result.message());
+        assertTrue(result.message().contains("the address of the page changed during the capture"), result.message());
+        assertFalse(result.message().contains("secret"));
+    }
+
+    @Test
+    void failedFullPageFallsBackToTheConfirmedViewportAndKeepsTheCause() {
+        StitchDriver driver = new StitchDriver(4, 7, 4, 3, 1.0);
+        driver.failScreenshotAt = 2;
+
+        ScreenshotCaptureResult result = capture(driver, ScreenshotCaptureMode.FULL_PAGE, true);
+
+        assertTrue(result.isCaptured(), result.message());
+        assertEquals(ScreenshotCaptureMode.FULL_PAGE, result.requestedMode());
+        assertEquals(ScreenshotCaptureMode.VIEWPORT, result.capturedMode());
+        assertEquals(3, result.height());
+        assertTrue(result.message().contains("shows only the visible part of the page: TILE_CAPTURE_FAILED: tile failure"),
+                result.message());
+        assertTrue(result.exception().getMessage().contains("TILE_CAPTURE_FAILED"));
+        assertEquals(1, driver.restoreCalls);
+        assertFalse(driver.overlaySnapshotActive);
+    }
+
+    @Test
+    void fallbackThatCannotBeTakenKeepsBothCauses() {
+        StitchDriver driver = new StitchDriver(4, 7, 4, 3, 1.0);
+        driver.failScreenshotAt = 1;
+        driver.failEveryScreenshot = true;
+
+        ScreenshotCaptureResult result = capture(driver, ScreenshotCaptureMode.FULL_PAGE, true);
+
+        assertFalse(result.isCaptured());
+        assertTrue(result.message().contains("TILE_CAPTURE_FAILED"), result.message());
+        assertTrue(result.message().contains("the viewport fallback failed: tile failure"), result.message());
+        assertTrue(result.exception().getCause().getMessage().contains("TILE_CAPTURE_FAILED"));
+    }
+
+    @Test
+    void failedMaskNeverLeadsToAFallbackImage() {
+        StitchDriver driver = new StitchDriver(4, 7, 4, 3, 1.0);
+        ScreenshotCaptureResult result = new ScreenshotCapture(driver).capture("page", options(
+                ScreenshotCaptureMode.FULL_PAGE, true).toBuilder()
+                .maskProvider(page -> List.of(new VisualMaskRule(By.id("missing"), VisualMaskMode.SOLID))).build());
+
+        assertFalse(result.isCaptured());
+        assertEquals(io.github.testlens.core.trace.TraceArtifactStatus.REDACTION_FAILED, result.artifactStatus());
+        assertEquals(0, driver.screenshotCalls);
+    }
+
+    @Test
+    void boundServiceRefusesTheNextPageForEveryLaterImage() {
+        StitchDriver driver = new StitchDriver(4, 3, 4, 3, 1.0);
+        ScreenshotCapture bound = new ScreenshotCapture(driver).forCurrentDocument();
+        assertTrue(bound.capture("first", options(ScreenshotCaptureMode.VIEWPORT, false)).isCaptured());
+        assertFalse(bound.documentReplaced());
+
+        driver.document = "document-2";
+
+        assertTrue(bound.documentReplaced());
+        ScreenshotCaptureResult second = bound.capture("second", options(ScreenshotCaptureMode.VIEWPORT, false));
+        assertFalse(second.isCaptured());
+        assertTrue(second.message().contains("DOCUMENT_CHANGED"), second.message());
+        assertEquals(1, driver.screenshotCalls);
+    }
+
+    @Test
+    void capturesOfOneDriverTakeTurns() throws Exception {
+        StitchDriver driver = new StitchDriver(4, 7, 4, 3, 1.0);
+        java.util.concurrent.CountDownLatch secondStarted = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicReference<Thread> second = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.FutureTask<ScreenshotCaptureResult> parallel = new java.util.concurrent.FutureTask<>(() -> {
+            secondStarted.countDown();
+            return new ScreenshotCapture(driver).capture("second", options(ScreenshotCaptureMode.FULL_PAGE, false));
+        });
+        driver.interfereAfterScreenshot = 1;
+        driver.interference = () -> {
+            second.set(new Thread(parallel));
+            second.get().start();
+            try {
+                secondStarted.await();
+                // The other capture has to reach the lock and stay there; no fixed delay is involved.
+                long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+                while (second.get().getState() != Thread.State.WAITING && System.nanoTime() < deadline) Thread.onSpinWait();
+            } catch (InterruptedException interrupted) { throw new IllegalStateException(interrupted); }
+            assertEquals(Thread.State.WAITING, second.get().getState());
+            assertEquals(1, driver.guardInstallCalls, "the second capture has not touched the page");
+        };
+
+        ScreenshotCaptureResult first = new ScreenshotCapture(driver).capture("first", options(ScreenshotCaptureMode.FULL_PAGE, false));
+
+        assertTrue(first.isCaptured(), first.message());
+        ScreenshotCaptureResult other = parallel.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(other.isCaptured(), other.message());
+        assertEquals(first.height(), other.height());
+        assertEquals(2, driver.restoreCalls);
+    }
+
+    private ScreenshotCaptureOptions options(ScreenshotCaptureMode mode, boolean fallback) {
+        return ScreenshotCaptureOptions.builder().outputDirectory(tempDir).fileNamePrefix("shot").includeTimestamp(false)
+                .captureMode(mode).viewportFallback(fallback).build();
+    }
+
+    private ScreenshotCaptureResult capture(StitchDriver driver, ScreenshotCaptureMode mode, boolean fallback) {
+        return new ScreenshotCapture(driver).capture("page", options(mode, fallback));
+    }
+
     private ScreenshotCaptureResult capture(StitchDriver driver, UiTestLensSession session,
                                             long maxPixels, int maxTiles) {
         return new ScreenshotCapture(driver).capture("page", ScreenshotCaptureOptions.builder()
@@ -325,10 +481,16 @@ class FullPageScreenshotCaptureTest {
         boolean guardActive;
         boolean overlaySnapshotActive;
         int failScreenshotAt;
+        boolean failEveryScreenshot;
         int screenshotCalls, screenshotsThisAttempt, restoreCalls, hideCalls, switchCalls, guardInstallCalls, clampedScrolls;
         int overlaySnapshotInstallCalls, overlaySnapshotRestoreCalls;
         long savedScrollX, savedScrollY;
-        String activeContextToken = "";
+        String document = "document-1";
+        String address = "https://app.test/orders";
+        String window = "window-1";
+        /** Runs after the given image was taken, like a page or another thread that acts during the capture. */
+        int interfereAfterScreenshot;
+        Runnable interference = () -> { };
 
         StitchDriver(long documentWidth, long documentHeight, long viewportWidth, long viewportHeight, double scale) {
             this(documentWidth, documentHeight, viewportWidth, viewportHeight, scale, scale);
@@ -347,17 +509,17 @@ class FullPageScreenshotCaptureTest {
                 overlaySnapshotActive = true;
                 return true;
             }
-            if (script.contains("state.snapshot && state.snapshot.isConnected")) {
+            if (script.contains("'data-test-lens-capture-visibility';")) {
                 overlaySnapshotRestoreCalls++;
                 overlaySnapshotActive = false;
                 return true;
             }
-            if (script.contains("querySelectorAll")) { hideCalls++; return null; }
-            if (script.contains("state.hidden.length")) {
+            if (script.contains("'sticky'")) { hideCalls++; return identity(); }
+            if (script.startsWith("return {document:")) return identity();
+            if (script.contains("removeAttribute(marker)")) {
                 restoreCalls++;
                 if (failRestore) throw new IllegalStateException("restore failure");
                 guardActive = false;
-                activeContextToken = "";
                 scrollX = savedScrollX; scrollY = savedScrollY; return true;
             }
             throw new AssertionError("Unexpected script");
@@ -370,12 +532,11 @@ class FullPageScreenshotCaptureTest {
                 guardInstallCalls++;
                 guardActive = true;
                 screenshotsThisAttempt = 0;
-                activeContextToken = String.valueOf(args[0]);
                 return geometry();
             }
             if (!script.contains("window.scrollTo(x, y)")) return geometry();
-            long requestedX = ((Number) args[1]).longValue();
-            long requestedY = ((Number) args[2]).longValue();
+            long requestedX = ((Number) args[0]).longValue();
+            long requestedY = ((Number) args[1]).longValue();
             if (requestedY > 0) {
                 if (positiveScrolls < heightsAfterPositiveScroll.size()) {
                     documentHeight = heightsAfterPositiveScroll.get(positiveScrolls);
@@ -400,13 +561,14 @@ class FullPageScreenshotCaptureTest {
         }
 
         @Override public <X> X getScreenshotAs(OutputType<X> target) {
-            assertTrue(guardInstallCalls == 0 || guardActive,
+            // After the restoration only the viewport fallback takes another image.
+            assertTrue(guardInstallCalls == restoreCalls || guardActive,
                     "every full-page tile must be captured while the screenshot guard is active");
-            assertTrue(guardInstallCalls == 0 || overlaySnapshotActive,
+            assertTrue(overlaySnapshotInstallCalls == overlaySnapshotRestoreCalls || overlaySnapshotActive,
                     "every full-page tile must use the one frozen overlay snapshot");
             screenshotCalls++;
             screenshotsThisAttempt++;
-            if (failScreenshotAt == screenshotCalls) throw new IllegalStateException("tile failure");
+            if (failEveryScreenshot || failScreenshotAt == screenshotCalls) throw new IllegalStateException("tile failure");
             int width = (int) Math.round(viewportWidth * scaleX);
             int height = (int) Math.round(viewportHeight * scaleY);
             if (changeScale && screenshotsThisAttempt > 1) width++;
@@ -416,6 +578,7 @@ class FullPageScreenshotCaptureTest {
                 int cssY = (int) Math.min(documentHeight - 1, scrollY + Math.floor(py / scaleY));
                 tile.setRGB(px, py, colorAt(cssX, cssY));
             }
+            if (interfereAfterScreenshot == screenshotCalls) interference.run();
             try {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 ImageIO.write(tile, "png", out);
@@ -429,9 +592,15 @@ class FullPageScreenshotCaptureTest {
             value.put("viewportWidth", viewportWidth); value.put("viewportHeight", viewportHeight);
             value.put("scrollX", scrollX); value.put("scrollY", scrollY);
             value.put("devicePixelRatio", 1.0); value.put("topLevel", topLevel);
-            value.put("contextToken", activeContextToken);
+            value.putAll(identity());
             return value;
         }
+
+        private Map<String, Object> identity() {
+            return new LinkedHashMap<>(Map.of("document", document, "address", address, "topLevel", topLevel));
+        }
+
+        @Override public String getWindowHandle() { return window; }
 
         @Override public TargetLocator switchTo() { switchCalls++; return super.switchTo(); }
     }

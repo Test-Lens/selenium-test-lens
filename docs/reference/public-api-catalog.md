@@ -7,7 +7,7 @@ search:
 
 This generated catalog is the optional binary-surface reference for every published public type, constructor, method, and field. Start with [Capabilities](../capabilities.md) and the functional navigation for behavior, workflows, and examples. Internal-style types appear only because Java consumers can currently access them.
 
-Inventory: **834 public types** and **6004 public callable methods/constructors** (including public nested types and compiler-generated record/enum members).
+Inventory: **835 public types** and **6019 public callable methods/constructors** (including public nested types and compiler-generated record/enum members).
 
 Classifications: USER_API is the normal consumer path; ADVANCED_API is supported specialized functionality; LOW_LEVEL_API exposes legacy lower abstractions; INTERNAL_STYLE_PUBLIC is the legacy binary-public implementation surface; TOOLING and INTERNAL are published implementation surfaces without a compatibility promise.
 
@@ -247,6 +247,7 @@ Signature details are split by published artifact and Java package to keep indiv
 | io.github.testlens.selenium.evidence.VideoEvidenceSource | io.github.testlens.selenium.evidence | ADVANCED_API | enum | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-evidence.md#io-github-testlens-selenium-evidence-videoevidencesource) |
 | io.github.testlens.selenium.evidence.VideoEvidenceStatus | io.github.testlens.selenium.evidence | ADVANCED_API | enum | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-evidence.md#io-github-testlens-selenium-evidence-videoevidencestatus) |
 | io.github.testlens.selenium.evidence.VisualMaskMode | io.github.testlens.selenium.evidence | USER_API | enum | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-evidence.md#io-github-testlens-selenium-evidence-visualmaskmode) |
+| io.github.testlens.selenium.evidence.VisualMaskProvider | io.github.testlens.selenium.evidence | USER_API | interface | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-evidence.md#io-github-testlens-selenium-evidence-visualmaskprovider) |
 | io.github.testlens.selenium.evidence.VisualMaskRule | io.github.testlens.selenium.evidence | USER_API | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-evidence.md#io-github-testlens-selenium-evidence-visualmaskrule) |
 | io.github.testlens.selenium.evidence.VisualRedactionFailurePolicy | io.github.testlens.selenium.evidence | USER_API | enum | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-evidence.md#io-github-testlens-selenium-evidence-visualredactionfailurepolicy) |
 | io.github.testlens.selenium.evidence.VisualRedactionOptions$Builder | io.github.testlens.selenium.evidence | USER_API | class | [signatures](public-api/selenium-test-lens-selenium-io-github-testlens-selenium-evidence.md#io-github-testlens-selenium-evidence-visualredactionoptions-builder) |

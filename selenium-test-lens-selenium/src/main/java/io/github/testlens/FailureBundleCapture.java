@@ -14,6 +14,7 @@ import io.github.testlens.selenium.evidence.FailureBundleOptions;
 import io.github.testlens.selenium.evidence.ScreenshotCapture;
 import io.github.testlens.selenium.evidence.ScreenshotCaptureOptions;
 import io.github.testlens.selenium.evidence.ScreenshotCaptureResult;
+import io.github.testlens.selenium.evidence.VisualMaskProvider;
 import io.github.testlens.selenium.network.NetworkDiagnostics;
 import io.github.testlens.selenium.network.NetworkEvent;
 import io.github.testlens.selenium.network.NetworkEventType;
@@ -68,9 +69,12 @@ final class FailureBundleCapture {
     private final Instant capturedAt = Instant.now();
     private final Map<String, Component> components = new TreeMap<>();
     private final List<Throwable> failures = new ArrayList<>();
+    private final List<VisualMaskProvider> maskProviders;
+    private ScreenshotCapture failedDocument;
 
     FailureBundleCapture(WebDriver driver, JsOverlayDebug delegate, UiTestLensSession session,
-                         TestLensOptions lensOptions, Path sessionDirectory) {
+                         TestLensOptions lensOptions, Path sessionDirectory, List<VisualMaskProvider> maskProviders) {
+        this.maskProviders = List.copyOf(maskProviders);
         this.driver = driver;
         this.delegate = delegate;
         this.session = session;
@@ -143,15 +147,23 @@ final class FailureBundleCapture {
         }
     }
 
+    /** Collects what describes the page of the screenshots, so it has to be read together with them. */
+    void captureBrowserState() {
+        if (options.context()) runCollector("context", this::captureContext); else skipped("context");
+        if (options.runtimeMetadata()) runCollector("runtime", this::captureRuntime); else skipped("runtime");
+        if (options.browserConsole()) runCollector("browserConsole", this::captureConsole); else skippedSensitive("browserConsole");
+        if (!options.pageSource()) skippedSensitive("pageSource");
+        else if (pageReplaced()) component("pageSource", "SKIPPED", null, null,
+                "The page was replaced during the capture; its source would not belong to the failure");
+        else runCollector("pageSource", this::capturePageSource);
+    }
+
+    /** Collects what the Test Lens session knows; no browser access is needed. */
     void captureRemaining(Throwable failure, boolean policyFailure) {
         runCollector("failure", () -> captureFailure(failure, policyFailure));
-        if (options.context()) runCollector("context", this::captureContext); else skipped("context");
         if (options.diagnostics()) runCollector("diagnostics", this::captureDiagnostics); else skipped("diagnostics");
-        if (options.runtimeMetadata()) runCollector("runtime", this::captureRuntime); else skipped("runtime");
         if (options.configurationSnapshot()) runCollector("configuration", this::captureConfiguration); else skipped("configuration");
         if (options.networkSummary()) runCollector("networkSummary", this::captureNetwork); else skipped("networkSummary");
-        if (options.browserConsole()) runCollector("browserConsole", this::captureConsole); else skippedSensitive("browserConsole");
-        if (options.pageSource()) runCollector("pageSource", this::capturePageSource); else skippedSensitive("pageSource");
     }
 
     void complete(Path trace, Path html) {
@@ -259,17 +271,21 @@ final class FailureBundleCapture {
 
     private Path captureScreenshot(String componentName, Path destination, boolean attach) {
         String label = componentName.equals("diagnosticScreenshot") ? "diagnostic" : "clean";
-        ScreenshotCaptureOptions screenshotOptions = ScreenshotCaptureOptions.builder()
+        ScreenshotCaptureOptions.Builder screenshotOptions = ScreenshotCaptureOptions.builder()
                 .outputDirectory(destination.getParent())
                 .fileNamePrefix("failure")
                 .includeTimestamp(false)
                 .overwriteExisting(true)
                 .attachToSession(false)
                 .captureMode(options.screenshotCaptureMode())
-                .build();
+                .viewportFallback(true);
+        maskProviders.forEach(screenshotOptions::maskProvider);
         long captureStartedNanos = System.nanoTime();
-        ScreenshotCaptureResult result = new ScreenshotCapture(driver, lensOptions.visualRedaction())
-                .capture(label, screenshotOptions, null);
+        // Both images belong to the document that was open for the first one, or are reported as missing.
+        if (failedDocument == null) {
+            failedDocument = new ScreenshotCapture(driver, lensOptions.visualRedaction()).forCurrentDocument();
+        }
+        ScreenshotCaptureResult result = failedDocument.capture(label, screenshotOptions.build(), null);
         long durationMillis = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
                 Math.max(0L, System.nanoTime() - captureStartedNanos));
         Map<String, String> details = new LinkedHashMap<>();
@@ -279,12 +295,12 @@ final class FailureBundleCapture {
         details.put("height", String.valueOf(result.height()));
         details.put("tileCount", String.valueOf(result.tileCount()));
         details.put("durationMs", String.valueOf(durationMillis));
-        if (!result.isCaptured()
-                && (result.message().contains("maxPixelCount") || result.message().contains("maxTileCount"))) {
+        if (result.message().contains("maxPixelCount") || result.message().contains("maxTileCount")) {
             details.put("limitReason", result.message());
         }
+        // Also set for a viewport image that replaces a failed full-page capture.
+        if (result.exception() != null) failures.add(result.exception());
         if (!result.isCaptured()) {
-            if (result.exception() != null) failures.add(result.exception());
             component(componentName, result.status().name(), null, "image/png", result.message(), details);
             absent(componentName, result.artifactStatus(), result.artifactStatus() == TraceArtifactStatus.WRITE_FAILED
                     ? "The screenshot file could not be written" + failureType(result.exception()) : result.message());
@@ -305,19 +321,25 @@ final class FailureBundleCapture {
                 return null;
             }
         }
+        // An incomplete best-effort mask is part of the evidence, so the bundle and the report have to state it.
+        String notice = result.message().contains("warning(s)") ? result.message() : "";
         if (attach) session.attachArtifact(TraceArtifact.screenshot(
                 componentName.equals("diagnosticScreenshot") ? "Failure diagnostic" : "Failure clean",
                 capturedPath)
+                .withStatus(TraceArtifactStatus.CAPTURED, notice)
                 .withMetadata(TraceArtifact.PURPOSE, purpose(componentName))
                 .withMetadata("capturedAt", result.capturedAt().toString())
                 .withMetadata("captureMode", result.capturedMode().name())
+                .withMetadata("requestedMode", result.requestedMode().name())
                 .withMetadata("width", String.valueOf(result.width()))
                 .withMetadata("height", String.valueOf(result.height()))
                 .withMetadata("tileCount", String.valueOf(result.tileCount()))
                 .withMetadata("durationMs", String.valueOf(durationMillis)));
-        component(componentName, "CAPTURED", relative(capturedPath), "image/png", "", details);
+        component(componentName, "CAPTURED", relative(capturedPath), "image/png", notice, details);
         return capturedPath;
     }
+
+    private boolean pageReplaced() { return failedDocument != null && failedDocument.documentReplaced(); }
 
     private static String purpose(String componentName) {
         return componentName.equals("diagnosticScreenshot") ? "failure-diagnostic" : "failure-clean";
@@ -386,6 +408,7 @@ final class FailureBundleCapture {
         Map<String, Object> data = orderedMap();
         data.put("currentUrl", probe(driver::getCurrentUrl));
         data.put("title", probe(driver::getTitle));
+        if (pageReplaced()) data.put("documentReplacedDuringCapture", true);
         data.put("currentWindowHandle", probe(driver::getWindowHandle));
         data.put("windowHandles", probe(() -> {
             Set<String> handles = driver.getWindowHandles();
@@ -468,6 +491,7 @@ final class FailureBundleCapture {
         data.put("visualRedactionEnabled", lensOptions.visualRedaction().hasMasks());
         data.put("automaticPasswordMasking", lensOptions.visualRedaction().maskPasswordInputs());
         data.put("visualMaskRuleCount", lensOptions.visualRedaction().rules().size());
+        data.put("visualMaskProviderCount", maskProviders.size());
         data.put("visualRedactionFailurePolicy", lensOptions.visualRedaction().failurePolicy().name());
         writeJsonComponent("configuration", "configuration.json", data);
     }

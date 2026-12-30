@@ -362,6 +362,8 @@ public io.github.testlens.selenium.network.NetworkDiagnostics network()
 public io.github.testlens.selenium.auth.AuthStateManager authState()
 public io.github.testlens.TestLensFinalizationResult finishPassed()
 public io.github.testlens.TestLensFinalizationResult finishFailed(java.lang.Throwable)
+public void captureFailureEvidence()
+public void captureFailureEvidence(io.github.testlens.selenium.evidence.VisualMaskProvider)
 public io.github.testlens.TestLensFinalizationResult finishSkipped(java.lang.String)
 ```
 
@@ -433,6 +435,7 @@ public io.github.testlens.TestLensOptions$Builder hud(io.github.testlens.hud.Hud
 public io.github.testlens.TestLensOptions$Builder highlights(io.github.testlens.HighlightOptions)
 public io.github.testlens.TestLensOptions$Builder highlight(io.github.testlens.HighlightOptions)
 public io.github.testlens.TestLensOptions$Builder visualRedaction(io.github.testlens.selenium.evidence.VisualRedactionOptions)
+public io.github.testlens.TestLensOptions$Builder maskProvider(io.github.testlens.selenium.evidence.VisualMaskProvider)
 public io.github.testlens.TestLensOptions$Builder pageHealth(io.github.testlens.selenium.health.PageHealthOptions)
 public io.github.testlens.TestLensOptions build()
 ```
@@ -463,6 +466,7 @@ public io.github.testlens.hud.HudOptions hud()
 public io.github.testlens.HighlightOptions highlights()
 public io.github.testlens.HighlightOptions highlight()
 public io.github.testlens.selenium.evidence.VisualRedactionOptions visualRedaction()
+public java.util.List<io.github.testlens.selenium.evidence.VisualMaskProvider> maskProviders()
 public io.github.testlens.selenium.health.PageHealthOptions pageHealth()
 ```
 
