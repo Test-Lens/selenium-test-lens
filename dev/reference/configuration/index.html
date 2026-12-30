@@ -94,11 +94,11 @@
     <meta name="robots" content="noindex,follow">
   
   
-    <meta name="test-lens-integration-target" content="0.7.1">
+    <meta name="test-lens-integration-target" content="0.7.2">
     <meta name="test-lens-docs-public-root" content="https://test-lens.github.io/selenium-test-lens/">
     <meta name="test-lens-docs-source-kind" content="development">
     <meta name="test-lens-docs-release-status" content="published">
-    <meta name="test-lens-docs-source-revision" content="12c23e8eb4014cba9f2ee17165d3d32cc621a08f">
+    <meta name="test-lens-docs-source-revision" content="bd8d027dd97d551e18a5b6e5a620285ccfee644f">
   
 
   </head>
@@ -170,7 +170,7 @@
   </script>
   
     
-      Documentation source for <strong>0.7.1</strong>.
+      Documentation source for <strong>0.7.2</strong>.
     
     <a href="https://test-lens.github.io/selenium-test-lens/latest/">Read the latest versioned documentation.</a>
   
@@ -483,7 +483,7 @@
     
     
       <li class="md-tabs__item">
-        <a href="../../whats-new-0.7.1/" class="md-tabs__link">
+        <a href="../../whats-new-0.7.2/" class="md-tabs__link">
           
   
   
@@ -2522,6 +2522,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../integrations/testng-manual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    TestNG without the adapter
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../integrations/allure/" class="md-nav__link">
         
   
@@ -2637,6 +2665,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../migrating-0.7.1-to-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From 0.7.1 to 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../migrating-0.7.0-to-0.7.1/" class="md-nav__link">
         
   
@@ -2716,6 +2772,34 @@
 
           </label>
           <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../whats-new-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    What's new in 0.7.2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
             
               
                 
@@ -3783,6 +3867,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../../maintainers/production-release-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0.7.2 production release
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../maintainers/release-notes-0.7.2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    0.7.2 GitHub release notes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../maintainers/production-release-0.7.1/" class="md-nav__link">
         
   
@@ -4651,7 +4791,7 @@
   
   
     <li class="md-nav__item">
-      <a href="https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.1" class="md-nav__link">
+      <a href="https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.2" class="md-nav__link">
         
   
   
@@ -4679,7 +4819,7 @@
   
   
     <li class="md-nav__item">
-      <a href="https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.7.1/" class="md-nav__link">
+      <a href="https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.7.2/" class="md-nav__link">
         
   
   
@@ -5126,6 +5266,12 @@ and fully functional. These overrides deliberately reduce FAST's performance ben
 <td><code>VisualRedactionOptions</code></td>
 <td>password-safe defaults</td>
 <td>Configures temporary browser-side masks for screenshot pixels.</td>
+</tr>
+<tr>
+<td><code>maskProvider(value)</code></td>
+<td><code>VisualMaskProvider</code></td>
+<td>none</td>
+<td>Since 0.7.2. Adds masks that are determined when a screenshot is taken, independently of <code>visualRedaction</code>; providers accumulate and are read with <code>maskProviders()</code>.</td>
 </tr>
 <tr>
 <td><code>redactionPolicy(value)</code></td>
@@ -5631,6 +5777,16 @@ durations.</p>
 <td>empty</td>
 <td>Since 0.7.1. Step or operation the screenshot belongs to; reports show it there.</td>
 </tr>
+<tr>
+<td><code>maskProvider(VisualMaskProvider)</code></td>
+<td>none</td>
+<td>Since 0.7.2. Adds masks for this screenshot to those of the Lens; providers accumulate.</td>
+</tr>
+<tr>
+<td><code>viewportFallback(boolean)</code></td>
+<td>false</td>
+<td>Since 0.7.2. Allows a viewport image of the same document when <code>FULL_PAGE</code> fails. Failure bundles always allow it.</td>
+</tr>
 </tbody>
 </table>
 <p><code>FailureBundleOptions.screenshotCaptureMode(...)</code> selects the same mode for diagnostic and clean failure screenshots; its default is also <code>VIEWPORT</code>.</p>
@@ -5828,7 +5984,7 @@ durations.</p>
     
       
       
-      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.tracking", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate", "content.action.edit", "toc.follow"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"current": "0.7.1", "default": "latest", "is_dev": true, "is_snapshot": false, "provider": "mike", "stable_url": "https://test-lens.github.io/selenium-test-lens/latest/"}}</script>
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.sections", "navigation.top", "navigation.tracking", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy", "content.code.annotate", "content.action.edit", "toc.follow"], "search": "../../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"current": "0.7.2", "default": "latest", "is_dev": true, "is_snapshot": false, "provider": "mike", "stable_url": "https://test-lens.github.io/selenium-test-lens/latest/"}}</script>
     
     
       <script src="../../assets/javascripts/bundle.d7400e89.min.js"></script>
