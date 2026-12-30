@@ -448,7 +448,7 @@ public final class TestLens {
                 if (masks != null) failureMasks = masks;
                 try {
                     failureEvidence = captureEvidence(session, sessionOutputDirectory(session));
-                } catch (RuntimeException unavailable) {
+                } catch (RuntimeException | Error unavailable) {
                     // The finalizer captures again and reports what is wrong; the test failure stays the failure.
                     failureEvidence = null;
                 }

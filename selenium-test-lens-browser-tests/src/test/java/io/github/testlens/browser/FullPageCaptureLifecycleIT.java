@@ -119,6 +119,27 @@ class FullPageCaptureLifecycleIT {
             openApplication();
             assertNoOtherPage(failWith(interfering(moment, () -> browser.get(url("/403")))), moment, "DOCUMENT_CHANGED");
             assertEquals("403 Varnish Cache Server", browser.getTitle());
+            assertEquals("0|0", script("return Math.round(scrollY) + '|' + document.adoptedStyleSheets.length"),
+                    "the new page is left alone");
+        }
+    }
+
+    /** An image taken in a frame shows the page around it, where the masks were not looked up. */
+    @Test
+    void captureInsideAFrameNeverShowsTheUnmaskedPageAroundIt() throws Exception {
+        for (ScreenshotCaptureMode mode : ScreenshotCaptureMode.values()) {
+            openApplication();
+            browser.switchTo().frame("frame");
+            TestLensFinalizationResult result = failWith(browser, mode);
+            for (TraceArtifact shot : screenshots(result)) {
+                assertTrue(shot.statusReason().contains(mode == ScreenshotCaptureMode.FULL_PAGE
+                        ? "top-level browsing context" : "switch to the default content first"), shot.statusReason());
+            }
+            try (Stream<Path> files = Files.walk(result.outputDirectory())) {
+                assertEquals(0, files.filter(path -> path.toString().endsWith(".png")).count());
+            }
+            browser.switchTo().defaultContent();
+            assertEquals(0, count(ImageIO.read(failWith(browser, mode).failureScreenshot().toFile()), PERSONAL_DATA));
         }
     }
 
@@ -220,11 +241,13 @@ class FullPageCaptureLifecycleIT {
         assertPageRestored(60);
     }
 
-    private TestLensFinalizationResult failWith(WebDriver driver) {
+    private TestLensFinalizationResult failWith(WebDriver driver) { return failWith(driver, ScreenshotCaptureMode.FULL_PAGE); }
+
+    private TestLensFinalizationResult failWith(WebDriver driver, ScreenshotCaptureMode mode) {
         TestLens lens = TestLens.attach(driver, TestLensOptions.builder().outputRoot(root)
                 .maskProvider(page -> List.of(VisualMaskRule.ifPresent(By.id("customer"), VisualMaskMode.SOLID)))
                 .failureBundleOptions(FailureBundleOptions.builder()
-                        .screenshotCaptureMode(ScreenshotCaptureMode.FULL_PAGE).build()).build());
+                        .screenshotCaptureMode(mode).build()).build());
         lens.startSession("full page");
         return lens.finishFailed(testFailure);
     }

@@ -15,6 +15,8 @@ import java.util.List;
  * <p>Supplied masks are always fail-closed, also with {@link VisualRedactionFailurePolicy#BEST_EFFORT}: when the
  * provider throws or returns {@code null}, or one of its masks cannot be applied, no image is written and the
  * screenshot is recorded with the reason. Use {@link VisualMaskRule#ifPresent} for content that a page may not have.
+ * A screenshot also shows the page around the current frame, where masks are not looked up; while the driver is in a
+ * frame, no image is written. Switch to the default content first.
  *
  * <pre>{@code
  * VisualMaskProvider customerData = driver -> List.of(

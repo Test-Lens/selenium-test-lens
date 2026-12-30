@@ -295,6 +295,12 @@ class VisualRedactionCaptureTest {
         Map<VisualMaskProvider, String> expected = new java.util.LinkedHashMap<>();
         expected.put(missing, "dynamic mask #1 (xpath): no element matched on the current page");
         expected.put(throwing, "mask provider #1: threw IllegalStateException");
+        expected.put(current -> { throw new NoClassDefFoundError("customer jan@example.test"); },
+                "mask provider #1: threw NoClassDefFoundError");
+        expected.put(current -> new java.util.AbstractList<>() {
+            @Override public VisualMaskRule get(int index) { throw new IllegalStateException("customer jan@example.test"); }
+            @Override public int size() { return 1; }
+        }, "mask provider #1: threw IllegalStateException");
         expected.put(current -> null, "mask provider #1: returned null instead of a list");
         expected.put(current -> java.util.Collections.singletonList(null), "mask provider #1: returned a null mask");
         for (VisualRedactionFailurePolicy policy : VisualRedactionFailurePolicy.values()) {

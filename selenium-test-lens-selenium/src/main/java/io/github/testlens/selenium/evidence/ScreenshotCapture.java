@@ -174,6 +174,8 @@ public final class ScreenshotCapture {
             TraceArtifact artifact = null;
             List<String> warnings = new ArrayList<>(masks.warnings());
             warnings.addAll(captured.warnings());
+            if (document.uncertain()) warnings.add("the browser could not confirm which page was open when the capture "
+                    + "began, so the image can show a later page");
             if (document.addressChanged()) warnings.add("the address of the page changed during the capture without a "
                     + "new document, so the image can show a later view of the application");
             String message = warnings.isEmpty() ? "Screenshot captured"
@@ -203,7 +205,7 @@ public final class ScreenshotCapture {
         } catch (UnsupportedContextException unsupported) {
             return unavailable(session, effective, TraceArtifactStatus.CAPTURE_FAILED,
                     ScreenshotCaptureResult.skipped(effectiveName, unsupported.getMessage(), requestedMode));
-        } catch (IOException | RuntimeException failure) {
+        } catch (IOException | RuntimeException | OutOfMemoryError failure) {
             // A screenshot whose required masking failed is never published, whatever else went wrong.
             TraceArtifactStatus status = redactionFailure(failure) ? TraceArtifactStatus.REDACTION_FAILED : phase;
             return unavailable(session, effective, status, ScreenshotCaptureResult.failed(effectiveName, destination,
@@ -271,6 +273,7 @@ public final class ScreenshotCapture {
     /** Masks and photographs the visible part, then confirms that the image shows the expected document. */
     private static CaptureData captureViewport(TakesScreenshot screenshots, VisualRedactionController masks,
                                                CapturedDocument document, boolean confirmationRequired) throws IOException {
+        if (document.insideFrame()) masks.insideFrame();
         masks.apply();
         File source = screenshots.getScreenshotAs(OutputType.FILE);
         if (source == null) throw new IOException("Screenshot file is unavailable");
@@ -291,7 +294,8 @@ public final class ScreenshotCapture {
     /**
      * Takes the full-page image or, when that was allowed, a smaller image of the same document: the viewport with newly
      * resolved and verified masks while the document is open, otherwise the first tile, if the browser had confirmed
-     * that it shows the original document. A failed mask in the original document never leads to a fallback.
+     * that it shows the original document. A failed mask in the original document never leads to a fallback, and neither
+     * does a capture inside a frame, because the masks of the page around it are not looked up.
      */
     private CaptureData captureFullPage(TakesScreenshot screenshots, ScreenshotCaptureOptions options,
                                         VisualRedactionController masks, CapturedDocument document) throws IOException {
@@ -301,7 +305,8 @@ public final class ScreenshotCapture {
         } catch (IOException | RuntimeException failure) {
             boolean replaced = failure instanceof CapturedDocument.DocumentChangedException
                     || document.state() == CapturedDocument.State.REPLACED;
-            if (!options.viewportFallback() || failure instanceof VisualRedactionException && !replaced) throw failure;
+            if (!options.viewportFallback() || failure instanceof UnsupportedContextException
+                    || failure instanceof VisualRedactionException && !replaced) throw failure;
             LOGGER.log(Level.FINE, "Full-page screenshot falls back to a smaller image", failure);
             RuntimeException left = failure instanceof CapturedDocument.DocumentChangedException changed ? changed
                     : replaced ? document.replaced("during the full-page capture", failure) : null;
@@ -492,6 +497,8 @@ public final class ScreenshotCapture {
     private static PageSnapshot snapshotAndPrepare(JavascriptExecutor js, String key, CapturedDocument document) {
         Object result = js.executeAsyncScript("""
                 const key = arguments[0], done = arguments[arguments.length - 1];
+                const identity = {document: DOCUMENT_IDENTITY, address: location.href};
+                if (arguments[1] && identity.document !== arguments[1]) { done(identity); return; }
                 const root = document.documentElement;
                 const css = `
                   *, *::before, *::after {
@@ -526,7 +533,7 @@ public final class ScreenshotCapture {
                     devicePixelRatio: window.devicePixelRatio, topLevel: window.top === window,
                     document: DOCUMENT_IDENTITY, address: location.href});
                 }));
-                """.replace("DOCUMENT_IDENTITY", CapturedDocument.IDENTITY), key);
+                """.replace("DOCUMENT_IDENTITY", CapturedDocument.IDENTITY), key, document.identity());
         return pageSnapshot(result, document, "while the full-page capture was being prepared");
     }
 
@@ -534,6 +541,8 @@ public final class ScreenshotCapture {
         Object result = js.executeAsyncScript("""
                 const x = arguments[0], y = arguments[1];
                 const done = arguments[arguments.length - 1];
+                const identity = {document: DOCUMENT_IDENTITY, address: location.href};
+                if (identity.document !== arguments[2]) { done(identity); return; }
                 window.scrollTo(x, y);
                 requestAnimationFrame(() => requestAnimationFrame(() => {
                   const root = document.documentElement, body = document.body;
@@ -547,7 +556,7 @@ public final class ScreenshotCapture {
                     document: DOCUMENT_IDENTITY, address: location.href};
                   done(result);
                 }));
-                """.replace("DOCUMENT_IDENTITY", CapturedDocument.IDENTITY), x, y);
+                """.replace("DOCUMENT_IDENTITY", CapturedDocument.IDENTITY), x, y, document.identity());
         return pageSnapshot(result, document, "between two tiles of the full-page capture");
     }
 
@@ -601,14 +610,14 @@ public final class ScreenshotCapture {
 
     /**
      * Removes everything the capture changed in the page. The list in {@code window} only adds elements the page has
-     * detached meanwhile; markers in the document find the rest without it. Another document has nothing to restore.
+     * detached meanwhile; markers in the document find the rest without it. The key is unique, so this is safe in any
+     * document; only the scroll position belongs to the original one.
      */
     private static void restore(JavascriptExecutor js, String key, CapturedDocument document, PageSnapshot original,
                                 Throwable primary) {
         try {
             Object restored = js.executeScript("""
                     const key = arguments[0], x = arguments[2], y = arguments[3];
-                    if (arguments[1] && DOCUMENT_IDENTITY !== arguments[1]) return true;
                     const marker = 'data-test-lens-capture-hidden';
                     const hidden = new Set([...(Array.isArray(window[key]) ? window[key] : []),
                       ...document.querySelectorAll(`[${marker}^="${key}|"]`)]);
@@ -625,7 +634,7 @@ public final class ScreenshotCapture {
                         ![...sheet.cssRules].some(rule => rule.selectorText === guard));
                     }
                     document.querySelectorAll(`style[data-test-lens-screenshot-guard="${key}"]`).forEach(node => node.remove());
-                    if (x !== null) window.scrollTo(x, y);
+                    if (x !== null && DOCUMENT_IDENTITY === arguments[1]) window.scrollTo(x, y);
                     delete window[key];
                     return !document.querySelector(`[${marker}^="${key}|"]`);
                     """.replace("DOCUMENT_IDENTITY", CapturedDocument.IDENTITY), key, document.identity(),

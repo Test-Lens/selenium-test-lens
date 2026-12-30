@@ -12,8 +12,10 @@ import java.util.Map;
  * every navigation, reload, tab and frame has its own, and page scripts can neither lose nor change it.
  */
 final class CapturedDocument {
-    /** Script expression with the identity of the current document. */
-    static final String IDENTITY = "String(performance.timeOrigin || performance.timing.navigationStart)";
+    private static final String NO_IDENTITY = "unknown";
+    /** Script expression with the identity of the current document. A page can replace {@code performance}. */
+    static final String IDENTITY = "String(performance.timeOrigin || (performance.timing || {}).navigationStart || '"
+            + NO_IDENTITY + "')";
     private static final String READ = "return {document: " + IDENTITY
             + ", address: location.href, topLevel: window.top === window};";
 
@@ -25,11 +27,18 @@ final class CapturedDocument {
     private String address = "";
     private boolean topLevel;
     private boolean addressChanged;
+    private boolean uncertain;
 
     private CapturedDocument(WebDriver driver) {
         this.driver = driver;
         this.window = window(driver);
-        if (read() instanceof Map<?, ?> current) adopt(current);
+        Object current = read();
+        if (current instanceof RuntimeException) {
+            // An open alert fails the first command and is closed by it. The page may have gone on since then.
+            uncertain = true;
+            current = read();
+        }
+        if (current instanceof Map<?, ?> page) adopt(page);
     }
 
     /** Remembers the document that is open now. Without script access the identity stays unknown. */
@@ -37,6 +46,12 @@ final class CapturedDocument {
 
     boolean known() { return !identity.isEmpty(); }
     String identity() { return identity; }
+
+    /** Whether the browser could not tell at first which document was open, so a later image is not proven to show it. */
+    boolean uncertain() { return uncertain || NO_IDENTITY.equals(identity); }
+
+    /** Whether the driver was in a frame. An image then shows the page around it, which its lookups do not reach. */
+    boolean insideFrame() { return known() && !topLevel; }
 
     /** Whether the same document got another address, as single-page applications do on a route change. */
     boolean addressChanged() { return addressChanged; }

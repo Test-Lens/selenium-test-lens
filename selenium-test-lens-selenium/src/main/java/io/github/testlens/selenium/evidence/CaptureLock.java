@@ -41,7 +41,12 @@ final class CaptureLock implements AutoCloseable {
     private static Object key(WebDriver driver) {
         WebDriver current = driver;
         for (int depth = 0; depth < 16 && current instanceof WrapsDriver wrapper; depth++) {
-            WebDriver next = wrapper.getWrappedDriver();
+            WebDriver next;
+            try {
+                next = wrapper.getWrappedDriver();
+            } catch (RuntimeException unavailable) {
+                break;
+            }
             if (next == null || next == current) break;
             current = next;
         }

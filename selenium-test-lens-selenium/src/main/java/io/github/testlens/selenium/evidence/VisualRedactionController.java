@@ -81,6 +81,17 @@ final class VisualRedactionController {
         addWarning(diagnostic);
     }
 
+    /** An image taken inside a frame also shows the page around it, where no mask was looked up. */
+    void insideFrame() {
+        if (!providers.isEmpty()) {
+            throw new VisualRedactionException("Visual redaction batch not fully verified: the driver is in a frame, so the "
+                    + "supplied masks cannot be checked on the page around it; switch to the default content first");
+        }
+        if (!options.rules().isEmpty()) {
+            addWarning("the driver was in a frame, so the configured masks were not looked up on the page around it");
+        }
+    }
+
     void remove(Throwable primary) {
         if (installed && driver instanceof JavascriptExecutor js) cleanupBatch(js, primary, true);
     }
@@ -106,8 +117,10 @@ final class VisualRedactionController {
             MaskSource source = new MaskSource("mask provider #" + (index + 1), true);
             List<VisualMaskRule> rules;
             try {
-                rules = providers.get(index).masks(driver);
-            } catch (RuntimeException | AssertionError failure) {
+                // Copied here because a lazy list can fail while it is read.
+                List<VisualMaskRule> supplied = providers.get(index).masks(driver);
+                rules = supplied == null ? null : new ArrayList<>(supplied);
+            } catch (RuntimeException | Error failure) {
                 batch.unresolved(source, BatchStatus.PROVIDER_FAILED, "threw " + typeOf(failure), withoutMessage(failure));
                 continue;
             }

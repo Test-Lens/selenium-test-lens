@@ -285,6 +285,55 @@ class FullPageScreenshotCaptureTest {
         assertEquals(1, driver.restoreCalls);
     }
 
+    /** The image would show the page around the frame, where no mask was looked up. */
+    @Test
+    void iframeContextHasNoViewportFallback() {
+        StitchDriver driver = new StitchDriver(4, 6, 4, 3, 1.0);
+        driver.topLevel = false;
+        ScreenshotCaptureResult result = capture(driver, ScreenshotCaptureMode.FULL_PAGE, true);
+        assertEquals(ScreenshotCaptureStatus.SKIPPED, result.status());
+        assertEquals(0, driver.screenshotCalls);
+        assertEquals(1, driver.restoreCalls);
+    }
+
+    @Test
+    void suppliedMasksWithholdAViewportImageTakenInsideAFrame() {
+        StitchDriver driver = new StitchDriver(4, 6, 4, 3, 1.0);
+        driver.topLevel = false;
+        ScreenshotCaptureResult result = new ScreenshotCapture(driver).capture("page", ScreenshotCaptureOptions.builder()
+                .outputDirectory(tempDir).maskProvider(page -> List.of()).build());
+        assertFalse(result.isCaptured());
+        assertTrue(result.message().contains("switch to the default content first"), result.message());
+        assertEquals(0, driver.screenshotCalls);
+        assertTrue(capture(driver, ScreenshotCaptureMode.VIEWPORT, false).isCaptured(), "without such masks as before");
+    }
+
+    /** The alert closes with the first command, and the page goes on to another document. */
+    @Test
+    void pageThatCouldNotBeIdentifiedAtTheStartIsNotPresentedAsConfirmed() {
+        for (ScreenshotCaptureMode mode : ScreenshotCaptureMode.values()) {
+            StitchDriver driver = new StitchDriver(4, 6, 4, 3, 1.0);
+            driver.failIdentityReads = 1;
+            driver.onFailedIdentityRead = () -> driver.document = "document-2";
+            ScreenshotCaptureResult result = capture(driver, mode, true);
+            assertTrue(result.isCaptured(), result.message());
+            assertTrue(result.message().contains("could not confirm which page was open"), result.message());
+        }
+        assertFalse(capture(new StitchDriver(4, 6, 4, 3, 1.0), ScreenshotCaptureMode.VIEWPORT, true).message()
+                .contains("could not confirm"));
+    }
+
+    @Test
+    void pageThatReplacedTheOriginalIsNeitherScrolledNorPrepared() {
+        StitchDriver driver = new StitchDriver(4, 9, 4, 3, 1.0);
+        driver.scrollY = 1;
+        driver.interfereAfterScreenshot = 1;
+        driver.interference = () -> { driver.document = "document-2"; driver.scrollY = 5; };
+        assertFalse(capture(driver, ScreenshotCaptureMode.FULL_PAGE, false).isCaptured());
+        assertEquals(5, driver.scrollY, "the new page keeps its scroll position");
+        assertEquals(1, driver.guardInstallCalls);
+    }
+
     @Test
     void missingJavascriptExecutorDoesNotReturnViewportAsFullPage() throws Exception {
         Path png = tempDir.resolve("viewport.png");
@@ -490,6 +539,8 @@ class FullPageScreenshotCaptureTest {
         String window = "window-1";
         /** Runs after the given image was taken, like a page or another thread that acts during the capture. */
         int interfereAfterScreenshot;
+        int failIdentityReads;
+        Runnable onFailedIdentityRead = () -> { };
         Runnable interference = () -> { };
 
         StitchDriver(long documentWidth, long documentHeight, long viewportWidth, long viewportHeight, double scale) {
@@ -515,18 +566,27 @@ class FullPageScreenshotCaptureTest {
                 return true;
             }
             if (script.contains("'sticky'")) { hideCalls++; return identity(); }
-            if (script.startsWith("return {document:")) return identity();
+            if (script.startsWith("return {document:")) {
+                if (failIdentityReads > 0) {
+                    failIdentityReads--;
+                    onFailedIdentityRead.run();
+                    throw new org.openqa.selenium.UnhandledAlertException("unexpected alert open");
+                }
+                return identity();
+            }
             if (script.contains("removeAttribute(marker)")) {
                 restoreCalls++;
                 if (failRestore) throw new IllegalStateException("restore failure");
                 guardActive = false;
-                scrollX = savedScrollX; scrollY = savedScrollY; return true;
+                if (document.equals(args[1])) { scrollX = savedScrollX; scrollY = savedScrollY; }
+                return true;
             }
             throw new AssertionError("Unexpected script");
         }
 
         @Override public Object executeAsyncScript(String script, Object... args) {
             if (script.contains("data-test-lens-screenshot-guard")) {
+                if (!"".equals(args[1]) && !document.equals(args[1])) return identity();
                 savedScrollX = scrollX;
                 savedScrollY = scrollY;
                 guardInstallCalls++;
@@ -535,6 +595,7 @@ class FullPageScreenshotCaptureTest {
                 return geometry();
             }
             if (!script.contains("window.scrollTo(x, y)")) return geometry();
+            if (!document.equals(args[2])) return identity();
             long requestedX = ((Number) args[0]).longValue();
             long requestedY = ((Number) args[1]).longValue();
             if (requestedY > 0) {

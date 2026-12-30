@@ -45,6 +45,8 @@ The provider is called before every image, before every full-page tile and again
 
 Supplied masks are always fail-closed, also under `BEST_EFFORT`: when the provider throws or returns `null`, or a mask cannot be applied, no image is written. `ifPresent(...)` accepts a page without a matching element, such as an error page; every element that does match must still be masked, and a failed lookup is a failure. `new VisualMaskRule(...)` requires a match.
 
+A screenshot shows the whole page, also when the driver is in a frame, but masks are looked up only in the current frame. When masks were supplied and the driver is in a frame, no image is written; call `driver.switchTo().defaultContent()` before the capture. Masks configured in `VisualRedactionOptions` keep the image, and the report states that they were not looked up on the page around the frame. To cover the content of a frame, mask its `iframe` element.
+
 ## Modes and safe defaults
 
 `SOLID` covers the complete bounding rectangle with an opaque surface. It is the recommended security-oriented mode for passwords, credentials, tokens, customer identifiers, and other confidential data. The default color is neutral `#2B2F36`; `solidColor(...)` accepts only `#RRGGBB`.
