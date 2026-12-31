@@ -10,9 +10,9 @@ hide:
 
 <img class="lens-home-logo" src="assets/brand/test-lens-logo-horizontal.png" alt="Test Lens" width="720" height="184">
 
-<span class="lens-release-badge">Current stable release: 0.7.2</span>
+<span class="lens-release-badge">Current stable release: 0.8.0</span>
 
-Version 0.7.2 makes failure screenshots show the page that failed, or says why there is no image, and accepts masks for personal data at capture time.
+Version 0.8.0 records every WebDriver command of a test once, whichever API sent it, and shows it in the step that sent it and on one time axis.
 
 # Test Lens — Selenium observability and diagnostic evidence
 
@@ -26,7 +26,7 @@ Adopt it gradually: keep your runner, WebDriver factory, Page Objects, raw Selen
 [AI Integration Prompt Builder](ai-assisted-integration.md){ .md-button }
 [Explore capabilities](#product-capabilities){ .md-button }
 
-<small>This source targets versioned release 0.7.2; the production `latest` alias is changed only by the separate documentation publication step. [Read what changes in 0.7.2](whats-new-0.7.2.md) or [browse exact public signatures](reference/public-api-catalog.md).</small>
+<small>This source targets versioned release 0.8.0; the production `latest` alias is changed only by the separate documentation publication step. [Read what changes in 0.8.0](whats-new-0.8.0.md) or [browse exact public signatures](reference/public-api-catalog.md).</small>
 
 </div>
 
@@ -44,7 +44,7 @@ HUD · target highlights · waits · assertions · recovery · network diagnosti
 trace · HTML/JSON reports · screenshots · failure bundle · optional integrations
 ```
 
-Adding the dependency does **not** instrument every existing `WebDriver` or `WebElement` reference. `TestLens.attach(driver)` establishes the lifecycle; existing calls become observable only when code uses the facade returned by `lens.observeDriver()` or an explicitly wrapped element. `UiLocator` is a separate, opt-in interaction API with semantic queries, fresh-DOM polling, actionability diagnostics, and bounded recovery behavior.
+Adding the dependency does **not** instrument every existing `WebDriver` or `WebElement` reference. `TestLens.attach(driver)` establishes the lifecycle; labels, highlights and HUD entries of existing calls appear only when code uses the facade returned by `lens.observeDriver()` or an explicitly wrapped element. During a session, the [command history](observability/command-history.md) records the WebDriver commands of every reference (since 0.8.0). `UiLocator` is a separate, opt-in interaction API with semantic queries, fresh-DOM polling, actionability diagnostics, and bounded recovery behavior.
 
 ## Why teams add Test Lens
 
@@ -257,7 +257,7 @@ The [AI Integration Builder](ai-assisted-integration.md) creates a version-bound
 
 | Surface | Requirement and boundary |
 |---|---|
-| Base library | Java 17+, the `io.github.test-lens:selenium-test-lens:0.7.2` artifact, and Selenium kept as an explicit consumer dependency. Lens attaches to a caller-owned driver. |
+| Base library | Java 17+, the `io.github.test-lens:selenium-test-lens:0.8.0` artifact, and Selenium kept as an explicit consumer dependency. Lens attaches to a caller-owned driver. |
 | JUnit 5 / TestNG | Optional published adapter artifacts. Use them only when the adapter should own the configured driver/session lifecycle. |
 | Allure | Optional `selenium-test-lens-allure` artifact and an active Allure lifecycle. It publishes finalized evidence; it is not the evidence collector. |
 | React/SPA | Optional `selenium-test-lens-react` artifact. Detection is based on observable DOM states and known markup conventions. |
@@ -267,7 +267,16 @@ The [AI Integration Builder](ai-assisted-integration.md) creates a version-bound
 
 Selector/application tooling artifacts are separately published implementation dependencies in 0.5.1; their technical Java surfaces are not all stable USER API. Compatibility tooling, migration tooling, Selector Lab, examples, and browser-test modules remain unpublished. [See the maintained product capability inventory](maintainers/product-capability-map.md) for the release boundary and evidence behind this overview.
 
-## What's new in 0.7.2
+## What's new in 0.8.0
+
+A session records every WebDriver command of its driver, whether native Selenium, `PageFactory`, `WebDriverWait`,
+`Actions` or Test Lens sent it. The report shows the commands in the step that sent them, names the calling code,
+collapses the polls of a wait and has a time axis of the whole session. `FAST` keeps the same history and saves only the
+live presentation. Java 17 and Selenium 4.39.0 remain the baseline, and existing public signatures are unchanged.
+
+[Read what changes in 0.8.0](whats-new-0.8.0.md) | [Migrate from 0.7.2](migrating-0.7.2-to-0.8.0.md) | [WebDriver command history](observability/command-history.md)
+
+## Release 0.7.2
 
 Failure screenshots are taken directly after the failure, before teardown code can sign out or navigate, and each image
 is confirmed to belong to the document that was open when the capture began. If the page was replaced, the report states

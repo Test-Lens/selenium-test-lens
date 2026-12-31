@@ -3,6 +3,7 @@ package io.github.testlens.core.redaction;
 import java.util.function.Predicate;
 import java.util.function.BiFunction;
 import java.util.function.BiConsumer;
+import java.util.function.BiPredicate;
 import java.util.function.UnaryOperator;
 
 /** Bounded JSON scanner used only at the diagnostic redaction boundary. */
@@ -34,6 +35,30 @@ final class JsonRedactor {
         if (first >= input.length() || !couldBeJson(input.charAt(first))) return null;
         try {
             Parser parser = new Parser(input, sensitiveKey, redactText, replacement, changes);
+            StringBuilder output = new StringBuilder(input.length());
+            parser.copyWhitespace(output);
+            parser.parseValue(output, 0, "$");
+            parser.copyWhitespace(output);
+            if (!parser.atEnd()) throw new ParseFailure();
+            return output.toString();
+        } catch (ParseFailure invalidJson) {
+            return null;
+        }
+    }
+
+    /**
+     * Redacts a document with rules that see the path of every member and scalar. {@code maskMember} replaces the
+     * whole value of a member, {@code maskScalar} a number or a literal; {@code null} means the input is not JSON.
+     */
+    static String redactDocument(String input,
+                                 BiPredicate<String, String> maskMember,
+                                 BiFunction<String, String, String> redactText,
+                                 BiPredicate<String, String> maskScalar,
+                                 String replacement) {
+        int first = firstNonWhitespace(input);
+        if (first >= input.length() || !couldBeJson(input.charAt(first))) return null;
+        try {
+            Parser parser = new Parser(input, maskMember, redactText, maskScalar, replacement, (path, kind) -> { });
             StringBuilder output = new StringBuilder(input.length());
             parser.copyWhitespace(output);
             parser.parseValue(output, 0, "$");
@@ -120,7 +145,8 @@ final class JsonRedactor {
 
     private static final class Parser {
         private final String input;
-        private final Predicate<String> sensitiveKey;
+        private final BiPredicate<String, String> maskMember;
+        private final BiPredicate<String, String> maskScalar;
         private final BiFunction<String, String, String> redactText;
         private final String replacement;
         private final BiConsumer<String, ChangeKind> changes;
@@ -131,8 +157,18 @@ final class JsonRedactor {
                        BiFunction<String, String, String> redactText,
                        String replacement,
                        BiConsumer<String, ChangeKind> changes) {
+            this(input, (path, key) -> sensitiveKey.test(key), redactText, (path, token) -> false, replacement, changes);
+        }
+
+        private Parser(String input,
+                       BiPredicate<String, String> maskMember,
+                       BiFunction<String, String, String> redactText,
+                       BiPredicate<String, String> maskScalar,
+                       String replacement,
+                       BiConsumer<String, ChangeKind> changes) {
             this.input = input;
-            this.sensitiveKey = sensitiveKey;
+            this.maskMember = maskMember;
+            this.maskScalar = maskScalar;
             this.redactText = redactText;
             this.replacement = replacement;
             this.changes = changes;
@@ -148,10 +184,10 @@ final class JsonRedactor {
                 case '{' -> parseObject(output, depth + 1, path);
                 case '[' -> parseArray(output, depth + 1, path);
                 case '\"' -> copyRedactedString(output, path);
-                case 't' -> copyLiteral(output, "true");
-                case 'f' -> copyLiteral(output, "false");
-                case 'n' -> copyLiteral(output, "null");
-                default -> copyNumber(output);
+                case 't' -> copyLiteral(output, "true", path);
+                case 'f' -> copyLiteral(output, "false", path);
+                case 'n' -> copyLiteral(output, "null", path);
+                default -> copyNumber(output, path);
             }
         }
 
@@ -168,7 +204,7 @@ final class JsonRedactor {
                 require(':', output);
                 copyWhitespace(output);
                 String childPath = path + "." + key.decoded();
-                if (sensitiveKey.test(key.decoded())) {
+                if (maskMember.test(childPath, key.decoded())) {
                     changes.accept(childPath, ChangeKind.SENSITIVE_KEY_VALUE);
                     parseValue(null, depth, childPath);
                     appendEncoded(output, replacement);
@@ -239,7 +275,7 @@ final class JsonRedactor {
             return (char) value;
         }
 
-        private void copyNumber(StringBuilder output) {
+        private void copyNumber(StringBuilder output, String path) {
             int start = index;
             if (consumeRaw('-') && index >= input.length()) throw new ParseFailure();
             if (consumeRaw('0')) {
@@ -253,7 +289,17 @@ final class JsonRedactor {
                 if (index < input.length() && (input.charAt(index) == '+' || input.charAt(index) == '-')) index++;
                 requireDigits();
             }
-            if (output != null) output.append(input, start, index);
+            appendScalar(output, input.substring(start, index), path);
+        }
+
+        private void appendScalar(StringBuilder output, String token, String path) {
+            if (output == null) return;
+            if (maskScalar.test(path, token)) {
+                changes.accept(path, ChangeKind.TEXT);
+                appendEncoded(output, replacement);
+            } else {
+                output.append(token);
+            }
         }
 
         private void requireDigits() {
@@ -262,13 +308,13 @@ final class JsonRedactor {
             if (start == index) throw new ParseFailure();
         }
 
-        private void copyLiteral(StringBuilder output, String literal) {
+        private void copyLiteral(StringBuilder output, String literal, String path) {
             int end = index + literal.length();
             if (end > input.length() || !input.regionMatches(index, literal, 0, literal.length())) {
                 throw new ParseFailure();
             }
-            if (output != null) output.append(literal);
             index = end;
+            appendScalar(output, literal, path);
         }
 
         private void copyWhitespace(StringBuilder output) {

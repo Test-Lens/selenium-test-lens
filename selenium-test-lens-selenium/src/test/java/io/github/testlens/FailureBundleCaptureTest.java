@@ -841,7 +841,8 @@ class FailureBundleCaptureTest {
             AtomicInteger scrollY = new AtomicInteger();
             List<String> order = new ArrayList<>();
             DesiredCapabilities capabilities = new DesiredCapabilities();
-            capabilities.setBrowserName("chrome");
+            // The setter for the name was removed in Selenium 4.55.
+            capabilities.setCapability("browserName", "chrome");
             capabilities.setCapability("browserVersion", "123");
             capabilities.setCapability("secretToken", "super-secret-grid-token");
             Logs logManager = (Logs) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Logs.class},

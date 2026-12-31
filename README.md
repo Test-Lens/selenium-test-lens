@@ -8,7 +8,8 @@
 
 | Version | Status | Maven Central | Documentation | GitHub Release |
 |---|---|---|---|---|
-| `0.7.2` | Current release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.2) | [Documentation - 0.7.2](https://test-lens.github.io/selenium-test-lens/0.7.2/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.2) |
+| `0.8.0` | Current release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.8.0) | [Documentation - 0.8.0](https://test-lens.github.io/selenium-test-lens/0.8.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.8.0) |
+| `0.7.2` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.2) | [Documentation - 0.7.2](https://test-lens.github.io/selenium-test-lens/0.7.2/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.2) |
 | `0.7.1` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.1) | [Documentation - 0.7.1](https://test-lens.github.io/selenium-test-lens/0.7.1/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.1) |
 | `0.7.0` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.0) | [Documentation - 0.7.0](https://test-lens.github.io/selenium-test-lens/0.7.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.0) |
 | `0.6.0` | Previous release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.6.0) | [Documentation - 0.6.0](https://test-lens.github.io/selenium-test-lens/0.6.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.6.0) |
@@ -21,15 +22,15 @@
 | `0.2.0` | Historical release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.2.0) | [Documentation — 0.2.0](https://test-lens.github.io/selenium-test-lens/0.2.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.2.0) |
 | `0.1.0` | Historical release | [Artifact](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.1.0) | [Documentation — 0.1.0](https://test-lens.github.io/selenium-test-lens/0.1.0/) | [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.1.0) |
 
-**Test Lens 0.7.2 makes failure screenshots show the page that failed.** Evidence is captured directly after the failure, before teardown code can sign out or navigate, and every image is confirmed to belong to the document that was open when the capture began. If that page is gone, the report says so instead of showing another page. Masks for personal data can be supplied when the image is taken, and a mask that fails is reported with its cause. Java 17 and Selenium 4.39.0 remain the baseline, existing public signatures are unchanged, and the new API is an addition. See [0.7.2 changes](docs/whats-new-0.7.2.md), [Migrating from 0.7.1 to 0.7.2](docs/migrating-0.7.1-to-0.7.2.md), [Screenshots](docs/observability/screenshots-evidence.md), [TestNG without the adapter](docs/integrations/testng-manual.md) and the [changelog](CHANGELOG.md).
+**Test Lens 0.8.0 shows the whole test, whichever API it uses.** Every WebDriver command of a session is recorded once, whether it comes from native Selenium, `PageFactory`, `WebDriverWait`, `Actions` or Test Lens, and appears in the step that sent it and on one time axis. No Page Object has to change. [What is new in 0.8.0](docs/whats-new-0.8.0.md).
 
-Install release 0.7.2 (Java 17 or newer):
+Install release 0.8.0 (Java 17 or newer):
 
 ```xml
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens</artifactId>
-    <version>0.7.2</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -52,7 +53,7 @@ try {
 }
 ```
 
-[Product overview](https://test-lens.github.io/selenium-test-lens/0.7.2/) · [Getting started](https://test-lens.github.io/selenium-test-lens/0.7.2/getting-started/) · [What's new in 0.7.2](https://test-lens.github.io/selenium-test-lens/0.7.2/whats-new-0.7.2/) · [Reports](https://test-lens.github.io/selenium-test-lens/0.7.2/observability/reports/) · [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.7.2) · [Development documentation](https://test-lens.github.io/selenium-test-lens/dev/)
+[Product overview](https://test-lens.github.io/selenium-test-lens/0.8.0/) · [Getting started](https://test-lens.github.io/selenium-test-lens/0.8.0/getting-started/) · [What's new in 0.8.0](https://test-lens.github.io/selenium-test-lens/0.8.0/whats-new-0.8.0/) · [Reports](https://test-lens.github.io/selenium-test-lens/0.8.0/observability/reports/) · [Release notes](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.8.0) · [Development documentation](https://test-lens.github.io/selenium-test-lens/dev/)
 
 ![Test Lens 0.4.0 semantic action and assertion lifecycle](docs/assets/media/hud-action-assertion-lifecycle.webp)
 
@@ -132,6 +133,7 @@ Text redaction is not pixel processing. `VisualRedactionOptions` separately mask
 
 ## Advanced capabilities
 
+- **Complete command history (0.8.0):** native Selenium, waits, Page Objects and Lens operations in one report, with the calling code, collapsed polls, set-up, test and tear-down phases, and a stated reason when something was not observed. See [WebDriver command history](docs/observability/command-history.md).
 - **Failure screenshots of the page that failed (0.7.2):** `captureFailureEvidence()` captures before teardown, every image is confirmed to belong to the original document, and a `VisualMaskProvider` supplies masks at capture time. [Screenshots](docs/observability/screenshots-evidence.md), [dynamic masks](docs/security/visual-redaction.md#masks-supplied-at-capture-time-072), [TestNG without the adapter](docs/integrations/testng-manual.md).
 - **Observable waits and a network capture policy (0.7.1):** failed waits report the last observed state and its history, every locator wait has a per-call timeout, and `NetworkCaptureAvailability` with `captureState()` says whether and why a BiDi capture is missing. [Failed waits](docs/elements/waiting.md#what-a-failed-wait-reports-071), [capture availability](docs/advanced/network.md#capture-availability-policy-071), [observability limitations](docs/observability/limitations.md).
 - **Reports that explain the failure (0.7.0, step-centric since 0.7.1):** a "Why it failed" panel with the failure screenshot, a test flow of stages, steps and operations with their requests, Flakiness and Evidence cards, and failed, flaky and slowest tests in suite reports. [Reports](docs/observability/reports.md#reading-the-html-report)
@@ -154,7 +156,7 @@ Gradle Kotlin DSL:
 
 ```kotlin
 dependencies {
-    testImplementation("io.github.test-lens:selenium-test-lens:0.7.2")
+    testImplementation("io.github.test-lens:selenium-test-lens:0.8.0")
 }
 ```
 
@@ -162,7 +164,7 @@ Gradle Groovy DSL:
 
 ```groovy
 dependencies {
-    testImplementation 'io.github.test-lens:selenium-test-lens:0.7.2'
+    testImplementation 'io.github.test-lens:selenium-test-lens:0.8.0'
 }
 ```
 
@@ -181,7 +183,7 @@ mvn -Pbrowser-it -Dbrowser=chrome -Dheaded=false verify
 mvn -Pbrowser-it -Dbrowser=firefox -Dheaded=false verify
 ```
 
-See [browser integration tests](docs/browser-integration-tests.md), the [changelog](CHANGELOG.md), [Maven Central 0.7.2](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.7.2), [GitHub Releases](https://github.com/Test-Lens/selenium-test-lens/releases), and the [published Javadoc for 0.7.2](https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.7.2/).
+See [browser integration tests](docs/browser-integration-tests.md), the [changelog](CHANGELOG.md), [Maven Central 0.8.0](https://central.sonatype.com/artifact/io.github.test-lens/selenium-test-lens/0.8.0), [GitHub Releases](https://github.com/Test-Lens/selenium-test-lens/releases), and the [published Javadoc for 0.8.0](https://javadoc.io/doc/io.github.test-lens/selenium-test-lens/0.8.0/).
 
 ## License
 

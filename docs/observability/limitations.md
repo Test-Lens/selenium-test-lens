@@ -1,6 +1,6 @@
-# Observability limitations (0.7.2)
+# Observability limitations (0.8.0)
 
-Test Lens reports what it observed and says where its observation ends. This page lists the limits of 0.7.2 so that a
+Test Lens reports what it observed and says where its observation ends. This page lists the limits of 0.8.0 so that a
 report is not read as saying more than it does.
 
 ## What is observed
@@ -8,10 +8,21 @@ report is not read as saying more than it does.
 | Code under test uses | Recorded |
 | --- | --- |
 | `lens.locator(...)`, `lens.expect(...)`, `lens.step(...)`, Lens actions and waits | The public method, the redacted selector, the expected condition, the applied timeout, the elapsed time, the last observed state, the match count and the state history. |
-| Native Selenium through `lens.observeDriver()` or `lens.observe(element, label)` | Each command with its target, duration and outcome. No actionability check, no element state, no wait history: Lens does not add commands to native calls. |
-| Raw Selenium on a driver reference Lens did not hand out, `WebDriverWait`, `Actions` built on the raw driver | Nothing while it runs. When it throws inside a step or a Managed Auth State stage, the report shows the exception type, message and cause chain and states that the command ran outside the Lens observability boundary. |
+| Native Selenium on any reference to the attached driver, `PageFactory`, `WebDriverWait`, `Actions` | Since 0.8.0, every WebDriver command with its target, duration and outcome in the [command history](command-history.md), in the step that was open on the same thread. No actionability check, no element state and no wait condition: Lens does not add commands to native calls. |
+| Native Selenium through `lens.observeDriver()` or `lens.observe(element, label)` | Additionally a semantic event with a label, HUD entry and highlight. |
+| A driver whose command executor cannot be observed (see [What is not recorded](command-history.md#what-is-not-recorded)) | Only calls through `lens.observeDriver()`. The report says that the history is incomplete and why. When another call throws inside a step, the report shows the exception and states that the command ran outside the Lens observability boundary. |
 
 Lens does not invent an element state, a match count or a selector for a command it did not execute.
+
+## Command history
+
+- Commands before `startSession`, including `newSession`, and after the end of the session are not recorded.
+- The test's own BiDi or CDP connection is not a WebDriver command and is not recorded.
+- A command is assigned to a step only when the step is open on the same thread. Commands of other threads stay
+  outside steps.
+- Typed text, script source and arguments, cookies and returned values are never recorded, so the history cannot show
+  *what* a script did or returned.
+- The history is bounded. The report and `CommandHistory.loss()` state what was dropped.
 
 ## Locator waits
 

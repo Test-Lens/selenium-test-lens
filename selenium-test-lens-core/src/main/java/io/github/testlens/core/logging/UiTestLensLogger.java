@@ -114,7 +114,7 @@ public final class UiTestLensLogger {
             metadata.put(EXCEPTION_TYPE_METADATA, originalType(entry.throwable()));
         }
         TargetDescriptor safeTarget = target == null ? TargetDescriptor.none() : new TargetDescriptor(
-                redact(target.selector()), redact(target.label()), redact(target.tagName()), redact(target.text()), targetMetadata);
+                redact("selector", target.selector()), redact(target.label()), redact(target.tagName()), redact(target.text()), targetMetadata);
         return new UiTestLensLogEntry(entry.timestamp(), entry.level(), entry.eventType(), entry.status(),
                 redact(entry.message()), redact(entry.step()), redact(entry.action()), safeTarget,
                 metadata, redactThrowable(entry.throwable(), 0));
@@ -122,9 +122,7 @@ public final class UiTestLensLogger {
 
     private Map<String, String> redactMap(Map<String, String> values) {
         if (values == null || values.isEmpty()) return Map.of();
-        Map<String, String> safe = new LinkedHashMap<>();
-        values.forEach((key, value) -> safe.put(key, redact(key, value)));
-        return safe;
+        return redactionPolicy.redactValues(values);
     }
 
     private String redact(String value) {

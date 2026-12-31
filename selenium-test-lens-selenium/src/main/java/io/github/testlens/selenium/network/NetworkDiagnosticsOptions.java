@@ -25,6 +25,8 @@ public final class NetworkDiagnosticsOptions {
     private final NetworkHudFilter hudFilter;
     private final NetworkCaptureAvailability availability;
     private final int maxStartAttempts;
+    private final NetworkBodyCaptureOptions bodyCapture;
+    private final boolean includeQueryParameters;
 
     private NetworkDiagnosticsOptions(Builder builder) {
         this.captureMode = builder.captureMode == null ? NetworkCaptureMode.MANUAL : builder.captureMode;
@@ -36,6 +38,8 @@ public final class NetworkDiagnosticsOptions {
         this.hudFilter = builder.hudFilter == null ? NetworkHudFilter.defaults() : builder.hudFilter;
         this.availability = builder.availability == null ? NetworkCaptureAvailability.OPTIONAL : builder.availability;
         this.maxStartAttempts = builder.maxStartAttempts;
+        this.bodyCapture = builder.bodyCapture == null ? NetworkBodyCaptureOptions.disabled() : builder.bodyCapture;
+        this.includeQueryParameters = builder.includeQueryParameters;
     }
 
     public static NetworkDiagnosticsOptions defaults() {
@@ -90,6 +94,22 @@ public final class NetworkDiagnosticsOptions {
      */
     public int maxStartAttempts() { return maxStartAttempts; }
 
+    /**
+     * Which request and response bodies are captured through WebDriver BiDi data collectors. The default captures
+     * none.
+     *
+     * @since 0.8.0
+     */
+    public NetworkBodyCaptureOptions bodyCapture() { return bodyCapture; }
+
+    /**
+     * Whether the report shows the redacted values of query parameters next to their names. The default shows the
+     * names only.
+     *
+     * @since 0.8.0
+     */
+    public boolean includeQueryParameters() { return includeQueryParameters; }
+
     public boolean isIgnored(String url) {
         String safe = url == null ? "" : url;
         return ignoredUrlPatterns.stream().anyMatch(pattern -> pattern.matcher(safe).matches());
@@ -105,6 +125,8 @@ public final class NetworkDiagnosticsOptions {
         private NetworkHudFilter hudFilter = NetworkHudFilter.defaults();
         private NetworkCaptureAvailability availability = NetworkCaptureAvailability.OPTIONAL;
         private int maxStartAttempts = 1;
+        private NetworkBodyCaptureOptions bodyCapture = NetworkBodyCaptureOptions.disabled();
+        private boolean includeQueryParameters;
 
         private Builder() {}
 
@@ -177,6 +199,30 @@ public final class NetworkDiagnosticsOptions {
                 throw new IllegalArgumentException("maxStartAttempts must be between 1 and " + MAX_START_ATTEMPTS);
             }
             this.maxStartAttempts = value;
+            return this;
+        }
+
+        /**
+         * Enables capture of request bodies, response bodies or both through WebDriver BiDi data collectors, in
+         * {@link NetworkCaptureMode#BIDI} and {@link NetworkCaptureMode#AUTO}. {@code null} restores the default,
+         * which captures no body. No other technology is used: when the browser or the remote end has no data
+         * collectors, {@link NetworkDiagnostics#bodyCapture()} says so and every body is reported as unavailable.
+         *
+         * @since 0.8.0
+         */
+        public Builder bodyCapture(NetworkBodyCaptureOptions value) {
+            this.bodyCapture = value == null ? NetworkBodyCaptureOptions.disabled() : value;
+            return this;
+        }
+
+        /**
+         * Shows the redacted values of query parameters in the report. Off by default: the report then lists the
+         * names of the parameters and says that their values were not recorded.
+         *
+         * @since 0.8.0
+         */
+        public Builder includeQueryParameters(boolean value) {
+            this.includeQueryParameters = value;
             return this;
         }
 

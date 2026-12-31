@@ -1,6 +1,27 @@
 # Selenium compatibility
 
-This policy applies to **Test Lens 0.7.2**. The sections below 0.7.2 describe earlier releases.
+This policy applies to **Test Lens 0.8.0**. The sections below 0.8.0 describe earlier releases.
+
+## Test Lens 0.8.0
+
+Java 17 and Selenium 4.39.0 remain the compile and minimum tested baselines, and Selenium 4.55.0 is the newest verified
+runtime. No dependency version changed. 0.8.0 observes commands at the `CommandExecutor` of the driver, which is a public
+extension point of Selenium in all supported versions. It is installed through the protected
+`RemoteWebDriver.setCommandExecutor`. If a future version refuses that, Lens records facade calls only and says so.
+
+The unit tests of the runtime and of both adapters, with production classes compiled once against 4.39.0, pass with
+**4.39.0, 4.40.0, 4.41.0, 4.45.0, 4.46.0, 4.47.0, 4.51.0, 4.52.0, 4.53.0 and 4.55.0**. Two test doubles had to be corrected for
+4.55.0, no production code: one used `DesiredCapabilities.setBrowserName`, which 4.55.0 removed, and one element
+answered `null` for a CSS value that `Select` now reads. No run against BrowserStack or another hosted provider was made.
+See the [0.8.0 release evidence](maintainers/production-release-0.8.0.md).
+
+[Network body capture](advanced/network-bodies.md) sends the WebDriver BiDi commands `network.addDataCollector`,
+`network.getData`, `network.disownData` and `network.removeDataCollector` through `BiDi.send`, which has the same
+signature in all ten versions; Selenium has no typed API for data collectors up to 4.55.0. Whether bodies are available
+therefore depends on the browser and not on the Selenium version. It was verified with local Chrome 159 and
+Firefox 162 and with Chrome 159 through Selenium Grid 4.53.0. A browser or provider that refuses a data collector is
+reported by `NetworkDiagnostics.bodyCapture()`; network events are still captured, and nothing else is used in its
+place.
 
 ## Test Lens 0.7.2
 

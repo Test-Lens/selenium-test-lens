@@ -78,7 +78,7 @@ and fully functional. These overrides deliberately reduce FAST's performance ben
 | Builder method | Type | Default | Effect / validation |
 | --- | --- | --- | --- |
 | `overlayConfig(value)` | `OverlayConfig` | `OverlayConfig.builder().build()` | Visual runtime behavior; null is rejected when options are built/used. |
-| `observabilityMode(value)` | `ObservabilityMode` | resolved `DEFAULT` | `FAST` suppresses default live presentation and uses `SUMMARY_ONLY` for passed sessions. Null clears the Java override and restores property/environment resolution. Added in `0.4.0`. |
+| `observabilityMode(value)` | `ObservabilityMode` | resolved `DEFAULT` | `FAST` suppresses default live presentation. Since 0.8.0 it no longer changes the retention of passed sessions. Null clears the Java override and restores property/environment resolution. Added in `0.4.0`. |
 | `hud(value)` | `HudOptions` | `HudOptions.defaults()` | Product-level HUD content, layout, palette, opacity, and branding. Added in `0.3.0`. |
 | `highlights(value)` | `HighlightOptions` | `HighlightOptions.defaults()` | Manual and automatic ACTION/WAITING/RETRY/SUCCESS/FAILURE element decoration. The deprecated singular `highlight(value)` alias exists only for 0.3.1 preview compatibility. |
 | `locatorOptions(value)` | `UiLocatorOptions` | `UiLocatorOptions.defaults()` | Locator wait, retry, actionability, and the default timeout/poll interval for `TestLens` page waits. The nested retained `highlightBeforeAction` value is currently not consulted by `UiLocator`. |
@@ -89,6 +89,7 @@ and fully functional. These overrides deliberately reduce FAST's performance ben
 | `maskProvider(value)` | `VisualMaskProvider` | none | Since 0.7.2. Adds masks that are determined when a screenshot is taken, independently of `visualRedaction`; providers accumulate and are read with `maskProviders()`. |
 | `redactionPolicy(value)` | `RedactionPolicy` | `RedactionPolicy.defaults()` | Central diagnostic redaction used by logger fan-out, trace, network/API overlays, reports, and failure-bundle text; null restores the safe default. |
 | `traceRetention(value)` | `TraceRetentionOptions` | 4,096 events / 8 MiB / 256 KiB per event, `RETAIN_TRACE` | Hard per-session count and estimated-byte bounds. Null restores defaults. `SUMMARY_ONLY` releases passed detail after terminal summary creation. Added in `0.4.0`. |
+| `commandHistory(value)` | `CommandHistoryOptions` | resolved: `SESSION`, 20,000 entries / 16 MiB, `RETAIN_TRACE` | Since 0.8.0. Capture and retention of the [WebDriver command history](../observability/command-history.md), independent of `observabilityMode` and `traceRetention`. Null clears the Java override and restores property/environment resolution. |
 | `cleanupHudOnFinish(value)` | `boolean` | `true` | Best-effort removal of injected visual artifacts. |
 | `retryOutcomePolicy(value)` | `RetryOutcomePolicy` | `REPORT_ONLY` | Policy evaluated only by `finishPassed()` when the session contains recovery retries. |
 | `allowedRetries(value)` | `int` | `0` | Non-negative number allowed by `FAIL_AFTER_N`; failure occurs when `totalRetries > allowedRetries`. |
@@ -129,6 +130,15 @@ Set with `TestLensOptions.builder().pageHealth(...)`. Available since 0.6.0. The
 | `retryOnNotInteractable(value)` | `boolean` | `true` | Retry not-interactable action. |
 | `highlightBeforeAction(value)` | `boolean` | `true` | Retained public option, but the current `UiLocator` implementation does not consult it. Click decoration is controlled by `OverlayConfig.enabled`; other locator actions currently do not highlight. No effect on waits. |
 | `javascriptClickFallback(value)` | `boolean` | `true` | Enables the final `HTMLElement.click()` stage after bounded `NATIVE`, `ACTIONS`, and `POINT` strategies prove they did not dispatch. Set false for physical-only clicks. |
+| `postTimeoutSampleDelay(value)` | `Duration` | `Duration.ZERO` (disabled) | Since 0.8.0. After a `waitUntil...` call times out, waits this long, checks the same condition exactly once more and records the result in the trace; not `null` and not negative. Diagnostics only: the wait fails in any case. |
+
+`postTimeoutSampleDelay` has costs and limits:
+
+- It makes **every** wait that times out longer by the delay, including a timeout the test handles on purpose, for example for an optional banner. It is therefore disabled by default.
+- It detects only elements that are late by at most the delay. `postTimeoutState=NOT_FOUND` means that the element was not there at that moment, not that it never appears.
+- A failure screenshot is taken after the check, so it can already show the late element although the wait reports `lastState=NOT_FOUND`.
+
+It applies to the `waitUntil...` methods of `UiLocator`, not to assertions or actions. The fields are described under [Wait events](../observability/trace.md).
 
 ## UiAssertionOptions
 
@@ -321,9 +331,11 @@ See [Managed Test State & Resources](../features/managed-test-state.md) for runn
 
 `NetworkWaitCondition`: URL substring/regex/exact URL, method, exact/min/max/range status are unset by default; timeout 5 s; poll interval 100 ms; `includeFailedResponses=true`; `matchRequestOnly=false`. Regex is compiled/validated; durations must be positive and status bounds must be coherent.
 
+Since 0.8.0 `NetworkDiagnosticsOptions` also has `bodyCapture(NetworkBodyCaptureOptions.disabled())` and `includeQueryParameters(false)`. `NetworkBodyCaptureOptions`: `captureRequestBodies(false)`, `captureResponseBodies(false)`, `observedRequestsOnly(false)`, `exportBodies(true)`, no URL or method filter, content types JSON, `+json`, `text/plain` and form-urlencoded, all browsing contexts, `maxBodyBytes(262_144)` (1 to 200 000 000), `maxExportedBodyChars(65_536)`, `maxTotalExportedChars(8_388_608)`, `redaction(PayloadRedactionRules.defaults())`. See [Network bodies and response assertions](../advanced/network-bodies.md).
+
 ## Trace and report options
 
-- `TraceJsonExportOptions`: stack traces, artifact metadata, and missing artifacts default true; optional artifact base directory.
+- `TraceJsonExportOptions`: stack traces, artifact metadata, and missing artifacts default true; optional artifact base directory. Since 0.8.0 `includeCommandHistory` and `includeNetworkBodies` default true.
 - `TraceHtmlExportOptions`: title `Test Lens Trace`; JSON/artifacts/attributes/grouping/type summary/failure summary/artifact preview/duration summary true; stack traces/collapse-passed/compact false; theme `AUTO`; message max 1000 (non-negative). Since 0.7.1: `packageArtifacts` true, `embedArtifacts` false, `maxPackagedArtifactBytes` 64 MiB (non-negative); see [Report package and artifact integrity](../observability/reports.md#report-package-and-artifact-integrity-071).
 - `TraceBundleExportOptions`: stack traces/artifact metadata/missing artifacts/copy artifacts true; name `Test Lens Report`; output `target/ui-test-lens-report`; theme `AUTO`.
 - `LogExportOptions`: record fields are `includeMetadata`, `includeThrowable`, `prettyPrint`, and `maxFieldLength`. `defaults()` is true/true/true/500; `compact()` is false/false/false/500; non-positive maximum length normalizes to 500.

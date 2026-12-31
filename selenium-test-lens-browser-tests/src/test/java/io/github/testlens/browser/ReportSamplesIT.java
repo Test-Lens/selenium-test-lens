@@ -349,7 +349,10 @@ class ReportSamplesIT {
             assertTrue(html.contains("TimeoutException"), "the real exception is named");
             assertTrue(html.contains("waiting for visibility of element located by By.cssSelector: input[type="),
                     "the condition and selector come from the source exception");
-            assertTrue(html.contains("ran outside the Lens observability boundary"), "the report says what Lens did not observe");
+            // The field exists and is hidden, so every command of the wait succeeded and no failed command may be named.
+            assertTrue(html.contains("No Test Lens operation failed, so the details above come from the exception."));
+            assertTrue(html.contains("The WebDriver commands of the test are listed in this report."), "the raw commands are in the report");
+            assertTrue(!html.contains("ran outside the Lens observability boundary"), "the raw commands were observed");
             assertTrue(!html.contains("<dt>Last observed state</dt>"), "no element state is invented for an unobserved wait");
             keep(session, "auth-raw");
         } finally {

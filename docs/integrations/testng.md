@@ -3,7 +3,7 @@
 For BiDi network capture, stock Chrome/ChromeDriver 157.0.8103.78 on Windows passed the complete nine-version local/Grid matrix and both 50-redirect probes. Release CI verifies the same Linux-built frozen JAR on Windows; Linux stock 157/158 network integrity remains uncertified. No custom mapper is required; follow the [exact browser/transport boundary](../selenium-compatibility.md). It requires no Lens API or test-source change.
 
 
-Use Test Lens 0.7.2 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.1-to-0.7.2.md).
+Use Test Lens 0.8.0 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.2-to-0.8.0.md).
 
 The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `TestLens`, and session for every physical TestNG test-method invocation. Release 0.4.0 also offers explicit class-scoped driver reuse while retaining a separate Test Lens session and report for every invocation. Adding the dependency alone does not register a listener.
 
@@ -15,7 +15,7 @@ The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `Te
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-testng</artifactId>
-    <version>0.7.2</version>
+    <version>0.8.0</version>
     <scope>test</scope>
 </dependency>
 ```
@@ -23,10 +23,10 @@ The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `Te
 Declare Selenium separately at the version selected by the test project. TestNG is a dependency of this adapter only; core, overlay, the main runtime, React, and the JUnit 5 adapter do not depend on it.
 
 Gradle Kotlin DSL uses
-`testImplementation("io.github.test-lens:selenium-test-lens-testng:0.7.2")`;
+`testImplementation("io.github.test-lens:selenium-test-lens-testng:0.8.0")`;
 Groovy DSL uses
-`testImplementation 'io.github.test-lens:selenium-test-lens-testng:0.7.2'`.
-These coordinates target release 0.7.2.
+`testImplementation 'io.github.test-lens:selenium-test-lens-testng:0.8.0'`.
+These coordinates target release 0.8.0.
 
 If your project creates its own driver and `TestLens` in `@BeforeMethod`, use [TestNG without the adapter](testng-manual.md) instead.
 
@@ -234,6 +234,21 @@ the attempt is reported as `FAILED`.
 
 The session report shows the attempt in its header, and a suite report groups the sessions as **Test → Attempt**.
 Screenshots and other artifacts carry the same test and attempt in the report manifest.
+
+### Lifecycle phases in reports (0.8.0)
+
+The listener measures the lifecycle of a test, and the report lists it under **Time** with the commands of each phase.
+
+| Method | `PER_METHOD` | `PER_CLASS` |
+| --- | --- | --- |
+| Creation of the browser | Set up | Shared by the tests of the class |
+| `@BeforeClass` | Shared by the tests of the class | Shared by the tests of the class |
+| `@BeforeMethod` | Set up. It runs before the session starts, so its commands are not observed | Set up |
+| `@Test` | Test body | Test body |
+| `@AfterMethod` | Not in the report, which is written before it | Tear down |
+
+A shared method is listed in every test, and its time is not added to the time of the test. `@BeforeSuite`,
+`@BeforeTest`, `@AfterClass` and later methods, and the end of the driver are not in the report.
 
 ## Recovery-retry policy
 

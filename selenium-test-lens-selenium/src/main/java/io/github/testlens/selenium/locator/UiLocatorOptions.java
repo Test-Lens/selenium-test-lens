@@ -14,6 +14,7 @@ public final class UiLocatorOptions {
     private final boolean retryOnNotInteractable;
     private final boolean highlightBeforeAction;
     private final boolean javascriptClickFallback;
+    private final Duration postTimeoutSampleDelay;
 
     private UiLocatorOptions(Builder builder) {
         this.actionabilityOptions = builder.actionabilityOptions != null
@@ -30,6 +31,10 @@ public final class UiLocatorOptions {
         this.retryOnNotInteractable = builder.retryOnNotInteractable;
         this.highlightBeforeAction = builder.highlightBeforeAction;
         this.javascriptClickFallback = builder.javascriptClickFallback;
+        if (builder.postTimeoutSampleDelay == null || builder.postTimeoutSampleDelay.isNegative()) {
+            throw new IllegalArgumentException("postTimeoutSampleDelay must not be null or negative");
+        }
+        this.postTimeoutSampleDelay = builder.postTimeoutSampleDelay;
     }
 
     public static UiLocatorOptions defaults() {
@@ -83,6 +88,16 @@ public final class UiLocatorOptions {
         return javascriptClickFallback;
     }
 
+    /**
+     * Returns how long a timed-out {@code UiLocator} wait waits before it checks its condition once more for the trace.
+     *
+     * @return the delay; zero when the additional check is disabled
+     * @since 0.8.0
+     */
+    public Duration postTimeoutSampleDelay() {
+        return postTimeoutSampleDelay;
+    }
+
     UiLocatorOptions withTimeout(Duration remainingTimeout) {
         return builder()
                 .actionabilityOptions(actionabilityOptions)
@@ -94,6 +109,7 @@ public final class UiLocatorOptions {
                 .retryOnNotInteractable(retryOnNotInteractable)
                 .highlightBeforeAction(highlightBeforeAction)
                 .javascriptClickFallback(javascriptClickFallback)
+                .postTimeoutSampleDelay(postTimeoutSampleDelay)
                 .build();
     }
 
@@ -114,6 +130,7 @@ public final class UiLocatorOptions {
         private boolean retryOnNotInteractable = true;
         private boolean highlightBeforeAction = true;
         private boolean javascriptClickFallback = true;
+        private Duration postTimeoutSampleDelay = Duration.ZERO;
 
         private Builder() {
         }
@@ -166,6 +183,22 @@ public final class UiLocatorOptions {
          */
         public Builder javascriptClickFallback(boolean javascriptClickFallback) {
             this.javascriptClickFallback = javascriptClickFallback;
+            return this;
+        }
+
+        /**
+         * Checks the condition of a timed-out {@code waitUntil...} call exactly once more after this delay and records
+         * the result, so a trace can tell an element that was late from one that never appeared. The wait fails with
+         * the same exception in either case. Disabled by default because every wait that times out, including one the
+         * test handles on purpose, takes this much longer.
+         *
+         * @param postTimeoutSampleDelay delay before the check; {@link Duration#ZERO} disables it; must not be
+         *                               {@code null} or negative
+         * @return this builder
+         * @since 0.8.0
+         */
+        public Builder postTimeoutSampleDelay(Duration postTimeoutSampleDelay) {
+            this.postTimeoutSampleDelay = postTimeoutSampleDelay;
             return this;
         }
 

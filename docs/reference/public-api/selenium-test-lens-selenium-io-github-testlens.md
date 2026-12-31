@@ -437,6 +437,7 @@ public io.github.testlens.TestLensOptions$Builder highlight(io.github.testlens.H
 public io.github.testlens.TestLensOptions$Builder visualRedaction(io.github.testlens.selenium.evidence.VisualRedactionOptions)
 public io.github.testlens.TestLensOptions$Builder maskProvider(io.github.testlens.selenium.evidence.VisualMaskProvider)
 public io.github.testlens.TestLensOptions$Builder pageHealth(io.github.testlens.selenium.health.PageHealthOptions)
+public io.github.testlens.TestLensOptions$Builder commandHistory(io.github.testlens.core.trace.command.CommandHistoryOptions)
 public io.github.testlens.TestLensOptions build()
 ```
 
@@ -468,6 +469,7 @@ public io.github.testlens.HighlightOptions highlight()
 public io.github.testlens.selenium.evidence.VisualRedactionOptions visualRedaction()
 public java.util.List<io.github.testlens.selenium.evidence.VisualMaskProvider> maskProviders()
 public io.github.testlens.selenium.health.PageHealthOptions pageHealth()
+public io.github.testlens.core.trace.command.CommandHistoryOptions commandHistory()
 ```
 
 ## `io.github.testlens.TestRunScope` {#io-github-testlens-testrunscope}

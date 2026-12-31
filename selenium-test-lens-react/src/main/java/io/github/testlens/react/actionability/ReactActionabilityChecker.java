@@ -1,6 +1,7 @@
 package io.github.testlens.react.actionability;
 
 import io.github.testlens.JsOverlayDebug;
+import io.github.testlens.core.trace.command.CommandContext;
 import io.github.testlens.selenium.actionability.ActionabilityReport;
 import io.github.testlens.selenium.actionability.ActionabilityStatus;
 import org.openqa.selenium.By;
@@ -32,6 +33,12 @@ public final class ReactActionabilityChecker {
     }
 
     public ReactActionabilityReport check(By locator, ReactActionabilityOptions options) {
+        try (CommandContext.Mark ignored = CommandContext.operation("react")) {
+            return checkLocator(locator, options);
+        }
+    }
+
+    private ReactActionabilityReport checkLocator(By locator, ReactActionabilityOptions options) {
         ReactActionabilityOptions effectiveOptions = options != null ? options : ReactActionabilityOptions.defaults();
         ActionabilityReport baseReport = overlay.checkActionability(locator, effectiveOptions.baseOptions());
         if (!baseReport.isReady()) {
@@ -64,6 +71,12 @@ public final class ReactActionabilityChecker {
     }
 
     public ReactActionabilityReport check(WebElement element, ReactActionabilityOptions options) {
+        try (CommandContext.Mark ignored = CommandContext.operation("react")) {
+            return checkElement(element, options);
+        }
+    }
+
+    private ReactActionabilityReport checkElement(WebElement element, ReactActionabilityOptions options) {
         ReactActionabilityOptions effectiveOptions = options != null ? options : ReactActionabilityOptions.defaults();
         ActionabilityReport baseReport = overlay.checkActionability(element, effectiveOptions.baseOptions());
         if (!baseReport.isReady()) {

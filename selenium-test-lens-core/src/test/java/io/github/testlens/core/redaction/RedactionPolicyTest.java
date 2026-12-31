@@ -10,6 +10,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.function.UnaryOperator;
 
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RedactionPolicyTest {
@@ -358,6 +359,96 @@ class RedactionPolicyTest {
                     "{\"value\":\"" + malformed + "\"}", Set.of(), (path, value) -> true).isEmpty(),
                     malformed);
         }
+    }
+
+    @Test
+    void personalDataIsRemovedFromSelectorsWhereverTheyAppear() {
+        RedactionPolicy policy = RedactionPolicy.defaults();
+        String selector = "xpath: //tr[td='jan.kowalski+x@example.com' and td='+48 600 700 800']//a[@id='open-90010112345']";
+        String safe = policy.redactSelector(selector);
+        assertEquals("xpath: //tr[td='[REDACTED]' and td='+[REDACTED]']//a[@id='open-[REDACTED]']", safe);
+        assertEquals(safe, policy.redactSelector(safe), "idempotent");
+        for (String key : List.of("selector", "target.selector", "metadata.locator", "retryLocator", "selectorObservation.locator.value")) {
+            assertEquals(safe, policy.redact(key, selector), key);
+        }
+        String message = "Expected condition failed: By.xpath: //td[text()='jan@example.com'] (tried for 5 second(s))\n"
+                + "no such element: {\"method\":\"xpath\",\"selector\":\"//td[.='4111 1111 1111 1111']\"}";
+        String cleaned = policy.redact(message);
+        assertFalse(cleaned.contains("jan@") || cleaned.contains("4111"), cleaned);
+        assertTrue(cleaned.contains("(tried for 5 second(s))"), cleaned);
+        assertEquals("https://example.com/users/[REDACTED]?q=[REDACTED]",
+                policy.redactUrl("https://example.com/users/jan@example.com?q=jan%40example.com"));
+        for (String harmless : List.of("css selector: #row-12345678 > a[href='/x']", "xpath: //input[@name='email']", "id: late")) {
+            assertEquals(harmless, policy.redactSelector(harmless));
+        }
+        assertEquals("order 1234567890 of jan@example.com", policy.redact("order 1234567890 of jan@example.com"),
+                "other text keeps the rules it always had");
+    }
+
+    @Test
+    void hashesInSelectorFieldsStayAndPersonalDataThereIsNoSecret() {
+        RedactionPolicy policy = RedactionPolicy.defaults();
+        for (String id : List.of("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d123456789012", "71590960-7012-4345-8789-123456789abc")) {
+            String json = "{\"oldSelector\":\"" + id + "\"}";
+            assertEquals(json, policy.redact(json));
+        }
+        String personal = "{\"newSelector\":\"//a[.='jan@example.com 48600700800']\",\"url\":\"https://example.com/jan@example.com\"}";
+        assertFalse(policy.redact(personal).contains("jan@example.com") || policy.redact(personal).contains("48600700800"));
+        assertFalse(policy.containsSecret(personal));
+        assertTrue(policy.containsSecret("{\"password\":\"x\"}"));
+        assertTrue(policy.containsSecret("see https://user:pw@example.com/"));
+        assertFalse(RedactionPolicy.disabled().containsSecret("{\"password\":\"x\"}"));
+    }
+
+    @Test
+    void literalsBehindEscapedQuotesAndCutOffLiteralsAreMasked() {
+        RedactionPolicy policy = RedactionPolicy.builder().maskSelectorLiterals(true).build();
+        String chrome = policy.redact("no such element: {\"method\":\"xpath\",\"selector\":\"//a[text()=\\\"Jan Canary\\\"]\"} (Session info: chrome=143)");
+        assertFalse(chrome.contains("Canary"), chrome);
+        assertTrue(chrome.contains("(Session info: chrome=143)"), chrome);
+        assertEquals("xpath: //td[.='[REDACTED]']", policy.redactSelector("xpath: //td[.='Jan \\' Canary']"));
+        assertEquals("xpath: //td[.='[REDACTED]'", policy.redactSelector("xpath: //td[.='Jan Can..."));
+    }
+
+    @Test
+    void aLongLineAroundASelectorKeepsItsTextAndIsRedactedQuickly() {
+        String data = "QUJD".repeat(500_000);
+        String line = "{\"selector\":\"//a[.='jan@example.com']\",\"mail\":\"other@example.com\",\"image\":\"" + data + "\"}";
+        // The first text is JSON, the second only looks like it.
+        assertEquals(line.replace("jan@example.com", "[REDACTED]"), RedactionPolicy.defaults().redact(line));
+        String message = "no such element: " + line;
+        String safe = assertTimeout(Duration.ofSeconds(5), () -> RedactionPolicy.defaults().redact(message));
+        assertEquals(message.replace("jan@example.com", "[REDACTED]"), safe);
+        assertTimeout(Duration.ofSeconds(5), () -> RedactionPolicy.defaults().redactUrl("https://example.com/" + data + "@"));
+    }
+
+    @Test
+    void theCommandThatSeleniumAddsToItsMessagesKeepsNoParameters() {
+        RedactionPolicy policy = RedactionPolicy.defaults();
+        String message = "javascript error: boom\nBuild info: version: '4.39.0'\nDriver info: org.openqa.selenium.chrome.ChromeDriver\n"
+                + "Command: [0123456789abcdef, executeScript {script=login('canary-a');\nreturn 1, args=[canary-b]}]\n"
+                + "Capabilities {browserName: chrome, bstack:options: {accessKey: canary-c}}\n"
+                + "Element: [[RemoteWebDriver: chrome on windows (0123456789abcdef)] -> xpath: //td[.='canary@example.com']]\n"
+                + "Session ID: 0123456789abcdef";
+        String safe = policy.redact(message);
+        assertFalse(safe.contains("canary") || safe.contains("0123456789abcdef"), safe);
+        assertTrue(safe.contains("Command: [[REDACTED], executeScript {parameters not recorded}]\nCapabilities {browserName: chrome"), safe);
+        assertTrue(safe.startsWith("javascript error: boom\nBuild info: version: '4.39.0'"), safe);
+        assertEquals(safe, policy.redact(safe), "idempotent");
+        String find = policy.redact("no such element\nCommand: [0123456789abcdef, findElement {using=id, value=save}]\nCapabilities {}");
+        assertTrue(find.contains("findElement {using=id, value=save}]"), find);
+        assertEquals("Command: [unfinished", policy.redact("Command: [unfinished"));
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> policy.redact("Command: [a, b {c}] -> x: ".repeat(200_000)));
+    }
+
+    @Test
+    void selectorLiteralsCanBeMaskedCompletely() {
+        RedactionPolicy policy = RedactionPolicy.builder().maskSelectorLiterals(true).build();
+        assertEquals("xpath: //td[text()='[REDACTED]']", policy.redactSelector("xpath: //td[text()='Jan Kowalski']"));
+        assertEquals("link text: [REDACTED]", policy.redactSelector("link text: Jan Kowalski"));
+        assertFalse(policy.redact("failed for By.linkText: Jan Kowalski").contains("Kowalski"));
+        assertFalse(policy.redact("no such element: {\"method\":\"xpath\",\"selector\":\"//td[.='Jan Kowalski']\"}").contains("Kowalski"));
+        assertEquals("id: save", policy.redactSelector("id: save"));
     }
 
     @Test

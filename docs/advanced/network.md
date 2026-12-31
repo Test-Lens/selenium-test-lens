@@ -344,6 +344,22 @@ Optional<NetworkEvent> findMatchingEvent(NetworkWaitCondition condition)
 
 The convenience wait overload builds a URL-substring/status condition. BiDi callbacks signal active waits immediately; the condition still uses a global deadline and tolerates spurious wakeups. Unsupported capture returns `SKIPPED/UNSUPPORTED_CAPTURE_MODE` with zero attempts, failed BiDi startup returns `FAILED/CAPTURE_START_FAILED` with zero attempts, and `OFF`, a stopped capture, or `stop()` during a wait returns `CAPTURE_NOT_STARTED`. These wait outcomes are unchanged. `expectResponse()` converts every non-match into `NetworkAssertionError`. Failed assertions preserve the lifecycle status in their summary and expose a redacted message and diagnostic cause/suppressed graph.
 
+## Response bodies and business assertions
+
+Since 0.8.0 a test can observe the response to the request an action sends and assert on its status and its JSON
+content, and the report can show redacted request and response bodies. Both are optional and use WebDriver BiDi data
+collectors only. See [Network bodies and response assertions](network-bodies.md).
+
+```java
+try (NetworkResponseObservation observation = network.observeResponse(
+        NetworkRequestCriteria.of("POST", "/api/orders"))) {
+    lens.locator(submitButton).click();
+    NetworkObservedResponse response = observation.await(Duration.ofSeconds(10));
+    response.assertStatus(200);
+    response.json().assertValue("result", "OK").assertEmpty("validationErrors");
+}
+```
+
 ## Session attachment
 
 <!-- API SIGNATURES: io.github.testlens.selenium.network.NetworkDiagnostics -->
@@ -380,7 +396,7 @@ Headers are disabled by default. When enabled, string and base64 BiDi values are
 
 Matching, method/status evaluation, request-response correlation, and redirect handling use the private raw session buffer. Public `events()`, `summary()`/`firstFailure()`, wait results, assertion errors, logger entries, and exporters are separate immutable diagnostic snapshots. Their URLs remove userinfo and fragments, mask recognized query values, preserve safe query values, and fail closed for malformed input. This split prevents redaction from changing network behavior while ensuring a later capture event or restart cannot mutate an already returned summary. Unknown query parameters can still contain sensitive data; configure additional keys or literal secrets when needed.
 
-This is passive diagnostics, not interception, blocking, mocking, body capture, CDP, performance logs, or a general BiDi wrapper. The implementation deliberately isolates Selenium's beta 4.39 BiDi API behind an internal adapter.
+This is passive diagnostics, not interception, blocking, mocking, CDP, performance logs, or a general BiDi wrapper. Request and response bodies are not captured unless [body capture](network-bodies.md) is enabled, which is available since 0.8.0 and off by default. The implementation deliberately isolates Selenium's beta 4.39 BiDi API behind an internal adapter.
 
 The typed `RequestData` shipped in Selenium Java 4.39.0 does not expose destination or a fetch/XHR/beacon initiator classification. Lens does not inspect raw protocol events and does not guess from URL suffixes, MIME types, or headers. Consequently BiDi `NetworkRequest.resourceType()` can be empty and raw log metadata reports `resourceTypeAvailable=false`. Manual events retain a resource type explicitly supplied by their producer. Configure successful API traffic in the HUD with explicit URL patterns.
 

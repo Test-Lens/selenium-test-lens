@@ -348,9 +348,16 @@ public class PageWaits {
         }
     }
 
+    private void indicatorScript(String script, Object... arguments) {
+        try (io.github.testlens.core.trace.command.CommandContext.Mark ignoredMark =
+                     io.github.testlens.core.trace.command.CommandContext.diagnostic("overlay")) {
+            js.executeScript(script, arguments);
+        }
+    }
+
     private void showIndicator(String waitKind) {
         try {
-            js.executeScript(WaitHudJs.INIT
+            indicatorScript(WaitHudJs.INIT
                     + "if (waitHud && waitHud.showIndicator) { waitHud.showIndicator(arguments[0]); }", waitKind);
         } catch (RuntimeException ignored) {
             // Decorative HUD only.
@@ -359,7 +366,7 @@ public class PageWaits {
 
     private void hideIndicator() {
         try {
-            js.executeScript(WaitHudJs.bridgeScript()
+            indicatorScript(WaitHudJs.bridgeScript()
                     + "if (waitHud && waitHud.hideIndicator) { waitHud.hideIndicator(); }");
         } catch (RuntimeException ignored) {
             // Decorative HUD only.
@@ -368,7 +375,7 @@ public class PageWaits {
 
     private void rememberLastWaitMessage(String message) {
         try {
-            js.executeScript(rememberLastWaitMessageScript(), message);
+            indicatorScript(rememberLastWaitMessageScript(), message);
         } catch (RuntimeException ignored) {
             // Decorative HUD only.
         }

@@ -158,13 +158,15 @@ final class ReportInteractions {
         search.sendKeys(searchTerm);
         String needle = searchTerm.toLowerCase(java.util.Locale.ROOT);
         assertEquals(Boolean.TRUE, js.executeScript("""
+                const text = node => node.dataset.search ?? node.querySelector('.tl-node-name').textContent.toLowerCase();
                 const shown = Array.from(document.querySelectorAll('[data-flow] .tl-node')).filter(node => node.offsetParent !== null);
-                return shown.length > 0 && shown.some(node => (node.dataset.search || '').includes(arguments[0]));
+                return shown.length > 0 && shown.some(node => text(node).includes(arguments[0]));
                 """, needle), "search reveals the matching node inside its collapsed step: " + searchTerm);
         // Exactly the matching nodes, the steps that contain them and what they contain stay visible.
         assertEquals(Boolean.TRUE, js.executeScript("""
                 const all = Array.from(document.querySelectorAll('[data-flow] .tl-node'));
-                const matches = node => (node.dataset.search || '').includes(arguments[0]);
+                const text = node => node.dataset.search ?? node.querySelector('.tl-node-name').textContent.toLowerCase();
+                const matches = node => text(node).includes(arguments[0]);
                 const expected = node => matches(node) || Array.from(node.querySelectorAll('.tl-node')).some(matches)
                     || all.some(other => other !== node && other.contains(node) && matches(other));
                 return all.every(node => (node.offsetParent !== null) === expected(node));
@@ -227,9 +229,36 @@ final class ReportInteractions {
                     return Array.from(document.querySelectorAll('table.tl-telemetry-table tbody tr'))
                       .filter(row => !row.hidden).every(row => row.dataset.failed === 'true');
                     """));
-            driver.findElement(By.cssSelector("[data-telemetry-filter='all']")).click();
+            driver.findElement(By.cssSelector("details.tl-telemetry [data-telemetry-filter='all']")).click();
             assertEquals(rows, visible(js, "table.tl-telemetry-table tbody tr"));
         }
+    }
+
+    /** The command axis has its own filters, and hiding the network sections does not hide it. */
+    static void commandAxis(WebDriver driver) {
+        JavascriptExecutor js = (JavascriptExecutor) driver;
+        String rows = "table.tl-command-table tbody tr";
+        assertEquals(0L, count(js, rows), "the table is built when it is opened");
+        js.executeScript("document.querySelector('details.tl-command-axis').open = true");
+        new WebDriverWait(driver, WAIT).until(ignored -> count(js, rows) > 0);
+        long all = visible(js, rows);
+        for (String filter : List.of("test", "lens-operation", "lens-diagnostic", "poll", "event", "outside", "error")) {
+            WebElement chip = driver.findElement(By.cssSelector(".tl-command-axis [data-command-filter='" + filter + "']"));
+            if (!chip.isEnabled()) continue;
+            js.executeScript("arguments[0].scrollIntoView({block:'center'})", chip);
+            chip.click();
+            assertEquals(Boolean.TRUE, js.executeScript("""
+                    const shown = Array.from(document.querySelectorAll('table.tl-command-table tbody tr')).filter(row => !row.hidden);
+                    return shown.length > 0 && shown.every(row => row.dataset.tags.split(' ').includes(arguments[0]));
+                    """, filter), filter);
+        }
+        driver.findElement(By.cssSelector(".tl-command-axis [data-command-filter='all']")).click();
+        assertEquals(all, visible(js, rows));
+        WebElement network = driver.findElement(By.cssSelector("[data-flow-toggle='network']"));
+        js.executeScript("arguments[0].scrollIntoView({block:'center'})", network);
+        network.click();
+        assertEquals(all, visible(js, rows), "commands are not network events");
+        network.click();
     }
 
     static void failedReport(WebDriver driver, Path report) {

@@ -7,12 +7,18 @@ import io.github.testlens.core.logging.UiTestLensLogLevel;
 import io.github.testlens.core.logging.UiTestLensStatus;
 import io.github.testlens.core.trace.TraceArtifact;
 import io.github.testlens.core.trace.UiTestLensSession;
+import io.github.testlens.core.redaction.PayloadRedaction;
 import io.github.testlens.core.redaction.RedactionPolicy;
 import org.openqa.selenium.WebDriver;
 
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -24,14 +30,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Provides passive manual or WebDriver BiDi network diagnostics for one WebDriver session.
  * Requested and active capture modes are distinct: unsupported or failed starts never constitute a valid capture
- * snapshot. The component observes metadata exposed by WebDriver BiDi; it does not intercept, mock, or capture
- * request or response bodies, and it does not fall back to CDP or performance logs.
+ * snapshot. The component observes what WebDriver BiDi exposes and nothing else: it does not intercept or mock
+ * requests, does not repeat them, and does not fall back to CDP, DevTools, performance logs or a proxy.
+ *
+ * <p>Request and response bodies are captured only when {@link NetworkDiagnosticsOptions#bodyCapture()} enables them,
+ * through WebDriver BiDi data collectors on the connection the capture already uses. A body exists in two forms that
+ * are kept apart: the content as the browser provided it, which only {@link #observeResponse(NetworkRequestCriteria)}
+ * hands to the assertions of a test and which is never written anywhere, and the redacted
+ * {@link NetworkCapturedBody}, which is what the network log, the trace and the report contain.
  */
 public final class NetworkDiagnostics {
     private final WebDriver driver;
@@ -57,10 +70,25 @@ public final class NetworkDiagnostics {
     private int ignoredEvents;
     private int droppedEvents;
     private int startAttempts;
+    private final List<NetworkResponseObservation> observations = new ArrayList<>();
+    private final Map<String, NetworkCapturedBody> capturedBodies = new LinkedHashMap<>();
+    private long exportedBodyChars;
+    /** When each request of this generation was first seen; independent of how many events are retained. */
+    private final LinkedHashMap<String, Long> requestSequence = new LinkedHashMap<>();
+    private long requestsSeen;
+    private boolean requestSequenceOverflow;
 
     private static final String START_ATTEMPTS = "captureStartAttempts";
     private static final Duration START_RETRY_BACKOFF = Duration.ofMillis(250);
     private static final Duration MAX_START_RETRY_BACKOFF = Duration.ofSeconds(1);
+    private static final int MAX_OPEN_OBSERVATIONS = 64;
+    private static final int MAX_OBSERVED_EXCHANGES = 64;
+    private static final int MAX_TRACKED_REQUESTS = 16_384;
+    private static final Duration OBSERVATION_POLL = Duration.ofMillis(250);
+    /** Statuses with which a response sends the browser on to another URL. */
+    private static final Set<Integer> REDIRECT_STATUSES = Set.of(301, 302, 303, 307, 308);
+    private static final String BODY_PENDING = "PENDING";
+    private static final Duration BODY_DRAIN = Duration.ofMillis(1500);
 
     public NetworkDiagnostics(WebDriver driver) {
         this(driver, OverlayLogger.noop(), SeleniumBiDiNetworkCaptureSource::open);
@@ -89,6 +117,7 @@ public final class NetworkDiagnostics {
                 ? NetworkDiagnosticsOptions.defaults() : requestedOptions;
         NetworkCaptureMode requestedMode = effective.captureMode();
         long token;
+        List<NetworkObservedResponse> ended = new ArrayList<>();
         lock.lock();
         try {
             // A later start/stop may finish while the old source performs health/cleanup I/O.
@@ -97,6 +126,7 @@ public final class NetworkDiagnostics {
             options = effective;
             generation++;
             token = generation;
+            endObservationsLocked(ended);
             started = false;
             activeMode = null;
             status = NetworkDiagnosticsStatus.STOPPED;
@@ -106,6 +136,8 @@ public final class NetworkDiagnostics {
             startInProgress = requestedMode == NetworkCaptureMode.BIDI
                     || requestedMode == NetworkCaptureMode.AUTO;
             limitWarningEmitted = false;
+            requestSequence.clear();
+            requestSequenceOverflow = false;
             startAttempts = 0;
             statusMessage = "Network diagnostics are not started";
             if (requestedMode == NetworkCaptureMode.OFF) {
@@ -123,6 +155,7 @@ public final class NetworkDiagnostics {
         } finally {
             lock.unlock();
         }
+        ended.forEach(NetworkObservedResponse::release);
         if (requestedMode == NetworkCaptureMode.OFF) {
             emit(UiTestLensEventType.NETWORK_DIAGNOSTICS_STOPPED, UiTestLensStatus.SKIPPED,
                     UiTestLensLogLevel.INFO, statusMessage(), null, null);
@@ -186,6 +219,7 @@ public final class NetworkDiagnostics {
                 } else {
                     activated = true;
                     emitStarted(NetworkCaptureMode.BIDI);
+                    reportBodyCapture(token, effective);
                 }
                 break;
             } catch (NetworkCaptureUnsupportedException unsupported) {
@@ -327,6 +361,17 @@ public final class NetworkDiagnostics {
     private long stopGeneration() {
         NetworkCaptureSource source;
         long stoppedGeneration;
+        List<NetworkObservedResponse> ended = new ArrayList<>();
+        // Bodies that are being read belong to the last exchanges before the stop, which a failed test needs most.
+        // They get a moment to arrive; whatever is not read by then is reported as not read.
+        NetworkCaptureSource draining;
+        lock.lock();
+        try {
+            draining = started && options.bodyCapture().enabled() ? captureSource : null;
+        } finally {
+            lock.unlock();
+        }
+        if (draining != null) draining.bodies().awaitIdle(BODY_DRAIN);
         lock.lock();
         try {
             if (!started && captureSource == null && !startInProgress) return generation;
@@ -342,10 +387,12 @@ public final class NetworkDiagnostics {
                     : "Network diagnostics stopped after the capture was lost: " + statusMessage;
             source = captureSource;
             captureSource = null;
+            endObservationsLocked(ended);
             eventArrived.signalAll();
         } finally {
             lock.unlock();
         }
+        ended.forEach(NetworkObservedResponse::release);
         RuntimeException closeFailure = closeQuietly(source, null);
         if (closeFailure != null) {
             lock.lock();
@@ -406,8 +453,10 @@ public final class NetworkDiagnostics {
                 ignoredEvents++;
                 return redactEvent(event);
             }
+            bindObservations(event);
             NetworkEvent sanitized = retainable(event);
             AddResult result = addCaptured(sanitized);
+            completeObservations(event, sanitized, null);
             recorded = result == AddResult.ADDED ? sanitized : null;
             if (recorded != null) emission = prepareRawLog(recorded);
             warnLimit = result == AddResult.DROPPED_WITH_WARNING;
@@ -659,17 +708,32 @@ public final class NetworkDiagnostics {
         boolean recorded = false;
         RawLogEmission emission = null;
         boolean warnLimit = false;
+        BodyPlan plan;
+        NetworkBodyChannel channel;
         lock.lock();
         try {
             if (!started || activeMode != NetworkCaptureMode.BIDI || generation != token) return;
-            NetworkEvent retained = retainable(event);
+            bindObservations(event);
+            plan = planBodies(event);
+            NetworkEvent retained = retainable(plan == null ? event : plan.annotate(event));
             AddResult result = addCaptured(retained);
             recorded = result == AddResult.ADDED;
             if (recorded) emission = prepareRawLog(retained);
             warnLimit = result == AddResult.DROPPED_WITH_WARNING;
+            completeObservations(event, retained, plan);
+            channel = captureSource == null ? NetworkBodyChannel.NONE : captureSource.bodies();
         } finally { lock.unlock(); }
         if (recorded) emitRecorded(emission);
         if (warnLimit) emitLimitWarning();
+        if (plan == null) return;
+        // Reading is asked for after the lock is released and is carried out on the reader thread of the source, so
+        // the thread that delivers browser events never waits for a command.
+        for (BodyTask task : plan.tasks) {
+            if (task.read()) {
+                channel.read(task.direction(), task.requestId(), task.urgent(), read -> bodyArrived(token, task, read));
+            }
+            else channel.release(task.direction(), task.requestId());
+        }
     }
 
     private void recordIgnored(long token) {
@@ -1006,6 +1070,7 @@ public final class NetworkDiagnostics {
             metadata.put("observedAtEpochMs", String.valueOf(event.timestamp().toEpochMilli()));
         }
         metadata.put("durationMs", details.durationMs());
+        exchangeDetails(event, metadata);
         metadata.put("hudVisible", String.valueOf(emission.hudVisible()));
         emit(eventType, UiTestLensStatus.INFO, UiTestLensLogLevel.INFO,
                 compactMessage(event, details), event.url(), null, metadata);
@@ -1180,6 +1245,732 @@ public final class NetworkDiagnostics {
     private static String messageFor(Throwable throwable) {
         String message = throwable.getMessage();
         return message == null || message.isBlank() ? throwable.getClass().getSimpleName() : message;
+    }
+
+    // ---- request and response bodies ------------------------------------------------------------------------------
+
+    /**
+     * Whether request and response bodies can be captured right now. Read it before an action that cannot be
+     * repeated when the test depends on a body: a capture that is not available is never replaced by another source.
+     *
+     * @since 0.8.0
+     */
+    public NetworkBodyCaptureState bodyCapture() {
+        lock.lock();
+        try {
+            NetworkBodyCaptureOptions capture = options.bodyCapture();
+            boolean running = started && activeMode == NetworkCaptureMode.BIDI && captureSource != null;
+            NetworkBodyChannel channel = running ? captureSource.bodies() : NetworkBodyChannel.NONE;
+            String reason = "";
+            NetworkBodyCaptureAvailability[] states = new NetworkBodyCaptureAvailability[2];
+            for (NetworkBodyDirection direction : NetworkBodyDirection.values()) {
+                NetworkBodyCaptureAvailability state;
+                if (!capture.captures(direction)) {
+                    state = NetworkBodyCaptureAvailability.DISABLED;
+                } else if (!running) {
+                    state = NetworkBodyCaptureAvailability.NOT_STARTED;
+                    if (reason.isEmpty()) reason = statusMessage;
+                } else {
+                    String unavailable = channel.unavailableReason(direction);
+                    state = unavailable.isEmpty() ? NetworkBodyCaptureAvailability.AVAILABLE
+                            : NetworkBodyCaptureAvailability.UNSUPPORTED;
+                    if (!unavailable.isEmpty() && reason.isEmpty()) reason = unavailable;
+                }
+                states[direction.ordinal()] = state;
+            }
+            return new NetworkBodyCaptureState(states[0], states[1], redactionPolicy.redact(reason));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * The bodies that were read, in the redacted form that is published. A body that was not read because capture is
+     * off, a filter excluded it, it was empty, too large or of an unsupported type has no entry here; its status is
+     * an attribute of the response event.
+     *
+     * @since 0.8.0
+     */
+    public List<NetworkCapturedBody> capturedBodies() {
+        lock.lock();
+        try { return List.copyOf(capturedBodies.values()); } finally { lock.unlock(); }
+    }
+
+    /**
+     * Starts observing the response to a request that has not been sent yet. Call it before the action that sends the
+     * request, and close the observation when the assertions are done.
+     *
+     * @param criteria the request to select; {@code null} selects the next request of any kind
+     * @since 0.8.0
+     */
+    public NetworkResponseObservation observeResponse(NetworkRequestCriteria criteria) {
+        NetworkRequestCriteria effective = criteria == null ? NetworkRequestCriteria.builder().build() : criteria;
+        lock.lock();
+        try {
+            observations.removeIf(observation -> observation.closed);
+            if (observations.size() >= MAX_OPEN_OBSERVATIONS) {
+                throw new IllegalStateException("Too many open network observations (" + MAX_OPEN_OBSERVATIONS
+                        + "); close the ones that are finished");
+            }
+            NetworkResponseObservation observation =
+                    new NetworkResponseObservation(this, effective, generation, requestsSeen);
+            observations.add(observation);
+            return observation;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    void closeObservation(NetworkResponseObservation observation) {
+        List<NetworkObservedResponse> delivered = new ArrayList<>();
+        lock.lock();
+        try {
+            if (observation.closed) return;
+            observation.closed = true;
+            observations.remove(observation);
+            releaseLocked(observation, delivered);
+            eventArrived.signalAll();
+        } finally {
+            lock.unlock();
+        }
+        delivered.forEach(NetworkObservedResponse::release);
+    }
+
+    /** Drops the content of an observation; the responses it handed out are released by the caller without the lock. */
+    private static void releaseLocked(NetworkResponseObservation observation, List<NetworkObservedResponse> delivered) {
+        for (ObservedExchange exchange : observation.exchanges.values()) {
+            exchange.clearContent();
+            if (exchange.delivered != null) delivered.add(exchange.delivered);
+        }
+    }
+
+    /**
+     * A capture generation ended. Its observations keep the facts of the responses that arrived, so a wait can still
+     * return them, but no content: open reads end, content that was not handed out is dropped, and the responses that
+     * were handed out are added to {@code delivered} for the caller to release once the lock is free. The observations
+     * no longer count as open.
+     */
+    private void endObservationsLocked(List<NetworkObservedResponse> delivered) {
+        for (NetworkResponseObservation observation : observations) {
+            for (ObservedExchange exchange : observation.exchanges.values()) {
+                exchange.abandonPending("Network capture ended before the body was read");
+                exchange.dropContent("Network capture ended; the content was dropped");
+                if (exchange.delivered != null) delivered.add(exchange.delivered);
+            }
+        }
+        observations.clear();
+    }
+
+    NetworkObservationOutcome awaitObservation(NetworkResponseObservation observation, int index, Duration timeout) {
+        Instant startedAt = Instant.now();
+        String described = redactionPolicy.redact(observation.criteria().describe());
+        emit(UiTestLensEventType.NETWORK_WAIT_STARTED, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO,
+                "Network observation wait started: " + described, null, null);
+        NetworkObservationOutcome outcome;
+        lock.lock();
+        try {
+            outcome = awaitObservationLocked(observation, index, timeout, described, startedAt);
+        } finally {
+            lock.unlock();
+        }
+        boolean response = outcome.status() == NetworkObservationStatus.RESPONSE;
+        boolean timedOut = outcome.status() == NetworkObservationStatus.TIMED_OUT;
+        emit(response ? UiTestLensEventType.NETWORK_WAIT_PASSED
+                        : timedOut ? UiTestLensEventType.NETWORK_WAIT_TIMED_OUT : UiTestLensEventType.NETWORK_WAIT_FAILED,
+                response ? UiTestLensStatus.PASSED : UiTestLensStatus.FAILED,
+                response ? UiTestLensLogLevel.INFO : UiTestLensLogLevel.ERROR, outcome.message(), null, null);
+        return outcome;
+    }
+
+    private NetworkObservationOutcome awaitObservationLocked(NetworkResponseObservation observation, int index,
+                                                             Duration timeout, String described, Instant startedAt) {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        boolean healthChecked = false;
+        while (true) {
+            if (observation.closed) {
+                return outcome(NetworkObservationStatus.CLOSED, null, "The network observation is closed", startedAt);
+            }
+            ObservedExchange exchange = exchangeAt(observation, index);
+            boolean running = started && generation == observation.generation;
+            if (exchange != null && exchange.failure != null) {
+                return outcome(NetworkObservationStatus.TRANSPORT_ERROR, null, "Request for " + described
+                        + " failed without a response: " + exchange.failure, startedAt);
+            }
+            if (exchange != null && exchange.response != null) {
+                if (!running) exchange.abandonPending("Network capture ended before the body was read");
+                if (!exchange.bodiesPending()) {
+                    NetworkObservedResponse response = deliver(exchange);
+                    return outcome(NetworkObservationStatus.RESPONSE, response, "Response observed for " + described
+                            + ": HTTP " + response.status(), startedAt);
+                }
+            }
+            if (!running) {
+                String why = generation != observation.generation
+                        ? (observation.generation == 0 && !started ? "network capture was not started"
+                                : "network capture was restarted or stopped after the observation was created")
+                        : statusMessage;
+                return outcome(NetworkObservationStatus.CAPTURE_UNAVAILABLE, null,
+                        "No response can be observed for " + described + ": " + why, startedAt);
+            }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) {
+                if (exchange != null && exchange.response != null) {
+                    exchange.abandonPending("The body was not read before the wait ended");
+                    continue;
+                }
+                if (!healthChecked) {
+                    // A lost connection explains a missing response better than a timeout does.
+                    healthChecked = true;
+                    verifyCaptureHealthLocked("WAIT");
+                    continue;
+                }
+                return outcome(NetworkObservationStatus.TIMED_OUT, null, "No response for " + described + " within "
+                        + timeout.toMillis() + " ms; matching requests seen: " + observation.exchanges.size()
+                        + (exchange == null ? "" : ", the request was sent and is still pending"), startedAt);
+            }
+            try {
+                eventArrived.awaitNanos(Math.min(remaining, OBSERVATION_POLL.toNanos()));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return outcome(NetworkObservationStatus.CLOSED, null, "The wait for " + described + " was interrupted",
+                        startedAt);
+            }
+        }
+    }
+
+    private NetworkObservationOutcome outcome(NetworkObservationStatus status, NetworkObservedResponse response,
+                                              String message, Instant startedAt) {
+        return new NetworkObservationOutcome(status, response, redactionPolicy.redact(message), elapsedSince(startedAt));
+    }
+
+    private static ObservedExchange exchangeAt(NetworkResponseObservation observation, int index) {
+        if (index >= observation.exchanges.size()) return null;
+        int position = 0;
+        for (ObservedExchange exchange : observation.exchanges.values()) {
+            if (position++ == index) return exchange;
+        }
+        return null;
+    }
+
+    /** Hands the content to the test; from here on only the returned response holds it. */
+    private NetworkObservedResponse deliver(ObservedExchange exchange) {
+        if (exchange.delivered != null) return exchange.delivered;
+        NetworkResponse response = exchange.response.response();
+        String subject = join(exchange.method, safeUrlPreview(response.url()));
+        NetworkAssertionContext context = new NetworkAssertionContext(redactionPolicy,
+                options.bodyCapture().redaction(), subject.isBlank() ? "the observed request" : subject,
+                this::emitAssertion);
+        NetworkBody requestBody = body(NetworkBodyDirection.REQUEST, exchange.request, context);
+        NetworkBody responseBody = body(NetworkBodyDirection.RESPONSE, exchange.body, context);
+        exchange.clearContent();
+        boolean timed = Boolean.parseBoolean(exchange.response.attributes().getOrDefault("durationAvailable", "false"));
+        exchange.delivered = new NetworkObservedResponse(response.requestId(), exchange.method, response.url(),
+                response.status(), response.statusText(), response.mimeType(), redirectCount(exchange.response),
+                exchange.response.attributes().getOrDefault("browsingContext", ""),
+                timed ? response.duration() : Duration.ZERO, response.headers(), requestBody, responseBody, context);
+        return exchange.delivered;
+    }
+
+    private NetworkBody body(NetworkBodyDirection direction, ObservedExchange.Slot slot, NetworkAssertionContext context) {
+        return new NetworkBody(direction, slot.status, redactionPolicy.redact(slot.reason), slot.content,
+                slot.contentType, slot.sizeBytes, context);
+    }
+
+    private void emitAssertion(boolean passed, String message) {
+        emit(passed ? UiTestLensEventType.NETWORK_ASSERTION_PASSED : UiTestLensEventType.NETWORK_ASSERTION_FAILED,
+                passed ? UiTestLensStatus.PASSED : UiTestLensStatus.FAILED,
+                passed ? UiTestLensLogLevel.INFO : UiTestLensLogLevel.ERROR, message, null, null);
+    }
+
+    /** Selects requests for the open observations. Called with the event as the browser reported it. */
+    private void bindObservations(NetworkEvent event) {
+        if (!observations.isEmpty()) {
+            String context = event.attributes().getOrDefault("browsingContext", "");
+            if (event.request() != null) {
+                NetworkRequest request = event.request();
+                // A redirect hop of a request that started before the observation is not a new request.
+                bind(request.id(), request.method(), request.url(), context, redirectCount(event) > 0);
+            } else if (event.response() != null && event.correlatedRequest() != null) {
+                // The response overtook its request event, or the request event never arrived. It is bound here,
+                // before the bodies are planned, so the body of an observed exchange is not released as unwanted.
+                NetworkRequest correlated = event.correlatedRequest();
+                bind(event.response().requestId(), correlated.method(), correlated.url(), context, true);
+            }
+        }
+        noteRequest(event);
+    }
+
+    private void bind(String requestId, String method, String url, String context, boolean onlyIfNew) {
+        for (NetworkResponseObservation observation : observations) {
+            if (observation.closed || observation.generation != generation) continue;
+            if (observation.exchanges.containsKey(requestId)) continue;
+            if (observation.exchanges.size() >= MAX_OBSERVED_EXCHANGES) continue;
+            if (!observation.criteria().matches(method, url, context)) continue;
+            // A request event can arrive after the response of its request. An exchange that was complete before
+            // the observation existed stays out even then.
+            if (onlyIfNew ? seenBefore(observation, requestId) : knownBefore(observation, requestId)) continue;
+            observation.exchanges.put(requestId, new ObservedExchange(requestId, method));
+        }
+    }
+
+    /**
+     * Whether the request was known when the observation was created. The answer does not depend on the retained
+     * events, which stop growing at their limit. A request this capture no longer remembers counts as known: an
+     * observation must not take an old request for the one the action sent.
+     */
+    private boolean seenBefore(NetworkResponseObservation observation, String requestId) {
+        Long sequence = requestSequence.get(requestId);
+        if (sequence != null) return sequence <= observation.requestsAtRegistration;
+        return requestSequenceOverflow;
+    }
+
+    /** Whether this capture saw the request, in any of its events, before the observation was created. */
+    private boolean knownBefore(NetworkResponseObservation observation, String requestId) {
+        Long sequence = requestSequence.get(requestId);
+        return sequence != null && sequence <= observation.requestsAtRegistration;
+    }
+
+    /** Remembers when a request was first seen in this generation. */
+    private void noteRequest(NetworkEvent event) {
+        String requestId = event.request() != null ? event.request().id()
+                : event.response() != null ? event.response().requestId()
+                : event.failure() != null ? event.failure().requestId() : null;
+        if (requestId == null || requestId.isEmpty() || requestSequence.containsKey(requestId)) return;
+        requestSequence.put(requestId, ++requestsSeen);
+        if (requestSequence.size() > MAX_TRACKED_REQUESTS) {
+            requestSequence.remove(requestSequence.keySet().iterator().next());
+            requestSequenceOverflow = true;
+        }
+    }
+
+    private boolean observed(String requestId) {
+        for (NetworkResponseObservation observation : observations) {
+            if (!observation.closed && observation.generation == generation
+                    && observation.exchanges.containsKey(requestId)) return true;
+        }
+        return false;
+    }
+
+    /** Gives a response or a failure to the observations that selected its request. */
+    private void completeObservations(NetworkEvent event, NetworkEvent retained, BodyPlan plan) {
+        if (observations.isEmpty()) return;
+        boolean signal = false;
+        if (event.response() != null) {
+            String requestId = event.response().requestId();
+            NetworkRequest correlated = event.correlatedRequest();
+            for (NetworkResponseObservation observation : observations) {
+                if (observation.closed || observation.generation != generation) continue;
+                ObservedExchange exchange = observation.exchanges.get(requestId);
+                if (exchange == null || exchange.response != null || redirectHop(event)) continue;
+                if (exchange.method.isEmpty() && correlated != null) exchange.method = correlated.method();
+                exchange.response = retained;
+                if (plan != null) plan.apply(exchange);
+                signal = true;
+            }
+        } else if (event.failure() != null) {
+            String requestId = event.failure().requestId();
+            for (NetworkResponseObservation observation : observations) {
+                if (observation.closed || observation.generation != generation) continue;
+                ObservedExchange exchange = observation.exchanges.get(requestId);
+                if (exchange == null || exchange.response != null) continue;
+                exchange.failure = retained.failure() == null ? "network error" : retained.failure().message();
+                signal = true;
+            }
+        } else if (event.request() != null) {
+            signal = true;
+        }
+        if (signal) eventArrived.signalAll();
+    }
+
+    private static long redirectCount(NetworkEvent event) {
+        try {
+            return Long.parseLong(event.attributes().getOrDefault("redirectCount", "0"));
+        } catch (NumberFormatException invalid) {
+            return 0;
+        }
+    }
+
+    /** A response that sends the browser on. WebDriver BiDi keeps the request id and exposes only the last body. */
+    private static boolean redirectHop(NetworkEvent event) {
+        return event.response() != null && REDIRECT_STATUSES.contains(event.response().status())
+                && Boolean.parseBoolean(event.attributes().getOrDefault("redirectsOn", "false"));
+    }
+
+    /** Decides, for a response as the browser reported it, what happens to its two bodies. */
+    private BodyPlan planBodies(NetworkEvent event) {
+        NetworkBodyCaptureOptions capture = options.bodyCapture();
+        if (event.response() == null || !capture.enabled()) return null;
+        NetworkResponse response = event.response();
+        NetworkRequest request = event.correlatedRequest();
+        String method = request == null ? "" : safe(request.method());
+        String requestId = safe(response.requestId());
+        NetworkBodyChannel channel = captureSource == null ? NetworkBodyChannel.NONE : captureSource.bodies();
+        BodyPlan plan = new BodyPlan();
+        boolean wanted = observed(requestId) || !capture.observedRequestsOnly()
+                && capture.matchesUrl(response.url()) && capture.matchesMethod(method);
+        for (NetworkBodyDirection direction : NetworkBodyDirection.values()) {
+            boolean requestSide = direction == NetworkBodyDirection.REQUEST;
+            // The whole Content-Type header where the source provides it: it names the character set.
+            String contentType = requestSide ? event.attributes().getOrDefault("requestContentType", "")
+                    : event.attributes().getOrDefault("responseContentType", safe(response.mimeType()));
+            long size = size(event.attributes().get(requestSide ? "requestBodySize" : "bodySize"));
+            NetworkBodyStatus status;
+            String reason = "";
+            boolean release = false;
+            if (!capture.captures(direction)) {
+                status = NetworkBodyStatus.DISABLED;
+                reason = "Body capture is not enabled for this direction";
+            } else if (!channel.unavailableReason(direction).isEmpty()) {
+                status = NetworkBodyStatus.UNAVAILABLE;
+                reason = channel.unavailableReason(direction);
+            } else if (redirectHop(event)) {
+                status = NetworkBodyStatus.UNAVAILABLE;
+                reason = "A redirect response: WebDriver BiDi exposes only the data of the final request";
+            } else if (!wanted) {
+                status = NetworkBodyStatus.FILTERED;
+                reason = capture.observedRequestsOnly() ? "No observation selected this request"
+                        : "The URL or method filter of body capture excludes this request";
+                release = true;
+            } else if (requestSide ? size == 0 || size < 0 && contentType.isEmpty() && bodiless(method)
+                    : noContent(response.status(), method)) {
+                // Empty is stated only where HTTP rules out a body or the request declares a length of zero. A size
+                // of zero that the browser reports for a response is not trusted: the body is read, and an empty
+                // read is what makes it empty.
+                status = NetworkBodyStatus.EMPTY;
+            } else if (size > capture.maxBodyBytes()) {
+                status = NetworkBodyStatus.TOO_LARGE;
+                reason = "The body has " + size + " bytes; the limit is " + capture.maxBodyBytes();
+                release = true;
+            } else if (!capture.readable(contentType)) {
+                status = NetworkBodyStatus.UNSUPPORTED_FORMAT;
+                String type = NetworkBodyCaptureOptions.mediaType(contentType);
+                reason = type.isEmpty() ? "The exchange declared no content type"
+                        : "Content type " + type + " is not read as text";
+                release = true;
+            } else {
+                status = null;
+            }
+            plan.decide(direction, status, reason, contentType, size);
+            if (status == null || release) {
+                plan.tasks.add(new BodyTask(direction, requestId, redirectCount(event), contentType, status == null,
+                        method, safeUrlPreview(redactionPolicy.redactUrl(response.url())), response.status(),
+                        observed(requestId)));
+            }
+        }
+        return plan;
+    }
+
+    private static boolean bodiless(String method) {
+        return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
+    }
+
+    private static boolean noContent(int status, String method) {
+        return status == 204 || status == 205 || status == 304 || "HEAD".equalsIgnoreCase(method);
+    }
+
+    private static long size(String value) {
+        if (value == null || value.isBlank()) return -1;
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException invalid) {
+            return -1;
+        }
+    }
+
+    /** Runs on the reader thread of the capture source, or on the calling thread when nothing could be read. */
+    private void bodyArrived(long token, BodyTask task, BodyRead read) {
+        NetworkBodyCaptureOptions capture;
+        lock.lock();
+        try {
+            if (generation != token) return;
+            capture = options.bodyCapture();
+        } finally {
+            lock.unlock();
+        }
+        NetworkBodyStatus status;
+        String reason = "";
+        String content = null;
+        long size = -1;
+        switch (read.kind()) {
+            case TEXT -> {
+                content = read.text();
+                size = content.getBytes(StandardCharsets.UTF_8).length;
+                status = NetworkBodyStatus.AVAILABLE;
+            }
+            case BYTES -> {
+                size = read.bytes().length;
+                content = size > capture.maxBodyBytes() ? null : decode(read.bytes(), task.contentType());
+                status = content == null ? NetworkBodyStatus.UNSUPPORTED_FORMAT : NetworkBodyStatus.AVAILABLE;
+                if (content == null) reason = "The body is not text in the declared character set";
+            }
+            default -> {
+                status = NetworkBodyStatus.UNAVAILABLE;
+                reason = read.reason();
+            }
+        }
+        if (size > capture.maxBodyBytes()) {
+            status = NetworkBodyStatus.TOO_LARGE;
+            reason = "The body has " + size + " bytes; the limit is " + capture.maxBodyBytes();
+            content = null;
+        } else if (status == NetworkBodyStatus.AVAILABLE && content.isEmpty()) {
+            status = NetworkBodyStatus.EMPTY;
+            content = null;
+        }
+        // The observation gets the content first. Preparing the published form takes time in proportion to the
+        // body, and an assertion does not have to wait for it.
+        lock.lock();
+        try {
+            if (generation != token) return;
+            for (NetworkResponseObservation observation : observations) {
+                ObservedExchange exchange = observation.exchanges.get(task.requestId());
+                if (exchange == null || observation.closed || observation.generation != generation) continue;
+                ObservedExchange.Slot slot = exchange.slot(task.direction());
+                // A wait that ended without the body already said so; the content must not appear afterwards.
+                if (!slot.pending) continue;
+                slot.pending = false;
+                slot.status = status;
+                slot.reason = reason;
+                slot.content = content;
+                slot.sizeBytes = size;
+            }
+            eventArrived.signalAll();
+        } finally {
+            lock.unlock();
+        }
+        NetworkCapturedBody published = publishable(task, capture, status, reason, content, size);
+        boolean stored = false;
+        lock.lock();
+        try {
+            if (generation != token) return;
+            long room = capture.maxTotalExportedChars() - exportedBodyChars;
+            if (published.text().length() > room) {
+                published = new NetworkCapturedBody(published.requestId(), published.redirectCount(),
+                        published.direction(), NetworkBodyStatus.UNAVAILABLE,
+                        "The limit for published body text of this capture was reached", "", false,
+                        published.sizeBytes(), published.contentType());
+            }
+            String key = task.direction() + ":" + task.requestId() + "#" + task.redirectCount();
+            if (!capturedBodies.containsKey(key)) {
+                if (capturedBodies.size() < options.maxCapturedEvents()) {
+                    capturedBodies.put(key, published);
+                    exportedBodyChars += published.text().length();
+                } else {
+                    // Not kept, but still reported: the report must not say that the read never finished.
+                    published = new NetworkCapturedBody(published.requestId(), published.redirectCount(),
+                            published.direction(), NetworkBodyStatus.UNAVAILABLE,
+                            "The limit for captured bodies of this capture was reached", "", false,
+                            published.sizeBytes(), published.contentType());
+                }
+                stored = true;
+            }
+            eventArrived.signalAll();
+        } finally {
+            lock.unlock();
+        }
+        if (stored) emitBody(task, published);
+    }
+
+    /** The form of a body that may leave the test process. Nothing here keeps the content it was made from. */
+    private NetworkCapturedBody publishable(BodyTask task, NetworkBodyCaptureOptions capture, NetworkBodyStatus status,
+                                           String reason, String content, long size) {
+        String type = NetworkBodyCaptureOptions.mediaType(task.contentType());
+        if (status != NetworkBodyStatus.AVAILABLE) {
+            return new NetworkCapturedBody(task.requestId(), task.redirectCount(), task.direction(), status,
+                    redactionPolicy.redact(reason), "", false, size, type);
+        }
+        if (!capture.exportBodies()) {
+            return new NetworkCapturedBody(task.requestId(), task.redirectCount(), task.direction(),
+                    NetworkBodyStatus.WITHHELD, "Publishing bodies is turned off; the body is available to assertions only",
+                    "", false, size, type);
+        }
+        PayloadRedaction redaction = redactionPolicy.redactPayload(content, task.contentType(), capture.redaction());
+        if (redaction.withheld()) {
+            return new NetworkCapturedBody(task.requestId(), task.redirectCount(), task.direction(),
+                    NetworkBodyStatus.WITHHELD, redaction.reason(), "", false, size, type);
+        }
+        String text = redaction.text();
+        boolean truncated = text.length() > capture.maxExportedBodyChars();
+        if (truncated) text = text.substring(0, capture.maxExportedBodyChars());
+        return new NetworkCapturedBody(task.requestId(), task.redirectCount(), task.direction(),
+                redaction.outcome() == PayloadRedaction.Outcome.REDACTED ? NetworkBodyStatus.REDACTED
+                        : NetworkBodyStatus.AVAILABLE, "", text, truncated, size, type);
+    }
+
+    /** Strict decoding: bytes that are not text in the declared character set are not turned into replacement signs. */
+    private static String decode(byte[] bytes, String contentType) {
+        Charset charset = StandardCharsets.UTF_8;
+        String lower = contentType == null ? "" : contentType.toLowerCase(java.util.Locale.ROOT);
+        int at = lower.indexOf("charset=");
+        if (at >= 0) {
+            String name = lower.substring(at + 8).trim();
+            int end = name.indexOf(';');
+            if (end >= 0) name = name.substring(0, end);
+            name = name.replace("\"", "").trim();
+            try {
+                charset = Charset.forName(name);
+            } catch (IllegalArgumentException unknown) {
+                charset = StandardCharsets.UTF_8;
+            }
+        }
+        try {
+            return charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException notText) {
+            return null;
+        }
+    }
+
+    private void emitBody(BodyTask task, NetworkCapturedBody body) {
+        String prefix = task.direction() == NetworkBodyDirection.REQUEST ? "requestBody" : "responseBody";
+        Map<String, String> metadata = new LinkedHashMap<>();
+        metadata.put("networkEventType", "BODY");
+        metadata.put("requestId", task.requestId());
+        metadata.put("redirectCount", String.valueOf(task.redirectCount()));
+        metadata.put("method", task.method());
+        metadata.put("url", task.safeUrl());
+        metadata.put("bodyDirection", task.direction().name());
+        metadata.put(prefix + "Capture", body.status().name());
+        if (!body.reason().isEmpty()) metadata.put(prefix + "CaptureReason", body.reason());
+        if (!body.text().isEmpty()) metadata.put(prefix + "Text", body.text());
+        if (body.truncated()) metadata.put(prefix + "Truncated", "true");
+        if (body.sizeBytes() >= 0) metadata.put(prefix + "Bytes", String.valueOf(body.sizeBytes()));
+        if (!body.contentType().isEmpty()) metadata.put(prefix + "ContentType", body.contentType());
+        metadata.put("hudVisible", "false");
+        String label = task.direction() == NetworkBodyDirection.REQUEST ? "Request body" : "Response body";
+        emit(UiTestLensEventType.NETWORK_BODY_RECORDED, UiTestLensStatus.INFO, UiTestLensLogLevel.INFO,
+                label + " " + body.status() + ": " + join(task.method(), task.safeUrl()), null, null, metadata);
+    }
+
+    /** Says once, after a start, when body capture was asked for and the browser cannot provide it. */
+    private void reportBodyCapture(long token, NetworkDiagnosticsOptions effective) {
+        if (!effective.bodyCapture().enabled()) return;
+        NetworkBodyCaptureState state = bodyCapture();
+        boolean missing = false;
+        for (NetworkBodyDirection direction : NetworkBodyDirection.values()) {
+            missing |= state.of(direction) == NetworkBodyCaptureAvailability.UNSUPPORTED;
+        }
+        if (!missing) return;
+        String message = "Body capture is unavailable: " + state.reason()
+                + ". Bodies are reported as UNAVAILABLE; no other capture technology is used";
+        lock.lock();
+        try {
+            if (generation != token) return;
+            addInternal(NetworkEvent.warning(message));
+        } finally {
+            lock.unlock();
+        }
+        Map<String, String> metadata = new LinkedHashMap<>();
+        metadata.put("requestBodyCapture", state.requestBodies().name());
+        metadata.put("responseBodyCapture", state.responseBodies().name());
+        emit(UiTestLensEventType.NETWORK_DIAGNOSTICS_STARTED, UiTestLensStatus.WARN, UiTestLensLogLevel.WARN,
+                message, null, null, metadata);
+    }
+
+    /** Headers, query parameters, timing and body states of an exchange, for the report. All of it is redacted. */
+    private void exchangeDetails(NetworkEvent event, Map<String, String> metadata) {
+        NetworkRequest request = event.request() != null ? event.request() : event.correlatedRequest();
+        if (request != null && !request.headers().isEmpty()) metadata.put("requestHeaders", lines(request.headers()));
+        if (event.response() != null) {
+            if (!event.response().headers().isEmpty()) metadata.put("responseHeaders", lines(event.response().headers()));
+            if (!event.response().mimeType().isBlank()) metadata.put("mimeType", event.response().mimeType());
+        }
+        // Every request of a session passes here, so only what says something is recorded: a phase that took no
+        // time, a response that did not come from the cache and headers that were not asked for are left out.
+        for (String name : List.of("requestBodyCapture", "requestBodyCaptureReason", "responseBodyCapture",
+                "responseBodyCaptureReason", "timingDnsMs", "timingConnectMs", "timingTlsMs", "timingWaitMs",
+                "timingDownloadMs", "bodySize", "fromCache", "protocol")) {
+            String value = event.attributes().get(name);
+            if (value == null || value.isBlank()) continue;
+            if (value.equals("0.0") || value.equals("0") && name.startsWith("timing") || value.equals("false")) continue;
+            // The same sentence for every request; the status says it.
+            if (name.endsWith("CaptureReason")) {
+                String state = event.attributes().getOrDefault(name.substring(0, name.length() - "Reason".length()), "");
+                if (state.equals("DISABLED") || state.equals("FILTERED")) continue;
+            }
+            metadata.put(name, value);
+        }
+        NetworkDiagnosticsOptions current;
+        lock.lock();
+        try { current = options; } finally { lock.unlock(); }
+        if (current.includeHeaders()) metadata.put("headersRecorded", "true");
+        String url = safe(event.url());
+        int question = url.indexOf('?');
+        if (question < 0 || question == url.length() - 1) return;
+        String query = url.substring(question + 1);
+        int fragment = query.indexOf('#');
+        if (fragment >= 0) query = query.substring(0, fragment);
+        PayloadRedaction safeQuery = redactionPolicy.redactPayload(query, "application/x-www-form-urlencoded",
+                current.bodyCapture().redaction());
+        if (safeQuery.withheld()) {
+            metadata.put("queryStatus", "WITHHELD");
+            return;
+        }
+        StringBuilder out = new StringBuilder();
+        for (String pair : safeQuery.text().split("&")) {
+            if (pair.isEmpty()) continue;
+            int equals = pair.indexOf('=');
+            String name = equals < 0 ? pair : pair.substring(0, equals);
+            if (out.length() > 0) out.append('\n');
+            out.append(name);
+            if (current.includeQueryParameters() && equals >= 0) out.append('=').append(pair, equals + 1, pair.length());
+        }
+        metadata.put("queryParameters", out.toString());
+        // Names without values are the default and are not stated for each request.
+        if (current.includeQueryParameters()) metadata.put("queryStatus", "RECORDED");
+    }
+
+    private static String lines(Map<String, String> headers) {
+        StringBuilder out = new StringBuilder();
+        headers.forEach((name, value) -> {
+            if (out.length() > 0) out.append('\n');
+            out.append(name).append(": ").append(value == null ? "" : value.replace('\n', ' '));
+        });
+        return out.toString();
+    }
+
+    /** One body of a response: read it, or give it up in the browser. */
+    private record BodyTask(NetworkBodyDirection direction, String requestId, long redirectCount, String contentType,
+                            boolean read, String method, String safeUrl, int status, boolean urgent) {}
+
+    /** What was decided for the two bodies of one response. */
+    private static final class BodyPlan {
+        private final List<BodyTask> tasks = new ArrayList<>();
+        private final Map<String, String> attributes = new LinkedHashMap<>();
+        private final NetworkBodyStatus[] statuses = new NetworkBodyStatus[2];
+        private final String[] reasons = {"", ""};
+        private final String[] contentTypes = {"", ""};
+        private final long[] sizes = {-1, -1};
+
+        void decide(NetworkBodyDirection direction, NetworkBodyStatus status, String reason, String contentType,
+                    long size) {
+            int index = direction.ordinal();
+            statuses[index] = status;
+            reasons[index] = reason;
+            contentTypes[index] = contentType;
+            sizes[index] = size;
+            String name = direction == NetworkBodyDirection.REQUEST ? "requestBodyCapture" : "responseBodyCapture";
+            attributes.put(name, status == null ? BODY_PENDING : status.name());
+            if (!reason.isEmpty()) attributes.put(name + "Reason", reason);
+        }
+
+        NetworkEvent annotate(NetworkEvent event) {
+            Map<String, String> merged = new LinkedHashMap<>(event.attributes());
+            merged.putAll(attributes);
+            return NetworkEvent.redacted(event.id(), event.type(), event.request(), event.response(),
+                    event.correlatedRequest(), event.failure(), event.message(), event.timestamp(), merged);
+        }
+
+        void apply(ObservedExchange exchange) {
+            for (NetworkBodyDirection direction : NetworkBodyDirection.values()) {
+                int index = direction.ordinal();
+                ObservedExchange.Slot slot = exchange.slot(direction);
+                slot.pending = statuses[index] == null;
+                slot.status = statuses[index] == null ? NetworkBodyStatus.UNAVAILABLE : statuses[index];
+                slot.reason = statuses[index] == null ? "The body is still being read" : reasons[index];
+                slot.contentType = NetworkBodyCaptureOptions.mediaType(contentTypes[index]);
+                slot.sizeBytes = sizes[index];
+            }
+        }
     }
 
     private enum AddResult { ADDED, DROPPED, DROPPED_WITH_WARNING }

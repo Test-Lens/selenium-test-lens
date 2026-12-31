@@ -5,6 +5,7 @@ import io.github.testlens.core.trace.TraceArtifactType;
 import io.github.testlens.core.trace.TraceEvent;
 import io.github.testlens.core.trace.TraceEventType;
 import io.github.testlens.core.trace.TraceFailure;
+import io.github.testlens.core.trace.TraceJsonExportOptions;
 import io.github.testlens.core.trace.TraceJsonExporter;
 import io.github.testlens.core.trace.TraceMetadata;
 import io.github.testlens.core.trace.TraceStatus;
@@ -529,7 +530,7 @@ final class LegacyReportSections {
         if (event.type() != TraceEventType.NETWORK_EVENT) return false;
         String type = event.attributes().getOrDefault("uiEventType", "");
         return type.equals("NETWORK_REQUEST_RECORDED") || type.equals("NETWORK_RESPONSE_RECORDED")
-                || type.equals("NETWORK_FAILURE_RECORDED");
+                || type.equals("NETWORK_FAILURE_RECORDED") || type.equals("NETWORK_BODY_RECORDED");
     }
 
     List<TraceEvent> filteredTimelineEvents(
@@ -655,7 +656,10 @@ final class LegacyReportSections {
         if (attributes != null)
             attributes.forEach(
                     (key, value) -> {
-                        if (key == null
+                        if ("metadata.requestBodyText".equals(key) || "metadata.responseBodyText".equals(key)) {
+                            // The text is shown once, with its request; repeating it here would double the page.
+                            visible.put(key, "shown with the request, in its network details");
+                        } else if (key == null
                                 || (!key.startsWith(SELECTOR_PREFIX)
                                         && !key.startsWith(DIRECT_SELECTOR_PREFIX))) {
                             visible.put(key, value);
@@ -814,11 +818,16 @@ final class LegacyReportSections {
 
     void appendRawJson(
             StringBuilder out, UiTestLensSession session, TraceHtmlExportOptions options) {
+        // The command history has its own section; repeating it here would double the page.
         out.append("<section><details><summary>Raw JSON</summary><pre>")
                 .append(
                         escape(
                                 new TraceJsonExporter()
-                                        .export(session, options.includeStackTraces())))
+                                        .export(session, TraceJsonExportOptions.builder()
+                                                .includeStackTraces(options.includeStackTraces())
+                                                .includeCommandHistory(false)
+                                                // A body is shown once, with its request.
+                                                .includeNetworkBodies(false).build())))
                 .append("</pre></details></section>");
     }
 

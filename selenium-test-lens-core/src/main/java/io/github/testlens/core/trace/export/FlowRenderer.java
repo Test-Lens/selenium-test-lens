@@ -31,10 +31,12 @@ final class FlowRenderer {
     private final LegacyReportSections legacy = new LegacyReportSections();
     /** Prefix that keeps element ids unique when several sessions share one document. */
     private final String scope;
+    private final CommandReport commands;
     /** Whether passed steps start closed. Always true in a failed session, so the failed path stands out. */
     private boolean collapsePassed = true;
 
-    FlowRenderer(TraceHtmlExportOptions options, ReportArtifacts artifacts, String scope) {
+    FlowRenderer(TraceHtmlExportOptions options, ReportArtifacts artifacts, String scope, CommandReport commands) {
+        this.commands = commands;
         this.options = options;
         this.artifacts = artifacts;
         this.scope = scope == null ? "" : scope;
@@ -68,7 +70,8 @@ final class FlowRenderer {
                         : "<section class=\"tl-flow tl-flow-embedded\" aria-labelledby=\"").append(titleId).append("\">")
                 .append("<div class=\"tl-flow-head\"><h").append(toolbar ? "2 class=\"tl-h2\"" : "3 class=\"tl-h3\"").append(" id=\"")
                 .append(titleId).append("\">Test flow</h").append(toolbar ? "2>" : "3>");
-        if (model.roots.isEmpty()) {
+        List<Object> roots = items(model.roots, "");
+        if (roots.isEmpty()) {
             out.append("</div><p class=\"tl-empty\">No steps or operations were recorded.</p>");
             appendUnassigned(out, model);
             out.append("</section>");
@@ -78,13 +81,13 @@ final class FlowRenderer {
         out.append("</div><p class=\"tl-flow-none tl-empty\" role=\"status\" hidden>No step or operation matches.</p>")
                 .append("<ol class=\"tl-tree\">");
         boolean hasContainers = model.roots.stream().anyMatch(Row::container);
-        List<Row> loose = new ArrayList<>();
+        List<Object> loose = new ArrayList<>();
         int groups = 0;
         boolean containerSeen = false;
-        for (int index = 0; index < model.roots.size(); index++) {
-            Row row = model.roots.get(index);
-            if (hasContainers && !row.container()) {
-                loose.add(row);
+        for (Object item : roots) {
+            boolean container = item instanceof Row row && row.container();
+            if (hasContainers && !container) {
+                loose.add(item);
                 continue;
             }
             if (!loose.isEmpty()) {
@@ -92,15 +95,42 @@ final class FlowRenderer {
                         ++groups, focus, failureShots, whyAnchor);
                 loose.clear();
             }
-            containerSeen = containerSeen || row.container();
-            appendNode(out, session, model, row, focus, failureShots, whyAnchor);
+            containerSeen = containerSeen || container;
+            appendItem(out, session, model, item, focus, failureShots, whyAnchor);
         }
         if (!loose.isEmpty()) {
             appendLooseGroup(out, session, model, loose, "After the last step", ++groups, focus, failureShots, whyAnchor);
         }
         out.append("</ol>");
+        commands.appendOmittedActions(out);
         appendUnassigned(out, model);
         out.append("</section>");
+    }
+
+    /** Lens rows and the native actions of the same step in the order they started. */
+    private List<Object> items(List<Row> rows, String stepId) {
+        List<CommandReport.Native> natives = commands.nativeActions(stepId);
+        List<Object> items = new ArrayList<>(rows.size() + natives.size());
+        int next = 0;
+        for (Row row : rows) {
+            while (next < natives.size() && natives.get(next).offset().compareTo(commands.offset(row)) < 0) {
+                items.add(natives.get(next++));
+            }
+            items.add(row);
+        }
+        items.addAll(natives.subList(next, natives.size()));
+        return items;
+    }
+
+    private List<Object> children(Row row) {
+        String id = row.operationId();
+        return id.isEmpty() ? new ArrayList<>(row.children) : items(row.children, id);
+    }
+
+    private void appendItem(StringBuilder out, UiTestLensSession session, StepTimelineModel model, Object item, Row focus,
+                            List<ReportArtifacts.Entry> failureShots, String whyAnchor) {
+        if (item instanceof Row row) appendNode(out, session, model, row, focus, failureShots, whyAnchor);
+        else commands.appendNative(out, (CommandReport.Native) item, model);
     }
 
     private void appendToolbar(StringBuilder out, StepTimelineModel model) {
@@ -126,23 +156,27 @@ final class FlowRenderer {
     }
 
     /** Operations executed outside every step, kept together where they happened instead of being flattened. */
-    private void appendLooseGroup(StringBuilder out, UiTestLensSession session, StepTimelineModel model, List<Row> rows,
+    private void appendLooseGroup(StringBuilder out, UiTestLensSession session, StepTimelineModel model, List<Object> items,
                                   String position, int number, Row focus, List<ReportArtifacts.Entry> failureShots,
                                   String whyAnchor) {
-        boolean failed = rows.stream().anyMatch(Row::subtreeFailed);
+        boolean failed = items.stream().anyMatch(item -> item instanceof Row row && row.subtreeFailed());
+        boolean commandFailed = items.stream().anyMatch(item -> item instanceof CommandReport.Native action && action.failed());
         StringBuilder search = new StringBuilder("unassigned actions ");
-        for (Row row : rows) search.append(searchText(row)).append(' ');
+        for (Object item : items) {
+            search.append(item instanceof Row row ? searchText(row)
+                    : ((CommandReport.Native) item).name().toLowerCase(Locale.ROOT)).append(' ');
+        }
         out.append("<li class=\"tl-node is-group ").append(failed ? "failed" : "passed").append("\" id=\"").append(scope)
                 .append("tl-group-").append(number).append("\" data-kind=\"group\" data-failed=\"").append(failed)
                 .append("\" data-search=\"").append(escape(search.toString().trim())).append("\"><details")
-                .append(failed ? " open" : "").append("><summary class=\"tl-node-sum\"><span class=\"tl-node-main\">")
+                .append(failed || commandFailed ? " open" : "").append("><summary class=\"tl-node-sum\"><span class=\"tl-node-main\">")
                 .append(ReportParts.ICON_CHEVRON).append("<span class=\"tl-kind\">Technical context</span>")
                 .append("<span class=\"tl-node-name\">Unassigned actions</span><span class=\"tl-node-note\">")
                 .append(escape(position)).append(" &middot; outside every step</span></span><span class=\"tl-node-meta\">")
-                .append("<span class=\"tl-counter\">").append(escape(ReportFormat.plural(rows.size(), "operation", "operations")))
-                .append("</span><span class=\"tl-status ").append(failed ? "failed" : "passed").append("\">")
-                .append(failed ? "Failed" : "Passed").append("</span></span></summary><div class=\"tl-node-body\"><ol class=\"tl-tree\">");
-        for (Row row : rows) appendNode(out, session, model, row, focus, failureShots, whyAnchor);
+                .append("<span class=\"tl-counter\">").append(escape(ReportFormat.plural(items.size(), "operation", "operations")))
+                .append("</span><span class=\"tl-status ").append(failed ? "failed" : commandFailed ? "warning" : "passed").append("\">")
+                .append(failed ? "Failed" : commandFailed ? "Command failed" : "Passed").append("</span></span></summary><div class=\"tl-node-body\"><ol class=\"tl-tree\">");
+        for (Object item : items) appendItem(out, session, model, item, focus, failureShots, whyAnchor);
         out.append("</ol></div></details></li>");
     }
 
@@ -152,7 +186,7 @@ final class FlowRenderer {
         boolean retried = row.retries() > 0;
         // The failed path is open. A passed step is open only in a passed session that did not ask to collapse it;
         // operations always start as one line.
-        boolean open = failed || row.container() && !collapsePassed && !row.children.isEmpty();
+        boolean open = failed || row.container() && !collapsePassed && !children(row).isEmpty();
         String status = ReportParts.statusKey(row.status);
         String statusClass = retried && row.status == TraceStatus.PASSED ? "retried" : status;
         out.append("<li class=\"tl-node ").append(row.container() ? "is-step" : "is-op").append(' ').append(status)
@@ -201,14 +235,15 @@ final class FlowRenderer {
             out.append("<span class=\"tl-counter").append(failedRefs > 0 ? " has-failed" : "").append("\" data-diag=\"network\">Network ")
                     .append(row.networkRefs.size()).append(failedRefs > 0 ? " &middot; " + failedRefs + " failed" : "").append("</span>");
         }
+        commands.appendCounter(out, row);
         int shots = row.screenshots.size();
         if (shots > 0) {
             out.append("<span class=\"tl-counter\" data-diag=\"artifacts\">").append(ReportParts.ICON_CAMERA).append(shots).append("</span>");
         }
     }
 
-    private static long countOperations(Row row) {
-        long count = 0;
+    private long countOperations(Row row) {
+        long count = row.operationId().isEmpty() ? 0 : commands.nativeActions(row.operationId()).size();
         for (Row child : row.children) count += child.container() ? countOperations(child) : 1;
         return count;
     }
@@ -218,19 +253,26 @@ final class FlowRenderer {
         TraceFailure failure = row.terminal == null ? null : row.terminal.failure();
         if (row.failed()) appendError(out, row, failure);
         if (row == focus) appendFailureShots(out, failureShots, whyAnchor);
-        if (row.children.isEmpty()) {
+        out.append("<p class=\"tl-diag-note\">Started ").append(escape(ReportFormat.offset(commands.offset(row)))).append("</p>");
+        List<Object> children = children(row);
+        if (children.isEmpty()) {
             out.append("<p class=\"tl-node-empty\">No Test Lens operation was recorded inside this ")
                     .append(row.kind == Kind.STAGE ? "stage" : "step").append(".");
-            if (row.failed()) {
+            if (commands.total(row) > 0) {
+                out.append(" The WebDriver commands sent in it are listed below.");
+            } else if (commands.observed(row)) {
+                out.append(" No WebDriver command was sent on its thread either.");
+            } else if (row.failed()) {
                 out.append(" The failing command ran outside the Lens observability boundary, for example through the raw WebDriver.");
             }
             out.append("</p>");
         } else {
             out.append("<ol class=\"tl-tree\">");
-            for (Row child : row.children) appendNode(out, session, model, child, focus, failureShots, whyAnchor);
+            for (Object child : children) appendItem(out, session, model, child, focus, failureShots, whyAnchor);
             out.append("</ol>");
         }
         out.append("<div class=\"tl-diags\">");
+        commands.appendNode(out, row);
         appendNetworkCanonical(out, row);
         appendLifecycle(out, row);
         appendScreenshots(out, session, row);
@@ -275,6 +317,7 @@ final class FlowRenderer {
         if (row.failed()) appendError(out, row, failure);
         if (row == focus) appendFailureShots(out, failureShots, whyAnchor);
         out.append("<div class=\"tl-diags\">");
+        commands.appendNode(out, row);
         appendLocatorDiagnostics(out, row, source, diagnostics);
         appendNetworkReferences(out, row);
         appendScreenshots(out, session, row);
@@ -346,7 +389,9 @@ final class FlowRenderer {
                 out.append("<li class=\"tl-net ").append(request.failed() ? "failed" : ReportParts.statusKey(request.status))
                         .append("\" id=\"").append(networkId(request)).append("\" data-failed=\"").append(request.failed()).append("\">");
                 appendRequestLine(out, request);
-                out.append("<a class=\"tl-ref\" href=\"#").append(telemetryId(request)).append("\">in session telemetry</a></li>");
+                out.append("<a class=\"tl-ref\" href=\"#").append(telemetryId(request)).append("\">in session telemetry</a>");
+                appendExchangeDetails(out, request);
+                out.append("</li>");
             }
             out.append("</ul>");
         }
@@ -413,6 +458,97 @@ final class FlowRenderer {
         if (request.duration != null) {
             out.append("<span class=\"tl-time\">").append(escape(ReportFormat.duration(request.duration))).append("</span>");
         }
+    }
+
+    /**
+     * Headers, query parameters, bodies, timing and capture status of one exchange. It is written once, at the place
+     * that owns the request; every other mention of the request links here. A part without data is not rendered as
+     * an empty field: the capture status says why it is missing.
+     */
+    private void appendExchangeDetails(StringBuilder out, Row request) {
+        boolean answered = !request.httpStatus.isEmpty();
+        String requestBody = bodyState(request, "request", answered);
+        String responseBody = bodyState(request, "response", answered);
+        out.append("<details class=\"tl-net-details\"><summary>Details <span class=\"tl-diag-count\">")
+                .append(escape(answered ? "response body: " + responseBody : request.failed() ? "no response" : "pending"))
+                .append("</span></summary>");
+        appendTextPart(out, "Request headers", request.attribute("metadata.requestHeaders"), "");
+        String query = request.attribute("metadata.queryParameters");
+        if (!query.isEmpty()) {
+            boolean values = "RECORDED".equals(request.attribute("metadata.queryStatus"));
+            appendTextPart(out, "Query parameters", query, values ? "values redacted" : "names only, values not recorded");
+        }
+        appendBodyPart(out, request, "request", "Request body");
+        appendTextPart(out, "Response headers", request.attribute("metadata.responseHeaders"), "");
+        appendBodyPart(out, request, "response", "Response body");
+        out.append("<dl class=\"tl-attr-list\">");
+        attribute(out, "Network timing", timing(request));
+        attribute(out, "Window / tab", request.attribute("metadata.browsingContext"));
+        attribute(out, "Media type", request.attribute("metadata.mimeType"));
+        List<String> status = new ArrayList<>();
+        status.add("request body: " + requestBody);
+        status.add("response body: " + responseBody);
+        status.add("headers: " + ("true".equals(request.attribute("metadata.headersRecorded")) ? "recorded, sensitive values masked"
+                : "not recorded"));
+        if ("WITHHELD".equals(request.attribute("metadata.queryStatus"))) status.add("query parameters: withheld for security");
+        attribute(out, "Capture status", String.join(" · ", status));
+        out.append("</dl></details>");
+    }
+
+    private static void appendTextPart(StringBuilder out, String title, String text, String note) {
+        if (text.isEmpty()) return;
+        out.append("<details class=\"tl-net-part\"><summary>").append(escape(title));
+        if (!note.isEmpty()) out.append(" <span class=\"tl-diag-count\">").append(escape(note)).append("</span>");
+        out.append("</summary><pre class=\"tl-code\">").append(escape(text)).append("</pre></details>");
+    }
+
+    private static void appendBodyPart(StringBuilder out, Row request, String side, String title) {
+        String text = request.latestAttribute("metadata." + side + "BodyText");
+        if (text.isEmpty()) return;
+        List<String> facts = new ArrayList<>();
+        facts.add("REDACTED".equals(request.latestAttribute("metadata." + side + "BodyCapture")) ? "values redacted" : "no value needed redaction");
+        String type = request.latestAttribute("metadata." + side + "BodyContentType");
+        if (!type.isEmpty()) facts.add(type);
+        String bytes = request.latestAttribute("metadata." + side + "BodyBytes");
+        if (!bytes.isEmpty()) facts.add(bytes + " bytes");
+        if ("true".equals(request.latestAttribute("metadata." + side + "BodyTruncated"))) facts.add("truncated");
+        out.append("<details class=\"tl-net-part\"><summary>").append(escape(title)).append(" <span class=\"tl-diag-count\">")
+                .append(escape(String.join(" · ", facts))).append("</span></summary><pre class=\"tl-code\">")
+                .append(escape(type.contains("json") ? ReportFormat.indentJson(text) : text)).append("</pre></details>");
+    }
+
+    /** What is known about a body, in the words of the report. */
+    private static String bodyState(Row request, String side, boolean answered) {
+        String status = request.latestAttribute("metadata." + side + "BodyCapture");
+        String reason = request.latestAttribute("metadata." + side + "BodyCaptureReason");
+        String label = switch (status) {
+            case "AVAILABLE" -> "available";
+            case "REDACTED" -> "available, values redacted";
+            case "EMPTY" -> "empty";
+            case "FILTERED" -> "not captured";
+            case "UNAVAILABLE" -> "unavailable";
+            case "TOO_LARGE" -> "skipped, over the size limit";
+            case "UNSUPPORTED_FORMAT" -> "skipped, unsupported format";
+            case "WITHHELD" -> "withheld for security";
+            case "PENDING" -> "not read before the capture ended";
+            case "DISABLED", "" -> answered || !status.isEmpty() ? "capture disabled" : "no response";
+            default -> status.toLowerCase(java.util.Locale.ROOT);
+        };
+        if ("true".equals(request.latestAttribute("metadata." + side + "BodyTruncated"))) label += ", truncated";
+        return reason.isEmpty() || status.equals("DISABLED") ? label : label + " (" + reason + ")";
+    }
+
+    private static String timing(Row request) {
+        List<String> phases = new ArrayList<>();
+        String[][] names = {{"timingDnsMs", "DNS"}, {"timingConnectMs", "connect"}, {"timingTlsMs", "TLS"},
+                {"timingWaitMs", "waiting"}, {"timingDownloadMs", "download"}};
+        for (String[] name : names) {
+            String value = request.attribute("metadata." + name[0]);
+            if (!value.isEmpty()) phases.add(name[1] + " " + value + " ms");
+        }
+        if (request.duration != null) phases.add("total " + ReportFormat.duration(request.duration));
+        if ("true".equals(request.attribute("metadata.fromCache"))) phases.add("from cache");
+        return String.join(" · ", phases);
     }
 
     private static void appendRequestOutcome(StringBuilder out, Row request) {
@@ -571,7 +707,9 @@ final class FlowRenderer {
                     .append("\" id=\"").append(networkId(request)).append("\" data-failed=\"").append(request.failed()).append("\">");
             appendRequestLine(out, request);
             out.append("<span class=\"tl-net-note\">").append(escape(request.unassignedReason)).append("</span>")
-                    .append("<a class=\"tl-ref\" href=\"#").append(telemetryId(request)).append("\">in session telemetry</a></li>");
+                    .append("<a class=\"tl-ref\" href=\"#").append(telemetryId(request)).append("\">in session telemetry</a>");
+            appendExchangeDetails(out, request);
+            out.append("</li>");
         }
         out.append("</ul></details>");
     }

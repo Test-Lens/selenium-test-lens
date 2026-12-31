@@ -16,11 +16,11 @@ This guide shows the shortest path from the Maven dependency to a working Lens s
 - Maven 3.x or Gradle
 - A Selenium `WebDriver` created by your test project
 
-This guide targets **Test Lens 0.7.2**. When upgrading, see [Migrating from 0.7.1 to 0.7.2](migrating-0.7.1-to-0.7.2.md) and [What's new in 0.7.2](whats-new-0.7.2.md). The [Automatic Page Health Guard](features/page-health-guard.md) is enabled by default: when a page never loaded, Lens operations fail early with `PageHealthException` instead of an element timeout.
+This guide targets **Test Lens 0.8.0**. When upgrading, see [Migrating from 0.7.2 to 0.8.0](migrating-0.7.2-to-0.8.0.md) and [What's new in 0.8.0](whats-new-0.8.0.md). The [Automatic Page Health Guard](features/page-health-guard.md) is enabled by default: when a page never loaded, Lens operations fail early with `PageHealthException` instead of an element timeout.
 
 Since 0.5.2, Lens handles the BiDi binary changes introduced after Selenium 4.39.0. Consult the [compatibility matrix and browser limits](selenium-compatibility.md), and keep all Selenium modules on one version, preferably through `selenium-bom`. The minimum tested BiDi baseline remains 4.39.0; these results do not retroactively certify the 0.5.1 JAR.
 
-For Test Lens 0.7.2, Selenium **4.55.0** is the newest verified stable runtime (same-JAR matrix, see [Selenium compatibility](selenium-compatibility.md)); retain the verified 4.39.0 baseline when that meets the application's needs. BrowserStack still requires separate provider validation.
+For Test Lens 0.8.0, Selenium **4.55.0** is the newest verified stable runtime (same-JAR matrix, see [Selenium compatibility](selenium-compatibility.md)); retain the verified 4.39.0 baseline when that meets the application's needs. BrowserStack still requires separate provider validation.
 
 Looking to assess selectors across an existing project? The 0.4.0 source includes browser-free Selector Audit,
 stability-policy, Find Similar, and read-only Lab foundations. They are not yet exposed by a supported public 0.4.x
@@ -35,7 +35,7 @@ Add the main Test Lens for Selenium runtime to your Maven project:
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens</artifactId>
-    <version>0.7.2</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -45,7 +45,7 @@ The same version can be used by Gradle.
 
     ```kotlin
     dependencies {
-        testImplementation("io.github.test-lens:selenium-test-lens:0.7.2")
+        testImplementation("io.github.test-lens:selenium-test-lens:0.8.0")
     }
     ```
 
@@ -53,7 +53,7 @@ The same version can be used by Gradle.
 
     ```groovy
     dependencies {
-        testImplementation 'io.github.test-lens:selenium-test-lens:0.7.2'
+        testImplementation 'io.github.test-lens:selenium-test-lens:0.8.0'
     }
     ```
 
@@ -77,7 +77,7 @@ Add the optional JUnit 5 integration as a test dependency. It brings the lifecyc
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-junit5</artifactId>
-    <version>0.7.2</version>
+    <version>0.8.0</version>
     <scope>test</scope>
 </dependency>
 ```
@@ -136,7 +136,7 @@ page.login();
 
 Calls such as `driver.findElement(by).click()`, `element.clear()`, and `element.sendKeys(...)` keep native Selenium semantics. Observation adds the existing semantic HUD, trace/report correlation, source location, redaction, duration, and automatic highlight lifecycle. It does not add Smart Click, waits, actionability checks, retries, stale recovery, another lookup, or JavaScript fallback. A native command is delegated once and its original Selenium exception is returned unchanged. Use `UiLocator` when Test Lens interaction and recovery semantics are wanted.
 
-`lens.driver()` still returns the attached/raw driver. Calling `observeDriver()` does not instrument old references: the returned facade must be the reference used by the Page Object. Repeated calls return the stable facade for that Lens. Provider code that intentionally needs a concrete driver class can continue to use `lens.driver()`; the observed facade preserves Selenium interfaces such as `JavascriptExecutor`, `TakesScreenshot`, `Interactive`, and `HasCapabilities`, but is not promised to be a concrete `ChromeDriver` or `RemoteWebDriver`.
+`lens.driver()` still returns the attached/raw driver. Calling `observeDriver()` does not add labels, highlights or HUD entries to old references: the returned facade must be the reference used by the Page Object. The [command history](observability/command-history.md) records the commands of every reference since 0.8.0. Repeated calls return the stable facade for that Lens. Provider code that intentionally needs a concrete driver class can continue to use `lens.driver()`; the observed facade preserves Selenium interfaces such as `JavascriptExecutor`, `TakesScreenshot`, `Interactive`, and `HasCapabilities`, but is not promised to be a concrete `ChromeDriver` or `RemoteWebDriver`.
 
 An existing element can instead be observed selectively, without a lookup or any other browser command at wrapping time:
 
@@ -235,7 +235,7 @@ The HUD is only a diagnostic aid and does not change test execution or assertion
 - [Use the JUnit 5 lifecycle extension](integrations/junit5.md)
 - [Use locators, actions, waits, and assertions](elements/index.md)
 - [Configure Test Lens](configuration.md)
-- [Review the 0.7.2 changes](whats-new-0.7.2.md)
+- [Review the 0.8.0 changes](whats-new-0.8.0.md)
 - [Migrate from 0.2.x](migrating-0.2-to-0.3.md)
 - [Migrate incrementally from raw Selenium](migration.md)
 - [Add the optional React/SPA helpers module](framework-integration.md#optional-reactspa-helpers-module)

@@ -62,6 +62,65 @@ final class ReportFormat {
         return String.format(Locale.ROOT, "%.3f%%", bounded);
     }
 
+    /**
+     * Breaks JSON into lines for reading. It moves through the text once and changes only white space outside
+     * strings, so text that was cut short, or is not JSON after all, comes out as readable as it went in.
+     */
+    static String indentJson(String text) {
+        StringBuilder out = new StringBuilder(text.length() + text.length() / 4);
+        int depth = 0;
+        boolean inString = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (inString) {
+                out.append(c);
+                if (c == '\\' && i + 1 < text.length()) out.append(text.charAt(++i));
+                else if (c == '"') inString = false;
+                continue;
+            }
+            switch (c) {
+                case '"' -> {
+                    inString = true;
+                    out.append(c);
+                }
+                case '{', '[' -> {
+                    int next = nextSignificant(text, i + 1);
+                    if (next < text.length() && text.charAt(next) == (c == '{' ? '}' : ']')) {
+                        out.append(c).append(text.charAt(next));
+                        i = next;
+                    } else {
+                        out.append(c);
+                        newline(out, ++depth);
+                    }
+                }
+                case '}', ']' -> {
+                    depth = Math.max(0, depth - 1);
+                    newline(out, depth);
+                    out.append(c);
+                }
+                case ',' -> {
+                    out.append(c);
+                    newline(out, depth);
+                }
+                case ':' -> out.append(": ");
+                case ' ', '\t', '\r', '\n' -> { }
+                default -> out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    private static int nextSignificant(String text, int from) {
+        int index = from;
+        while (index < text.length() && Character.isWhitespace(text.charAt(index))) index++;
+        return index;
+    }
+
+    private static void newline(StringBuilder out, int depth) {
+        out.append('\n');
+        for (int i = 0; i < Math.min(depth, 40); i++) out.append("  ");
+    }
+
     static String plural(long count, String singular, String plural) {
         return count + " " + (count == 1 ? singular : plural);
     }

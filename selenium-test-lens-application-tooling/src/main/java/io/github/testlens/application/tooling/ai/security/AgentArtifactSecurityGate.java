@@ -32,7 +32,7 @@ public final class AgentArtifactSecurityGate {
             findings.add(new Finding("REDACTION_DISABLED", "Central redaction must be enabled"));
         }
         String value = text == null ? "" : text;
-        if (policy.enabled() && !value.equals(policy.redact(value))) {
+        if (policy.containsSecret(value)) {
             findings.add(new Finding("UNREDACTED_TEXT", "Text changes when the configured policy is applied"));
         }
         for (String canary : callerCanaries == null ? List.<String>of() : callerCanaries) {

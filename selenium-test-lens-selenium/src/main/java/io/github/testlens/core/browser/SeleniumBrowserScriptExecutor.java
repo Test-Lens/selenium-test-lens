@@ -1,5 +1,6 @@
 package io.github.testlens.core.browser;
 
+import io.github.testlens.core.trace.command.CommandContext;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.WebDriver;
 
@@ -22,12 +23,17 @@ public final class SeleniumBrowserScriptExecutor implements BrowserScriptExecuto
 
     @Override
     public Object execute(String script, Object... args) {
-        return executor.executeScript(script, args);
+        // Only the overlay runs its scripts through this executor.
+        try (CommandContext.Mark ignoredMark = CommandContext.diagnostic("overlay")) {
+            return executor.executeScript(script, args);
+        }
     }
 
     @Override
     public Object executeAsync(String script, Object... args) {
-        return executor.executeAsyncScript(script, args);
+        try (CommandContext.Mark ignoredMark = CommandContext.diagnostic("overlay")) {
+            return executor.executeAsyncScript(script, args);
+        }
     }
 }
 

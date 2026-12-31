@@ -84,6 +84,7 @@ public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder maxMe
 public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder packageArtifacts(boolean)
 public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder embedArtifacts(boolean)
 public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder maxPackagedArtifactBytes(long)
+public io.github.testlens.core.trace.export.TraceHtmlExportOptions$Builder maxCommandRows(int)
 public io.github.testlens.core.trace.export.TraceHtmlExportOptions build()
 ```
 
@@ -114,6 +115,7 @@ public int maxMessageLength()
 public boolean packageArtifacts()
 public boolean embedArtifacts()
 public long maxPackagedArtifactBytes()
+public int maxCommandRows()
 ```
 
 ## `io.github.testlens.core.trace.export.TraceHtmlExporter` {#io-github-testlens-core-trace-export-tracehtmlexporter}

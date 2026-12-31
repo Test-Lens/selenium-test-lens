@@ -1,6 +1,10 @@
 package io.github.testlens.core.trace;
 
 import io.github.testlens.core.redaction.RedactionPolicy;
+import io.github.testlens.core.trace.command.CommandCaptureMode;
+import io.github.testlens.core.trace.command.CommandHistory;
+import io.github.testlens.core.trace.command.CommandHistoryOptions;
+import io.github.testlens.core.trace.command.CommandTimeline;
 import io.github.testlens.core.trace.export.TraceHtmlExportOptions;
 import io.github.testlens.core.trace.export.TraceHtmlExporter;
 
@@ -22,12 +26,15 @@ import java.util.UUID;
  */
 public final class UiTestLensSession {
     private final BoundedTraceStore traceStore;
+    private final CommandTimeline commandTimeline;
     private final RetryOutcomePolicy retryOutcomePolicy;
     private final int allowedRetries;
     /** Session label holding the stable identity of the test this session executes. @since 0.7.1 */
     public static final String TEST_ID_LABEL = "testlens.test.id";
     /** Session label holding the one-based attempt number of the test. @since 0.7.1 */
     public static final String TEST_ATTEMPT_LABEL = "testlens.test.attempt";
+    private static final CommandHistoryOptions NO_COMMANDS =
+            CommandHistoryOptions.builder().captureMode(CommandCaptureMode.OFF).build();
     private static final java.util.Set<String> LENS_ARTIFACT_KEYS = java.util.Set.of(TraceArtifact.ID,
             TraceArtifact.STATUS, TraceArtifact.SESSION_ID, TraceArtifact.SIZE_BYTES, TraceArtifact.SHA256);
     private final RedactionPolicy redactionPolicy;
@@ -45,7 +52,8 @@ public final class UiTestLensSession {
     private final Map<String, Long> retriesByException = new TreeMap<>();
 
     private UiTestLensSession(String name, RetryOutcomePolicy retryOutcomePolicy, int allowedRetries,
-                              RedactionPolicy redactionPolicy, TraceRetentionOptions traceRetention) {
+                              RedactionPolicy redactionPolicy, TraceRetentionOptions traceRetention,
+                              CommandHistoryOptions commandHistory) {
         if (allowedRetries < 0) throw new IllegalArgumentException("allowedRetries must not be negative");
         this.retryOutcomePolicy = retryOutcomePolicy == null ? RetryOutcomePolicy.REPORT_ONLY : retryOutcomePolicy;
         this.allowedRetries = allowedRetries;
@@ -56,6 +64,7 @@ public final class UiTestLensSession {
         this.metadata = TraceMetadata.builder(id, safeName)
                 .status(TraceStatus.STARTED)
                 .build();
+        this.commandTimeline = new CommandTimeline(this.metadata.startedAt(), this.redactionPolicy, commandHistory);
         addEvent(TraceEvent.started(TraceEventType.SESSION_STARTED, this.metadata.name())
                 .toBuilder()
                 .attribute("sessionId", id)
@@ -64,24 +73,53 @@ public final class UiTestLensSession {
 
     public static UiTestLensSession start(String name) {
         return new UiTestLensSession(name, RetryOutcomePolicy.REPORT_ONLY, 0, RedactionPolicy.defaults(),
-                TraceRetentionOptions.defaults());
+                TraceRetentionOptions.defaults(), NO_COMMANDS);
     }
 
     public static UiTestLensSession start(String name, RetryOutcomePolicy policy, int allowedRetries) {
         return new UiTestLensSession(name, policy, allowedRetries, RedactionPolicy.defaults(),
-                TraceRetentionOptions.defaults());
+                TraceRetentionOptions.defaults(), NO_COMMANDS);
     }
 
     public static UiTestLensSession start(String name, RetryOutcomePolicy policy, int allowedRetries,
                                           RedactionPolicy redactionPolicy) {
-        return new UiTestLensSession(name, policy, allowedRetries, redactionPolicy, TraceRetentionOptions.defaults());
+        return new UiTestLensSession(name, policy, allowedRetries, redactionPolicy, TraceRetentionOptions.defaults(),
+                NO_COMMANDS);
     }
 
     /** Starts a session with explicit bounded trace retention. @since 0.4.0 */
     public static UiTestLensSession start(String name, RetryOutcomePolicy policy, int allowedRetries,
                                           RedactionPolicy redactionPolicy, TraceRetentionOptions traceRetention) {
         return new UiTestLensSession(name, policy, allowedRetries, redactionPolicy,
-                traceRetention == null ? TraceRetentionOptions.defaults() : traceRetention);
+                traceRetention == null ? TraceRetentionOptions.defaults() : traceRetention, NO_COMMANDS);
+    }
+
+    /**
+     * Starts a session that also keeps a WebDriver command history. The history stays empty until a driver
+     * integration reports commands to {@link #commandTimeline()}.
+     *
+     * @since 0.8.0
+     */
+    public static UiTestLensSession start(String name, RetryOutcomePolicy policy, int allowedRetries,
+                                          RedactionPolicy redactionPolicy, TraceRetentionOptions traceRetention,
+                                          CommandHistoryOptions commandHistory) {
+        return new UiTestLensSession(name, policy, allowedRetries, redactionPolicy,
+                traceRetention == null ? TraceRetentionOptions.defaults() : traceRetention,
+                commandHistory == null ? CommandHistoryOptions.defaults() : commandHistory);
+    }
+
+    /** The recorder of WebDriver commands, for driver and test-framework integrations. @since 0.8.0 */
+    public CommandTimeline commandTimeline() {
+        return commandTimeline;
+    }
+
+    /**
+     * Returns every retained WebDriver command and browser event of this session with timing, coverage and losses.
+     *
+     * @since 0.8.0
+     */
+    public CommandHistory commandHistory() {
+        return commandTimeline.history();
     }
 
     public String id() {
@@ -205,6 +243,9 @@ public final class UiTestLensSession {
     }
 
     synchronized TraceEvent addLogEvent(TraceEvent event) {
+        if (commandTimeline.options().captureMode() != CommandCaptureMode.OFF) {
+            CommandCorrelation.apply(commandTimeline, event);
+        }
         return recordEvent(event, true);
     }
 
@@ -441,6 +482,7 @@ public final class UiTestLensSession {
         }
         addEvent(event.build());
         BoundedTraceStore.Snapshot snapshot = traceStore.close(status);
+        commandTimeline.close(status);
         Map<String, String> labels = new LinkedHashMap<>(metadata.labels());
         labels.putAll(snapshot.labels());
         labels.put("testlens.retention.retryPolicy", retryOutcomePolicy.name());
@@ -498,8 +540,7 @@ public final class UiTestLensSession {
     }
 
     private TraceEvent redactEvent(TraceEvent event) {
-        Map<String, String> attributes = new java.util.LinkedHashMap<>();
-        event.attributes().forEach((key, value) -> attributes.put(key, redactionPolicy.redact(key, value)));
+        Map<String, String> attributes = redactionPolicy.redactValues(event.attributes());
         TraceEvent.Builder builder = event.toBuilder()
                 .name(redactionPolicy.redact(event.name()))
                 .message(redactionPolicy.redact(event.message()))

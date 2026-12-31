@@ -17,9 +17,15 @@ public final class NetworkLogExporter {
         field(out, "status", summary.status().name(), false);
         number(out, "ignoredEvents", summary.ignoredEvents(), false);
         number(out, "droppedEvents", summary.droppedEvents(), false);
+        NetworkBodyCaptureState bodyCapture = diagnostics.bodyCapture();
+        field(out, "requestBodyCapture", bodyCapture.requestBodies().name(), false);
+        field(out, "responseBodyCapture", bodyCapture.responseBodies().name(), false);
         comma(out, false);
         name(out, "events");
         appendEvents(out, diagnostics.events());
+        comma(out, false);
+        name(out, "bodies");
+        appendBodies(out, diagnostics.capturedBodies());
         out.append('}');
         return out.toString();
     }
@@ -37,6 +43,30 @@ public final class NetworkLogExporter {
             if (event == null) continue;
             if (written++ > 0) out.append(',');
             appendEvent(out, event);
+        }
+        out.append(']');
+    }
+
+    /** The published, redacted form of the bodies that were read. The content the browser provided is not here. */
+    private void appendBodies(StringBuilder out, List<NetworkCapturedBody> bodies) {
+        out.append('[');
+        int written = 0;
+        for (NetworkCapturedBody body : bodies == null ? List.<NetworkCapturedBody>of() : bodies) {
+            if (body == null) continue;
+            if (written++ > 0) out.append(',');
+            out.append('{');
+            field(out, "requestId", body.requestId(), true);
+            number(out, "redirectCount", body.redirectCount(), false);
+            field(out, "direction", body.direction().name(), false);
+            field(out, "status", body.status().name(), false);
+            field(out, "reason", body.reason(), false);
+            field(out, "contentType", body.contentType(), false);
+            number(out, "sizeBytes", body.sizeBytes(), false);
+            comma(out, false);
+            name(out, "truncated");
+            out.append(body.truncated());
+            field(out, "text", body.text(), false);
+            out.append('}');
         }
         out.append(']');
     }

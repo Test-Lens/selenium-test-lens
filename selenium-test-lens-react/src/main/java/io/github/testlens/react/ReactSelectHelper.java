@@ -1,5 +1,6 @@
 package io.github.testlens.react;
 
+import io.github.testlens.core.trace.command.CommandContext;
 import org.openqa.selenium.*;
 
 import java.util.concurrent.TimeUnit;
@@ -15,7 +16,7 @@ public class ReactSelectHelper {
 
     /** Resolves a React Select base identifier from the group container and combobox ARIA relationships. */
     public String resolveReactSelectBaseId(WebElement group, WebElement combo) {
-        Object v = ((JavascriptExecutor) driver).executeScript(
+        Object v = script(
                 "var g=arguments[0], c=arguments[1];" +
                         "if(!g) return null;" +
                         "if(c){ var ctr=c.getAttribute('aria-controls');" +
@@ -38,7 +39,7 @@ public class ReactSelectHelper {
      * click contract of {@code UiLocator.click()}.
      */
     public boolean jsClickReactSelectOptionContaining(String baseId, String needle) {
-        Object r = ((JavascriptExecutor) driver).executeScript(
+        Object r = script(
                 "var base=arguments[0], needle=arguments[1];" +
                         "if(!base||!needle) return false;" +
                         "var sel=\"[id^='\"+base+\"-option-']\";" +
@@ -164,9 +165,15 @@ public class ReactSelectHelper {
         }
     }
 
+    private Object script(String source, Object... arguments) {
+        try (CommandContext.Mark ignored = CommandContext.operation("react")) {
+            return ((JavascriptExecutor) driver).executeScript(source, arguments);
+        }
+    }
+
     public String textContent(WebElement el) {
         if (el == null) return "";
-        Object r = ((JavascriptExecutor) driver).executeScript("return (arguments[0].textContent || arguments[0].innerText || '').trim();", el);
+        Object r = script("return (arguments[0].textContent || arguments[0].innerText || '').trim();", el);
         return r == null ? "" : String.valueOf(r).trim();
     }
 

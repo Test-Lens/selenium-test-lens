@@ -3,7 +3,7 @@
 For BiDi network capture, stock Chrome/ChromeDriver 157.0.8103.78 on Windows passed the complete nine-version local/Grid matrix and both 50-redirect probes. Release CI verifies the same Linux-built frozen JAR on Windows; Linux stock 157/158 network integrity remains uncertified. No custom mapper is required; follow the [exact browser/transport boundary](../selenium-compatibility.md). It requires no Lens API or test-source change.
 
 
-Use Test Lens 0.7.2 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.1-to-0.7.2.md).
+Use Test Lens 0.8.0 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.2-to-0.8.0.md).
 
 The `selenium-test-lens-junit5` module is the recommended JUnit Jupiter integration. It creates one `WebDriver`, `TestLens`, and trace session for every test invocation, injects the driver and Lens into the test method, finalizes diagnostics, and only then closes the driver.
 
@@ -17,7 +17,7 @@ Add the extension in test scope and keep Selenium explicit at the version manage
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-junit5</artifactId>
-    <version>0.7.2</version>
+    <version>0.8.0</version>
     <scope>test</scope>
 </dependency>
 
@@ -35,7 +35,7 @@ Gradle users can use Kotlin DSL:
 
 ```kotlin
 dependencies {
-    testImplementation("io.github.test-lens:selenium-test-lens-junit5:0.7.2")
+    testImplementation("io.github.test-lens:selenium-test-lens-junit5:0.8.0")
 }
 ```
 
@@ -43,7 +43,7 @@ or Groovy DSL:
 
 ```groovy
 dependencies {
-    testImplementation 'io.github.test-lens:selenium-test-lens-junit5:0.7.2'
+    testImplementation 'io.github.test-lens:selenium-test-lens-junit5:0.8.0'
 }
 ```
 
@@ -145,6 +145,21 @@ by the class, the method and, for a parameterized or repeated test, the invocati
 values are not used. When the same test is executed again in the JVM, for example by a rerun mechanism of the build,
 the second session is attempt 2. The session report shows the attempt in its header, and a suite report groups the
 sessions as **Test → Attempt**. Screenshots and other artifacts carry the same test and attempt in the report manifest.
+
+### Lifecycle phases in reports (0.8.0)
+
+The extension measures the lifecycle of a test, and the report lists it under **Time** with the commands of each phase:
+
+| Phase | Methods |
+| --- | --- |
+| Set up | Creation of the browser, `@BeforeEach`, `@TestFactory` |
+| Test body | `@Test`, `@ParameterizedTest`, `@RepeatedTest`, each dynamic test |
+| Tear down | `@AfterEach` |
+
+A `@BeforeAll` method runs once, before the session of any test exists. Every test of the class lists it as *shared by
+several tests*, and its time is not added to the time of the test. JUnit offers `@BeforeAll` to an extension that is
+registered with `@ExtendWith` or in a `static` field, not to one in an instance field. `@AfterAll` and the end of the
+driver come after the report was written and are not in it.
 
 ## Recovery-retry policy
 

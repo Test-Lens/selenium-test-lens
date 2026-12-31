@@ -43,6 +43,28 @@ final class WaitObservation {
         this.startedNanos = startedNanos;
     }
 
+    /**
+     * A separate observation for the one check after the timeout, so the record of the wait itself stays as it is.
+     * It knows whether the wait had matched an element, which distinguishes a detached element from a missing one.
+     */
+    WaitObservation afterTimeout() {
+        WaitObservation sample = new WaitObservation(apiMethod, expected, timeout, startedNanos);
+        sample.everMatched = everMatched;
+        return sample;
+    }
+
+    /** Fields of a completed check after the timeout. */
+    Map<String, String> postTimeoutMetadata(boolean satisfied) {
+        Map<String, String> out = new LinkedHashMap<>();
+        out.put("postTimeoutSample", "TAKEN");
+        out.put("postTimeoutState", (satisfied ? UiElementState.CONDITION_SATISFIED : state).name());
+        out.put("postTimeoutElapsedMs", Long.toString(elapsedMs()));
+        if (matched >= 0) {
+            out.put(matchedExact ? "postTimeoutMatchedElements" : "postTimeoutMatchedElementsAtLeast", Integer.toString(matched));
+        }
+        return out;
+    }
+
     void poll() {
         polls++;
     }

@@ -33,6 +33,7 @@ final class SuiteReportRenderer {
 
     private final TraceHtmlExportOptions options;
     private final ReportArtifacts artifacts;
+    private int commandRows;
     private final LegacyReportSections legacy = new LegacyReportSections();
 
     SuiteReportRenderer(TraceHtmlExportOptions options, ReportArtifacts artifacts) {
@@ -42,6 +43,8 @@ final class SuiteReportRenderer {
 
     String render(List<UiTestLensSession> sessions) {
         List<Entry> entries = new ArrayList<>();
+        // One page holds all sessions, so they share its row limit.
+        commandRows = options.maxCommandRows() / Math.max(1, sessions.size());
         for (UiTestLensSession session : sessions) {
             TraceStatus status = TraceReportSupport.sessionStatus(session);
             RetrySummary retries = session.retrySummary();
@@ -284,7 +287,8 @@ final class SuiteReportRenderer {
                 .append(escape(entry.flaky() ? "Flaky" : ReportParts.statusWord(entry.status()))).append("</span><span class=\"tl-time\">")
                 .append(escape(ReportFormat.duration(entry.duration()))).append("</span></span></summary><div class=\"tl-node-body\">");
         StepTimelineModel model = entry.model();
-        FlowRenderer flow = new FlowRenderer(options, artifacts, scope);
+        CommandReport commands = CommandReport.of(session, scope, commandRows);
+        FlowRenderer flow = new FlowRenderer(options, artifacts, scope, commands);
         StepTimelineModel.Row focus = null;
         List<ReportArtifacts.Entry> failureShots = List.of();
         if (failed) {
@@ -314,6 +318,9 @@ final class SuiteReportRenderer {
         }
         flow.render(out, session, model, focus, failureShots, "", false);
         NetworkCaptureNotice.of(session).ifPresent(notice -> notice.render(out, scope));
+        commands.appendTiming(out);
+        commands.appendNotice(out);
+        commands.appendAxis(out);
         new SessionReportRenderer(options, artifacts).appendTelemetry(out, model, flow, scope);
         out.append("</div></details></li>");
     }

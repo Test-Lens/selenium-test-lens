@@ -65,6 +65,12 @@ public enum UiTestLensEventType {
     NETWORK_REQUEST_RECORDED,
     NETWORK_RESPONSE_RECORDED,
     NETWORK_FAILURE_RECORDED,
+    /**
+     * A request or response body was read; the entry carries its redacted, publishable form.
+     *
+     * @since 0.8.0
+     */
+    NETWORK_BODY_RECORDED,
     NETWORK_ASSERTION_PASSED,
     NETWORK_ASSERTION_FAILED,
     NETWORK_LOG_ATTACHED,

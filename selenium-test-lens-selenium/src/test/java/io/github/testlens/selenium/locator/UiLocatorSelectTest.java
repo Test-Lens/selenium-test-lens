@@ -48,6 +48,8 @@ class UiLocatorSelectTest {
                 new Class[]{WebElement.class}, (p, m, a) -> switch (m.getName()) {
                     case "getTagName" -> selectTag ? "select" : "div";
                     case "getDomAttribute", "getAttribute" -> null;
+                    // Selenium 4.55 checks that the select is visible; a browser always answers with a value.
+                    case "getCssValue" -> css(a[0]);
                     case "findElements" -> {
                         String query = String.valueOf(a[0]);
                         if (query.contains("By.tagName: option")) yield options;
@@ -70,6 +72,10 @@ class UiLocatorSelectTest {
         return new Fixture(overlay);
     }
 
+    private static String css(Object property) {
+        return "opacity".equals(property) ? "1" : "visibility".equals(property) ? "visible" : "block";
+    }
+
     private record Fixture(JsOverlayDebug overlay) {
         UiLocator locator() {
             return overlay.locator(By.id("country"), "Country", UiLocatorOptions.builder()
@@ -85,6 +91,7 @@ class UiLocatorSelectTest {
                     new Class[]{WebElement.class}, (p, m, a) -> switch (m.getName()) {
                         case "getTagName" -> "option";
                         case "getText" -> text;
+                        case "getCssValue" -> css(a[0]);
                         case "isSelected" -> selected.get();
                         case "isEnabled", "isDisplayed" -> true;
                         case "click" -> { selected.set(true); yield null; }

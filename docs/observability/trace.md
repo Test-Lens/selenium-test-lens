@@ -115,6 +115,23 @@ Direct `UiTestLensSession.addEvent(...)` and artifact attachment store a redacte
   for example `locator.waitUntilVisible`, and the metadata `apiMethod`, `expected`, `timeoutMs`, `elapsedMs`,
   `waitOutcome`, `lastState`, `matchedElements` or `matchedElementsAtLeast`, `polls` and `stateHistory`. State changes
   in between are separate events; identical consecutive polls are not recorded.
+- **Check after a wait timeout.** With `UiLocatorOptions.postTimeoutSampleDelay(...)` (since 0.8.0, disabled by
+  default) a wait that ended with `waitOutcome=TIMEOUT` checks its condition exactly once more after the delay. The
+  terminal wait event then also has:
+
+  | Field | Value |
+  | --- | --- |
+  | `postTimeoutSample` | `TAKEN`, or `UNAVAILABLE` when the check failed, the thread was interrupted or the browser had not answered a command of the wait. The other fields exist only with `TAKEN`. |
+  | `postTimeoutState` | The `UiElementState` seen by the check; `CONDITION_SATISFIED` when the condition holds by now. |
+  | `postTimeoutElapsedMs` | Time from the start of the wait until the check was answered. |
+  | `postTimeoutMatchedElements` or `postTimeoutMatchedElementsAtLeast` | Matches of the check, by the same rule as the fields of the wait. |
+
+  `TraceFailure.details()` has the same values with the prefix `operation.`. `lastState=NOT_FOUND` with
+  `postTimeoutState=CONDITION_SATISFIED` is an element that was late; with `postTimeoutState=NOT_FOUND` it is a wrong
+  locator or an element that is later than the delay. The wait fails in either case, and `lastState`, `stateHistory`,
+  `polls`, `matchedElements`, `elapsedMs` and `durationMs` describe the wait alone. The option makes every timeout
+  longer by the delay and detects only elements that are late by at most the delay. The failure screenshot is taken
+  after the check and can already show the late element. No check is made for `PAGE_UNHEALTHY` or `ERROR`.
 - **Artifact integrity.** `TraceArtifact` has `id()`, `status()` (`TraceArtifactStatus`), `statusReason()`,
   `purpose()`, `operationId()`, `sizeBytes()` and `sha256()`. `TraceArtifact.unavailable(...)` records an artifact
   that was not produced.
@@ -128,6 +145,11 @@ Direct `UiTestLensSession.addEvent(...)` and artifact attachment store a redacte
 
 All additions are optional fields. Events without them, such as those recorded through the 0.7.0 API, render as
 before, and consumers of `trace.json` that ignore unknown fields are unaffected.
+
+## WebDriver command history
+
+The history of WebDriver commands is separate from the semantic events and has its own retention. `trace.json` contains
+it in `commandHistory`. See [WebDriver command history](command-history.md).
 
 ## TraceJsonExporter
 

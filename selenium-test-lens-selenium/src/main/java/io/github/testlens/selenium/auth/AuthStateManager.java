@@ -5,6 +5,7 @@ import io.github.testlens.core.logging.UiTestLensEventType;
 import io.github.testlens.core.logging.UiTestLensLogEntry;
 import io.github.testlens.core.logging.UiTestLensLogLevel;
 import io.github.testlens.core.logging.UiTestLensStatus;
+import io.github.testlens.core.trace.command.CommandContext;
 import org.openqa.selenium.Cookie;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.WebDriver;
@@ -112,6 +113,12 @@ public final class AuthStateManager {
     public void invalidate(String key) { lifecycle.invalidate(key); }
 
     public AuthState captureState(AuthStateOptions options) {
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("auth state")) {
+            return capture(options);
+        }
+    }
+
+    private AuthState capture(AuthStateOptions options) {
         AuthStateOptions effectiveOptions = options == null ? AuthStateOptions.defaults() : options;
         emit(UiTestLensEventType.AUTH_STATE_CAPTURE_STARTED, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO,
                 "Auth state capture started", effectiveOptions.label(), effectiveOptions.role(), effectiveOptions.origin(), 0, 0, 0, null);
@@ -147,6 +154,12 @@ public final class AuthStateManager {
     }
 
     public AuthRestoreResult restoreState(AuthState state, AuthRestoreOptions options) {
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("auth state")) {
+            return restore(state, options);
+        }
+    }
+
+    private AuthRestoreResult restore(AuthState state, AuthRestoreOptions options) {
         AuthRestoreOptions effectiveOptions = options == null ? AuthRestoreOptions.defaults() : options;
         Instant started = Instant.now();
         if (state == null) {

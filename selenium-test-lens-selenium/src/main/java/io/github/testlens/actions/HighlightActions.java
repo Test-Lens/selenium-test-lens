@@ -60,6 +60,13 @@ public class HighlightActions {
         render(element, label, state, automatic, false);
     }
 
+    private Object decorationScript(String script, Object... arguments) {
+        try (io.github.testlens.core.trace.command.CommandContext.Mark ignoredMark =
+                     io.github.testlens.core.trace.command.CommandContext.diagnostic("highlight")) {
+            return js.executeScript(script, arguments);
+        }
+    }
+
     private boolean render(WebElement element, String label, HighlightState state,
                            boolean automatic, boolean onlyIfNoOperation) {
         HighlightOptions options = config.getHighlightOptions();
@@ -74,7 +81,7 @@ public class HighlightActions {
             runtime.put("sessionId", presentation.sessionId());
             runtime.put("operationId", presentation.operationId());
             runtime.put("standalone", presentation.standalone());
-            Object rendered = js.executeScript(HighlightJs.INIT
+            Object rendered = decorationScript(HighlightJs.INIT
                     + "return window.__uiTestLens.modules.highlight.element(arguments[0], arguments[1], arguments[2]);",
                     element, safeLabel, runtime);
             emitHighlight("highlightElement", safeLabel, effective, Boolean.TRUE.equals(rendered), null,
@@ -110,8 +117,8 @@ public class HighlightActions {
             runtime.put("operationId", presentation.operationId());
             runtime.put("standalone", true);
             Object rendered = parent
-                    ? js.executeScript(script, element, levels, safeLabel, runtime)
-                    : js.executeScript(script, element, selector, safeLabel, runtime);
+                    ? decorationScript(script, element, levels, safeLabel, runtime)
+                    : decorationScript(script, element, selector, safeLabel, runtime);
             emitHighlight(method, safeLabel, HighlightState.ACTION, Boolean.TRUE.equals(rendered), null,
                     false, presentation.operationId());
         } catch (RuntimeException failure) {

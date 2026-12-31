@@ -86,7 +86,8 @@ final class SessionReportRenderer {
             appendResult(out, session, total);
         }
         out.append("<div class=\"tl-grid\">");
-        FlowRenderer flow = new FlowRenderer(options, artifacts, "");
+        CommandReport commands = CommandReport.of(session, "", options.maxCommandRows());
+        FlowRenderer flow = new FlowRenderer(options, artifacts, "", commands);
         flow.render(out, session, model, focus, failureShots, explanation == null ? "" : "tl-why-shot", true);
         appendFlakiness(out, session, model);
         if (!bundle.isEmpty()) appendEvidence(out, bundle, session);
@@ -96,6 +97,9 @@ final class SessionReportRenderer {
         appendGallery(out, model, explanation == null ? shots
                 : shots.stream().filter(entry -> !StepTimelineModel.isFailureScreenshot(entry.artifact())).toList());
         NetworkCaptureNotice.of(session).ifPresent(notice -> notice.render(out, ""));
+        commands.appendTiming(out);
+        commands.appendNotice(out);
+        commands.appendAxis(out);
         appendTelemetry(out, model, flow, "");
         out.append(ZOOM_DIALOG).append("</main>").append(ReportScript.script()).append("</body></html>");
         return artifacts.portable(out.toString());
