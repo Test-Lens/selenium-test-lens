@@ -8,22 +8,31 @@ import io.github.testlens.core.trace.TraceEvent;
 import io.github.testlens.core.trace.TraceEventType;
 import io.github.testlens.core.trace.TraceFailure;
 import io.github.testlens.core.trace.TraceStatus;
+import io.github.testlens.core.trace.command.CommandTimeline;
+import io.github.testlens.core.trace.command.TestPhase;
 import io.github.testlens.selenium.execution.BrowserExecutionConfig;
 import io.github.testlens.selenium.execution.HeadlessMode;
 import org.junit.jupiter.api.extension.AfterEachCallback;
 import org.junit.jupiter.api.extension.AfterTestExecutionCallback;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
+import org.junit.jupiter.api.extension.InvocationInterceptor;
 import org.junit.jupiter.api.extension.LifecycleMethodExecutionExceptionHandler;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolutionException;
 import org.junit.jupiter.api.extension.ParameterResolver;
+import org.junit.jupiter.api.extension.ReflectiveInvocationContext;
 import org.opentest4j.TestAbortedException;
 import org.openqa.selenium.WebDriver;
 
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -35,6 +44,7 @@ import java.util.function.Supplier;
 public final class TestLensExtension
         implements BeforeEachCallback, AfterEachCallback, ParameterResolver, FailureWatermarkCallback {
     private static final String STATE_KEY_PREFIX = "test-lens-invocation:";
+    private static final String FIXTURES_KEY_PREFIX = "test-lens-fixtures:";
     private static final String ABORTED_REASON_FALLBACK = "Test aborted by JUnit 5";
     private static final ExtensionContext.Namespace RUN_SCOPE_NAMESPACE =
             ExtensionContext.Namespace.create(TestLensExtension.class, "run-scope");
@@ -77,14 +87,22 @@ public final class TestLensExtension
     @Override
     public void beforeEach(ExtensionContext context) throws Exception {
         BrowserExecutionConfig executionConfig = BrowserExecutionConfig.resolve(headless);
+        Instant creationStarted = Instant.now();
         WebDriver driver = Objects.requireNonNull(createDriver(executionConfig),
                 "TestLensExtension driverFactory returned null");
+        Instant created = Instant.now();
         try {
             TestLens lens = runScope(context).attach(driver, lensOptions);
             String sessionName = Objects.requireNonNull(sessionNameFactory.apply(context),
                     "TestLensExtension session name function returned null");
             UiTestLensSession session = lens.startSession(sessionName);
             describeAttempt(session, context);
+            for (SharedFixture fixture : sharedFixtures(context)) {
+                session.commandTimeline().addPhase(TestPhase.SETUP, fixture.name, fixture.started, fixture.finished,
+                        fixture.status, true);
+            }
+            session.commandTimeline().addPhase(TestPhase.SETUP, "Create browser", creationStarted, created,
+                    TraceStatus.PASSED, false);
             store(context).put(stateKey(context), new InvocationState(driver, lens, session));
         } catch (Throwable setupFailure) {
             try {
@@ -174,6 +192,61 @@ public final class TestLensExtension
         if (failure instanceof TestAbortedException) return;
         InvocationState state = store(context).get(stateKey(context), InvocationState.class);
         if (state != null) state.lens.captureFailureEvidence();
+    }
+
+    /** Measures a lifecycle method as a phase of the session, so commands in it are not taken for test steps. */
+    <T> T inPhase(ExtensionContext context, TestPhase phase, String name, InvocationInterceptor.Invocation<T> invocation)
+            throws Throwable {
+        InvocationState state = enclosingState(context);
+        if (state == null) return invocation.proceed();
+        CommandTimeline timeline = state.session.commandTimeline();
+        String id = timeline.openPhase(phase, name);
+        TraceStatus status = TraceStatus.FAILED;
+        try {
+            T result = invocation.proceed();
+            status = TraceStatus.PASSED;
+            return result;
+        } catch (TestAbortedException aborted) {
+            status = TraceStatus.SKIPPED;
+            throw aborted;
+        } finally {
+            timeline.closeScope(id, status);
+        }
+    }
+
+    /** A BeforeAll method runs before any session exists; every test of the class lists it as a shared fixture. */
+    void sharedFixture(ExtensionContext context, String name, InvocationInterceptor.Invocation<Void> invocation) throws Throwable {
+        Instant started = Instant.now();
+        TraceStatus status = TraceStatus.FAILED;
+        try {
+            invocation.proceed();
+            status = TraceStatus.PASSED;
+        } finally {
+            fixtures(context).add(new SharedFixture(name, started, Instant.now(), status));
+        }
+    }
+
+    private SharedFixtures fixtures(ExtensionContext context) {
+        return store(context).getOrComputeIfAbsent(FIXTURES_KEY_PREFIX + context.getUniqueId(),
+                ignored -> new SharedFixtures(), SharedFixtures.class);
+    }
+
+    private List<SharedFixture> sharedFixtures(ExtensionContext context) {
+        List<SharedFixture> found = new ArrayList<>();
+        for (ExtensionContext at = context; at != null; at = at.getParent().orElse(null)) {
+            SharedFixtures fixtures = store(at).get(FIXTURES_KEY_PREFIX + at.getUniqueId(), SharedFixtures.class);
+            if (fixtures != null) found.addAll(0, fixtures);
+        }
+        return found;
+    }
+
+    /** A dynamic test runs in a context below the test factory that owns the session. */
+    private InvocationState enclosingState(ExtensionContext context) {
+        for (ExtensionContext at = context; at != null; at = at.getParent().orElse(null)) {
+            InvocationState state = store(at).get(stateKey(at), InvocationState.class);
+            if (state != null) return state;
+        }
+        return null;
     }
 
     @Override
@@ -354,6 +427,12 @@ public final class TestLensExtension
         }
     }
 
+    private record SharedFixture(String name, Instant started, Instant finished, TraceStatus status) { }
+
+    private static final class SharedFixtures extends CopyOnWriteArrayList<SharedFixture> {
+        private static final long serialVersionUID = 1L;
+    }
+
     private static final class RunScopeResource implements ExtensionContext.Store.CloseableResource {
         private final TestRunScope scope = TestRunScope.open();
 
@@ -364,7 +443,49 @@ public final class TestLensExtension
     }
 }
 
-interface FailureWatermarkCallback extends AfterTestExecutionCallback, LifecycleMethodExecutionExceptionHandler {
+interface FailureWatermarkCallback extends AfterTestExecutionCallback, LifecycleMethodExecutionExceptionHandler,
+        InvocationInterceptor {
+    @Override
+    default void interceptBeforeAllMethod(Invocation<Void> invocation, ReflectiveInvocationContext<Method> method,
+                                          ExtensionContext context) throws Throwable {
+        ((TestLensExtension) this).sharedFixture(context, method.getExecutable().getName(), invocation);
+    }
+
+    @Override
+    default void interceptBeforeEachMethod(Invocation<Void> invocation, ReflectiveInvocationContext<Method> method,
+                                           ExtensionContext context) throws Throwable {
+        ((TestLensExtension) this).inPhase(context, TestPhase.SETUP, method.getExecutable().getName(), invocation);
+    }
+
+    @Override
+    default void interceptTestMethod(Invocation<Void> invocation, ReflectiveInvocationContext<Method> method,
+                                     ExtensionContext context) throws Throwable {
+        ((TestLensExtension) this).inPhase(context, TestPhase.TEST, method.getExecutable().getName(), invocation);
+    }
+
+    @Override
+    default void interceptTestTemplateMethod(Invocation<Void> invocation, ReflectiveInvocationContext<Method> method,
+                                             ExtensionContext context) throws Throwable {
+        ((TestLensExtension) this).inPhase(context, TestPhase.TEST, method.getExecutable().getName(), invocation);
+    }
+
+    @Override
+    default <T> T interceptTestFactoryMethod(Invocation<T> invocation, ReflectiveInvocationContext<Method> method,
+                                             ExtensionContext context) throws Throwable {
+        return ((TestLensExtension) this).inPhase(context, TestPhase.SETUP, method.getExecutable().getName(), invocation);
+    }
+
+    @Override
+    default void interceptDynamicTest(Invocation<Void> invocation, ExtensionContext context) throws Throwable {
+        ((TestLensExtension) this).inPhase(context, TestPhase.TEST, context.getDisplayName(), invocation);
+    }
+
+    @Override
+    default void interceptAfterEachMethod(Invocation<Void> invocation, ReflectiveInvocationContext<Method> method,
+                                          ExtensionContext context) throws Throwable {
+        ((TestLensExtension) this).inPhase(context, TestPhase.TEARDOWN, method.getExecutable().getName(), invocation);
+    }
+
     @Override
     default void afterTestExecution(ExtensionContext context) {
         ((TestLensExtension) this).markFailureWatermark(context);

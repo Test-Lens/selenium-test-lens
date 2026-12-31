@@ -8,6 +8,7 @@ import io.github.testlens.core.trace.TraceEvent;
 import io.github.testlens.core.trace.TraceEventType;
 import io.github.testlens.core.trace.TraceFailure;
 import io.github.testlens.core.trace.TraceStatus;
+import io.github.testlens.core.trace.command.TestPhase;
 import io.github.testlens.selenium.execution.BrowserExecutionConfig;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.NoSuchSessionException;
@@ -24,6 +25,7 @@ import org.testng.xml.XmlSuite;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
@@ -55,6 +57,7 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
         try {
             InvocationState invocation = owner.beginOrBind(testMethod, configurationResult);
             bind(configurationResult, invocation);
+            invocation.openPhase(TestPhase.SETUP, configurationResult);
             classCallbackCandidate.set(owner);
         } catch (Throwable failure) {
             failResult(configurationResult, failure);
@@ -65,7 +68,16 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
     @Override
     void afterManagedConfiguration(ITestResult configurationResult, ITestNGMethod testMethod) {
         TestLensTestNg annotation = annotation(configurationResult);
-        if (annotation == null || annotation.driverScope() != DriverScope.PER_CLASS) return;
+        if (annotation == null) return;
+        ITestNGMethod completed = configurationResult.getMethod();
+        if (completed.isBeforeClassConfiguration()) {
+            holder(configurationResult).fixtures(configurationResult).shared(Fixture.of(configurationResult));
+        } else if (annotation.driverScope() == DriverScope.PER_METHOD && completed.isBeforeMethodConfiguration()
+                && testMethod != null) {
+            // The session starts with the test method, so its own fixtures are added to it afterwards.
+            holder(configurationResult).fixtures(configurationResult).pending(testMethod, Fixture.of(configurationResult));
+        }
+        if (annotation.driverScope() != DriverScope.PER_CLASS) return;
         SuiteScopeHolder suiteHolder = holder(configurationResult);
         DriverOwner owner = suiteHolder.ownerIfPresent(configurationResult);
         if (owner == null) return;
@@ -74,6 +86,7 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
                 || configurationMethod.isAfterMethodConfiguration()) {
             InvocationState invocation = owner.active();
             if (invocation != null) {
+                invocation.closePhase(configurationResult);
                 invocation.observeConfiguration(configurationResult);
                 if (configurationMethod.isAfterMethodConfiguration()
                         && invocation.afterMethodObserved(configurationMethod)) {
@@ -90,11 +103,17 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
     @Override
     void afterManagedTestResult(ITestResult result) {
         TestLensTestNg annotation = annotation(result);
-        if (annotation == null || annotation.driverScope() != DriverScope.PER_CLASS) return;
+        if (annotation == null) return;
+        // A test that was skipped never took its fixtures; they do not belong to the next invocation.
+        if (annotation.driverScope() == DriverScope.PER_METHOD) {
+            holder(result).fixtures(result).takePending(result.getMethod());
+            return;
+        }
         DriverOwner owner = holder(result).ownerIfPresent(result);
         if (owner == null) return;
         InvocationState invocation = owner.active();
         if (invocation == null) return;
+        invocation.closePhase(result);
         invocation.attachTestResult(result);
         if (invocation.expectedAfterMethods().isEmpty()) owner.finish(invocation, result);
     }
@@ -118,10 +137,12 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
                 InvocationState invocation = owner.beginOrBind(invoked.getTestMethod(), result);
                 invocation.attachTestResult(result);
                 bind(result, invocation);
+                invocation.openPhase(TestPhase.TEST, result);
                 classCallbackCandidate.set(owner);
             } else if (invoked.isConfigurationMethod() && result.getMethod().isAfterMethodConfiguration()) {
                 if (owner != null && owner.active() != null) {
                     bind(result, owner.active());
+                    owner.active().openPhase(TestPhase.TEARDOWN, result);
                     classCallbackCandidate.set(owner);
                 }
             } else if (invoked.isConfigurationMethod() && result.getMethod().isAfterClassConfiguration()
@@ -141,8 +162,10 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
         try {
             BrowserExecutionConfig executionConfig = BrowserExecutionConfig.resolve(annotation.headless());
             TestLensTestNgFactory factory = createFactory(annotation.factory());
+            Instant creationStarted = Instant.now();
             driver = Objects.requireNonNull(factory.createDriver(executionConfig),
                     "TestLensTestNgFactory.createDriver(BrowserExecutionConfig) returned null");
+            Fixture browser = new Fixture("Create browser", creationStarted, Instant.now(), TraceStatus.PASSED);
             TestLensOptions options = Objects.requireNonNull(factory.lensOptions(),
                     "TestLensTestNgFactory.lensOptions() returned null");
             TestLens lens = holder(result).scope.attach(driver, options);
@@ -150,7 +173,13 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
                     "TestLensTestNgFactory.sessionName() returned null");
             UiTestLensSession session = lens.startSession(sessionName);
             TestAttempts.describe(session, result);
-            result.setAttribute(STATE_ATTRIBUTE, InvocationState.perMethod(driver, lens, session));
+            Fixtures fixtures = holder(result).fixtures(result);
+            fixtures.addSharedTo(session);
+            for (Fixture fixture : fixtures.takePending(result.getMethod())) fixture.addTo(session, false);
+            browser.addTo(session, false);
+            InvocationState state = InvocationState.perMethod(driver, lens, session);
+            result.setAttribute(STATE_ATTRIBUTE, state);
+            state.openPhase(TestPhase.TEST, result);
         } catch (Throwable setupFailure) {
             if (driver != null) {
                 try { driver.quit(); } catch (Throwable quitFailure) { addSuppressed(setupFailure, quitFailure); }
@@ -174,6 +203,7 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
         InvocationState invocation = state(result);
         try {
             if (invocation != null) {
+                invocation.closePhase(result);
                 if (isTerminalFailureCandidate(invoked, result)) {
                     markFailureWatermark(invocation, result);
                     // The session is finished after the AfterMethod hooks, which may leave the page that failed.
@@ -193,6 +223,7 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
         if (!method.isTestMethod()) return;
         InvocationState state = state(result);
         if (state == null || !state.beginCleanup()) return;
+        state.closePhase(result);
         int originalStatus = result.getStatus();
         Throwable original = result.getThrowable();
         Throwable cleanupFailure = null;
@@ -367,6 +398,7 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
         private Throwable skipCause;
         private boolean cleanupStarted;
         private boolean quit;
+        private String openPhase;
 
         private InvocationState(WebDriver driver, TestLens lens, UiTestLensSession session,
                                 ITestNGMethod testMethod, Set<Method> expectedAfterMethods) {
@@ -391,6 +423,17 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
         synchronized void attachTestResult(ITestResult result) {
             if (testResult == null) TestAttempts.publish(session, result);
             this.testResult = result;
+        }
+
+        /** Measures a lifecycle method. Several callbacks can report its end, so closing it twice is harmless. */
+        synchronized void openPhase(TestPhase phase, ITestResult result) {
+            openPhase = session.commandTimeline().openPhase(phase, result.getMethod().getMethodName());
+        }
+
+        synchronized void closePhase(ITestResult result) {
+            if (openPhase == null) return;
+            session.commandTimeline().closeScope(openPhase, status(result.getStatus()));
+            openPhase = null;
         }
 
         synchronized void observe(ITestResult result, IInvokedMethod invoked) {
@@ -462,7 +505,7 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
                 startingMethod = method;
             }
             try {
-                ensureOpen();
+                ensureOpen(callbackResult);
                 ITestResult identity = callbackResult.getMethod() == method
                         ? callbackResult : new InvocationResultView(method, testContext, instance);
                 String sessionName = Objects.requireNonNull(factory.sessionName(identity),
@@ -470,6 +513,7 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
                 TestLens invocationLens = holder.scope.attach(driver, options);
                 UiTestLensSession session = invocationLens.startSession(sessionName);
                 TestAttempts.describe(session, identity);
+                holder.fixtures(callbackResult).addSharedTo(session);
                 InvocationState created = new InvocationState(driver, invocationLens, session, method,
                         applicableAfterMethods(method));
                 synchronized (this) {
@@ -484,12 +528,14 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
             }
         }
 
-        private void ensureOpen() {
+        private void ensureOpen(ITestResult callbackResult) {
             synchronized (this) { if (driver != null) return; }
             BrowserExecutionConfig executionConfig = BrowserExecutionConfig.resolve(annotation.headless());
             TestLensTestNgFactory createdFactory = createFactory(annotation.factory());
+            Instant creationStarted = Instant.now();
             WebDriver createdDriver = Objects.requireNonNull(createdFactory.createDriver(executionConfig),
                     "TestLensTestNgFactory.createDriver(BrowserExecutionConfig) returned null");
+            Fixture browser = new Fixture("Create browser", creationStarted, Instant.now(), TraceStatus.PASSED);
             boolean registered = false;
             try {
                 holder.claimDriver(createdDriver, this);
@@ -497,6 +543,7 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
                 TestLensOptions options = Objects.requireNonNull(createdFactory.lensOptions(),
                         "TestLensTestNgFactory.lensOptions() returned null");
                 synchronized (this) { factory = createdFactory; driver = createdDriver; this.options = options; }
+                holder.fixtures(callbackResult).shared(browser);
             } catch (Throwable failure) {
                 if (registered) {
                     try { createdDriver.quit(); } catch (Throwable quitFailure) { addSuppressed(failure, quitFailure); }
@@ -571,11 +618,65 @@ public final class TestLensTestNgListener extends TestLensTestNgConfigurationBri
         }
     }
 
+    /** A lifecycle method that completed before the session of the test existed. */
+    private record Fixture(String name, Instant started, Instant finished, TraceStatus status) {
+        static Fixture of(ITestResult result) {
+            return new Fixture(result.getMethod().getMethodName(), Instant.ofEpochMilli(result.getStartMillis()),
+                    Instant.ofEpochMilli(result.getEndMillis()), TestLensTestNgListener.status(result.getStatus()));
+        }
+
+        void addTo(UiTestLensSession session, boolean shared) {
+            session.commandTimeline().addPhase(TestPhase.SETUP, name, started, finished, status, shared);
+        }
+    }
+
+    /** Fixtures of one test instance. TestNG reports a configuration result twice; equal records are kept once. */
+    private static final class Fixtures {
+        private final Set<Fixture> shared = new LinkedHashSet<>();
+        private final Map<ITestNGMethod, Map<Thread, Set<Fixture>>> pending = new IdentityHashMap<>();
+
+        synchronized void shared(Fixture fixture) { shared.add(fixture); }
+
+        synchronized void addSharedTo(UiTestLensSession session) {
+            for (Fixture fixture : shared) fixture.addTo(session, true);
+        }
+
+        synchronized void pending(ITestNGMethod method, Fixture fixture) {
+            pending.computeIfAbsent(method, ignored -> new IdentityHashMap<>())
+                    .computeIfAbsent(Thread.currentThread(), ignored -> new LinkedHashSet<>()).add(fixture);
+        }
+
+        synchronized Set<Fixture> takePending(ITestNGMethod method) {
+            Set<Fixture> found = new LinkedHashSet<>();
+            pending.entrySet().removeIf(entry -> {
+                if (!sameMethod(entry.getKey(), method)) return false;
+                Set<Fixture> mine = entry.getValue().remove(Thread.currentThread());
+                if (mine != null) found.addAll(mine);
+                return entry.getValue().isEmpty();
+            });
+            return found;
+        }
+    }
+
+    private static TraceStatus status(int testNgStatus) {
+        return switch (testNgStatus) {
+            case ITestResult.SUCCESS -> TraceStatus.PASSED;
+            case ITestResult.SKIP -> TraceStatus.SKIPPED;
+            case ITestResult.FAILURE, ITestResult.SUCCESS_PERCENTAGE_FAILURE -> TraceStatus.FAILED;
+            default -> TraceStatus.STARTED;
+        };
+    }
+
     private static final class SuiteScopeHolder {
         private final TestRunScope scope = TestRunScope.open();
         private final Map<ITestContext, IdentityHashMap<Object, DriverOwner>> owners = new IdentityHashMap<>();
         private final IdentityHashMap<WebDriver, DriverOwner> claimedDrivers = new IdentityHashMap<>();
+        private final IdentityHashMap<Object, Fixtures> fixtures = new IdentityHashMap<>();
         private boolean closed;
+
+        synchronized Fixtures fixtures(ITestResult result) {
+            return fixtures.computeIfAbsent(result.getInstance(), ignored -> new Fixtures());
+        }
 
         synchronized DriverOwner owner(ITestResult result, TestLensTestNg annotation) {
             if (closed) throw new IllegalStateException("TestNG suite scope is already closed");

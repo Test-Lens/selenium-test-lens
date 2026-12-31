@@ -54,6 +54,8 @@ From top to bottom a failed report shows:
 - **Test flow.** The stages, steps and operations in execution order. See below.
 - **Flakiness** and **Evidence.** Recovery retries with their cost, and the [failure bundle](failure-bundles.md)
   components with their status. **Download evidence (.zip)** links the archive when it was written.
+- **Time** and **WebDriver commands** (since 0.8.0). The duration of the fixtures and the test body, and every
+  command the driver sent in chronological order. See [WebDriver command history](command-history.md).
 - **Session telemetry.** Collapsed. Every recorded network request of the session in chronological order.
 - **Technical details.** Collapsed. Session metadata, trace completeness, the event timeline with attributes, the
   artifact table and the raw JSON.
@@ -74,6 +76,7 @@ are grouped in sections. A section is rendered only when it has data:
 | Section | Content |
 | --- | --- |
 | **Locator diagnostics** | Locator, search context, expected condition, timeout, elapsed time, outcome, matched elements, the last observed state and the state history of a wait. |
+| **WebDriver commands** | Since 0.8.0. Every command the step or operation sent, including polls and element reads. |
 | **Network / BiDi** | The requests that started while the step was open, as `Network (12 requests, 1 failed)`. |
 | **Screenshots** | Screenshots linked to the step or operation, with their purpose. An unavailable screenshot is listed with its status and reason. |
 | **Exception details** | The exception, its cause chain and the stack trace when one was recorded. |
@@ -113,10 +116,10 @@ The telemetry view has its own filter for failed requests and a search over meth
 
 - A value that was not measured is absent. `Matched elements` appears only when the wait counted the elements, and
   an unknown state is shown as unknown, not as a negative result.
-- Selenium commands issued directly on the `WebDriver`, outside Test Lens operations, are not observed. When such a
-  command fails inside a step or a [Managed Auth State](../advanced/auth-state.md#diagnosing-a-failed-lifecycle-071)
-  callback, the report shows the exception and its causes and says that the command ran outside the Lens
-  observability boundary.
+- Selenium commands issued directly on the `WebDriver` are recorded since 0.8.0 in the
+  [command history](command-history.md). When the history does not cover the driver, a failure inside a step or a
+  [Managed Auth State](../advanced/auth-state.md#diagnosing-a-failed-lifecycle-071) callback shows the exception and
+  its causes and says that the command ran outside the Lens observability boundary.
 - Test Lens records network requests only. Browser console entries are collected as a
   [failure bundle](failure-bundles.md) component, and window or navigation ids are shown with a request when the
   browser reported them.
@@ -213,6 +216,7 @@ Every `TraceHtmlExportOptions` setting still applies:
 | `includeEventTypeSummary`, `includeFailureSummary` | The corresponding sections in Technical details. |
 | `compactTimeline` | Operations without the **Recorded attributes** disclosure. |
 | `packageArtifacts`, `embedArtifacts`, `maxPackagedArtifactBytes` | See [Report package and artifact integrity](#report-package-and-artifact-integrity-071). |
+| `maxCommandRows` | Since 0.8.0. Rows of the WebDriver command table, 5000 by default. The page says how many were left out; the JSON has all of them. |
 | `theme` | `LIGHT`, `DARK` or `AUTO`. |
 | `maxMessageLength` | Length of messages and the exception text in Why it failed. |
 

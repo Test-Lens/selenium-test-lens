@@ -165,7 +165,7 @@ final class ReportScript {
               });
 
               // Session telemetry: an index over the requests stored in the flow.
-              document.querySelectorAll('table.tl-telemetry-table').forEach(table => {
+              document.querySelectorAll('table.tl-telemetry-table, table.tl-command-table').forEach(table => {
                 const rows = Array.from(table.tBodies[0].rows);
                 const chips = Array.from(document.querySelectorAll(`[data-telemetry="${table.id}"]`));
                 const input = document.querySelector(`[data-telemetry-search="${table.id}"]`);
@@ -173,6 +173,7 @@ final class ReportScript {
                 let query = '';
                 const apply = () => rows.forEach(row => {
                   row.hidden = (filter === 'failed' && row.dataset.failed !== 'true')
+                    || (filter !== 'all' && filter !== 'failed' && !(row.dataset.tags || '').split(' ').includes(filter))
                     || (query !== '' && !(row.dataset.search || '').includes(query));
                 });
                 chips.forEach(chip => chip.addEventListener('click', () => {

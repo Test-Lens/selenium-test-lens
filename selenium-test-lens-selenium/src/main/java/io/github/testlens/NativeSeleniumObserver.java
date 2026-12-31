@@ -5,6 +5,7 @@ import io.github.testlens.core.logging.UiTestLensEventType;
 import io.github.testlens.core.logging.UiTestLensLogEntry;
 import io.github.testlens.core.logging.UiTestLensLogLevel;
 import io.github.testlens.core.logging.UiTestLensStatus;
+import io.github.testlens.core.trace.command.CommandTimeline;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.NoSuchElementException;
@@ -33,6 +34,7 @@ final class NativeSeleniumObserver extends WebDriverDecorator<WebDriver> {
     private final WebDriver attachedDriver;
     private final ThreadLocal<Invocation> invocation = new ThreadLocal<>();
     private final ContextState contextState = new ContextState();
+    private final ThreadLocal<FacadeCommands.Call> facadeCall = new ThreadLocal<>();
     private volatile WebDriver observedDriver;
 
     NativeSeleniumObserver(WebDriver driver, JsOverlayDebug lens) {
@@ -106,16 +108,30 @@ final class NativeSeleniumObserver extends WebDriverDecorator<WebDriver> {
     public void beforeCall(Decorated<?> target, Method method, Object[] args) {
         Invocation current = Invocation.create(target, method, args, lens, contextState.snapshot(), System.nanoTime());
         invocation.set(current);
-        if (!current.observed()) return;
-        if (current.kind() == Kind.ACTION) {
+        if (current.observed() && current.kind() == Kind.ACTION) {
             lens.emitNativeOperation(current.action(), current.description(), UiTestLensStatus.STARTED,
                     UiTestLensLogLevel.INFO, current.target(), null);
             current.targets().forEach(element -> highlight(element, HighlightState.ACTION));
         }
+        // Last, so the measured time is the time of the Selenium call. Only used when the driver has no tap.
+        CommandTimeline timeline = lens.facadeTimeline();
+        if (timeline != null) {
+            facadeCall.set(FacadeCommands.begin(timeline, lens.redactionPolicy(), target.getOriginal(), method.getName(), args,
+                    target instanceof ObservedElement element ? element.metadata.displayLabel() : ""));
+        }
+    }
+
+    private void finishFacadeCall(Object result, Throwable failure) {
+        long finished = System.nanoTime();
+        FacadeCommands.Call call = facadeCall.get();
+        if (call == null) return;
+        facadeCall.remove();
+        call.finish(finished, result, failure);
     }
 
     @Override
     public void afterCall(Decorated<?> target, Method method, Object[] args, Object result) {
+        finishFacadeCall(result, null);
         Invocation current = invocation.get();
         try {
             contextState.afterSuccess(target.getOriginal(), method.getName(), args, current);
@@ -138,6 +154,7 @@ final class NativeSeleniumObserver extends WebDriverDecorator<WebDriver> {
             throws Throwable {
         Invocation current = invocation.get();
         Throwable original = error.getTargetException();
+        finishFacadeCall(null, original);
         try {
             if (current != null && current.observed()) {
                 if (current.kind() == Kind.ACTION) {
@@ -183,7 +200,7 @@ final class NativeSeleniumObserver extends WebDriverDecorator<WebDriver> {
         }
     }
 
-    private static WebDriver root(WebDriver driver) {
+    static WebDriver root(WebDriver driver) {
         WebDriver current = driver;
         Set<WebDriver> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         while (current instanceof WrapsDriver wraps && seen.add(current)) {
@@ -216,11 +233,14 @@ final class NativeSeleniumObserver extends WebDriverDecorator<WebDriver> {
             long started = System.nanoTime();
             LocatorObservationMetadata.Locator locator = safeLocator(by);
             LocatorObservationMetadata.Context context = shadowContext();
+            FacadeCommands.Call call = beginShadowCall("findElement", by);
             try {
                 WebElement result = original.findElement(by);
+                if (call != null) call.finish(System.nanoTime(), result, null);
                 emitShadowObservation(locator, context, "FIND_ONE", "RESOLVED", null, started, null);
                 return observeShadowResult(result, locator, context);
             } catch (RuntimeException failure) {
+                if (call != null) call.finish(System.nanoTime(), null, failure);
                 emitShadowObservation(locator, context, "FIND_ONE",
                         failure instanceof NoSuchElementException ? "NOT_FOUND" : "ERROR", null, started, failure);
                 throw failure;
@@ -232,14 +252,23 @@ final class NativeSeleniumObserver extends WebDriverDecorator<WebDriver> {
             long started = System.nanoTime();
             LocatorObservationMetadata.Locator locator = safeLocator(by);
             LocatorObservationMetadata.Context context = shadowContext();
+            FacadeCommands.Call call = beginShadowCall("findElements", by);
             try {
                 List<WebElement> result = original.findElements(by);
+                if (call != null) call.finish(System.nanoTime(), result, null);
                 emitShadowObservation(locator, context, "FIND_MANY", "RESOLVED", result.size(), started, null);
                 return result.stream().map(element -> observeShadowResult(element, locator, context)).toList();
             } catch (RuntimeException failure) {
+                if (call != null) call.finish(System.nanoTime(), null, failure);
                 emitShadowObservation(locator, context, "FIND_MANY", "ERROR", null, started, failure);
                 throw failure;
             }
+        }
+
+        private FacadeCommands.Call beginShadowCall(String method, By by) {
+            CommandTimeline timeline = lens.facadeTimeline();
+            return timeline == null ? null : FacadeCommands.begin(timeline, lens.redactionPolicy(), original, method,
+                    new Object[]{by}, parent.displayLabel() + " shadow root");
         }
 
         private LocatorObservationMetadata.Locator safeLocator(By by) {

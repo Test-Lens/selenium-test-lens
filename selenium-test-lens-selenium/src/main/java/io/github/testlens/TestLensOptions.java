@@ -2,7 +2,7 @@ package io.github.testlens;
 
 import io.github.testlens.core.trace.RetryOutcomePolicy;
 import io.github.testlens.core.trace.TraceRetentionOptions;
-import io.github.testlens.core.trace.PassedTraceRetention;
+import io.github.testlens.core.trace.command.CommandHistoryOptions;
 import io.github.testlens.core.redaction.RedactionPolicy;
 import io.github.testlens.selenium.locator.UiLocatorOptions;
 import io.github.testlens.selenium.evidence.FailureBundleOptions;
@@ -33,6 +33,7 @@ public final class TestLensOptions {
     private final ObservabilityMode observabilityMode;
     private final EffectiveObservabilityPolicy effectiveObservability;
     private final PageHealthOptions pageHealth;
+    private final CommandHistoryOptions commandHistory;
 
     private TestLensOptions(Builder builder) {
         OverlayConfig configuredOverlay = builder.overlayConfig == null ? OverlayConfig.builder().build() : builder.overlayConfig;
@@ -55,8 +56,9 @@ public final class TestLensOptions {
                 ? TraceRetentionOptions.defaults() : builder.traceRetention;
         this.observabilityMode = ObservabilityModeResolver.resolve(builder.observabilityMode);
         this.effectiveObservability = EffectiveObservabilityPolicy.resolve(
-                observabilityMode, overlayConfig, builder.traceRetentionExplicit, traceRetention);
+                observabilityMode, overlayConfig, traceRetention);
         this.pageHealth = builder.pageHealth == null ? PageHealthOptions.defaults() : builder.pageHealth;
+        this.commandHistory = CommandHistoryOptionsResolver.resolve(builder.commandHistory);
     }
 
     public static TestLensOptions defaults() { return builder().build(); }
@@ -115,6 +117,14 @@ public final class TestLensOptions {
      */
     public PageHealthOptions pageHealth() { return pageHealth; }
 
+    /**
+     * Returns the capture and retention of the WebDriver command history. It does not depend on
+     * {@link #observabilityMode()} or {@link #traceRetention()}.
+     *
+     * @since 0.8.0
+     */
+    public CommandHistoryOptions commandHistory() { return commandHistory; }
+
     public static final class Builder {
         private OverlayConfig overlayConfig;
         private UiLocatorOptions locatorOptions;
@@ -130,9 +140,9 @@ public final class TestLensOptions {
         private final List<VisualMaskProvider> maskProviders = new ArrayList<>();
         private HighlightOptions highlightOptions;
         private TraceRetentionOptions traceRetention = TraceRetentionOptions.defaults();
-        private boolean traceRetentionExplicit;
         private ObservabilityMode observabilityMode;
         private PageHealthOptions pageHealth = PageHealthOptions.defaults();
+        private CommandHistoryOptions commandHistory;
         private Builder() {}
         public Builder overlayConfig(OverlayConfig value) { overlayConfig = value; return this; }
         public Builder locatorOptions(UiLocatorOptions value) { locatorOptions = value; return this; }
@@ -159,7 +169,6 @@ public final class TestLensOptions {
         /** Configures bounded trace retention; null restores defaults. @since 0.4.0 */
         public Builder traceRetention(TraceRetentionOptions value) {
             traceRetention = value == null ? TraceRetentionOptions.defaults() : value;
-            traceRetentionExplicit = value != null;
             return this;
         }
         /**
@@ -231,6 +240,16 @@ public final class TestLensOptions {
             pageHealth = value == null ? PageHealthOptions.defaults() : value;
             return this;
         }
+        /**
+         * Configures the capture and retention of the WebDriver command history. A null value clears the Java
+         * override and restores property/environment resolution when {@link #build()} is called.
+         *
+         * @since 0.8.0
+         */
+        public Builder commandHistory(CommandHistoryOptions value) {
+            commandHistory = value;
+            return this;
+        }
         public TestLensOptions build() { return new TestLensOptions(this); }
     }
 
@@ -252,7 +271,7 @@ public final class TestLensOptions {
         }
 
         static EffectiveObservabilityPolicy resolve(ObservabilityMode mode, OverlayConfig overlay,
-                                                     boolean traceExplicit, TraceRetentionOptions retention) {
+                                                     TraceRetentionOptions retention) {
             boolean source = overlay.getHudOptions().sourceNavigation().enabled();
             boolean fast = mode == ObservabilityMode.FAST;
             boolean liveHud = overlay.isEnabled() && (source
@@ -262,16 +281,8 @@ public final class TestLensOptions {
             boolean automatic = overlay.isEnabled() && highlights.enabled()
                     && (!fast || highlights.isAutomaticFeedbackExplicit())
                     && highlights.automaticFeedback();
-            TraceRetentionOptions effectiveRetention = retention;
-            if (fast && !traceExplicit) {
-                effectiveRetention = TraceRetentionOptions.builder()
-                        .maxEvents(retention.maxEvents())
-                        .maxBytes(retention.maxBytes())
-                        .maxEventBytes(retention.maxEventBytes())
-                        .passedSessionRetention(PassedTraceRetention.SUMMARY_ONLY)
-                        .build();
-            }
-            return new EffectiveObservabilityPolicy(mode, liveHud, automatic, source, effectiveRetention);
+            // The mode decides what is presented live. What the report keeps is decided by the retention options alone.
+            return new EffectiveObservabilityPolicy(mode, liveHud, automatic, source, retention);
         }
 
         ObservabilityMode mode() { return mode; }

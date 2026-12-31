@@ -70,7 +70,11 @@ final class PageHealthProbe {
         for (PageHealthSignature signature : signatures) {
             if (!signature.visibleSelector().isEmpty()) selectors.add(List.of(signature.name(), signature.visibleSelector()));
         }
-        Object raw = executor.executeScript(SCRIPT, selectors);
+        Object raw;
+        try (io.github.testlens.core.trace.command.CommandContext.Mark ignoredMark =
+                     io.github.testlens.core.trace.command.CommandContext.diagnostic("page health")) {
+            raw = executor.executeScript(SCRIPT, selectors);
+        }
         return raw instanceof Map<?, ?> map ? snapshot(map) : null;
     }
 

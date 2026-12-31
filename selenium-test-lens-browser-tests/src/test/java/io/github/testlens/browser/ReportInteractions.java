@@ -227,9 +227,35 @@ final class ReportInteractions {
                     return Array.from(document.querySelectorAll('table.tl-telemetry-table tbody tr'))
                       .filter(row => !row.hidden).every(row => row.dataset.failed === 'true');
                     """));
-            driver.findElement(By.cssSelector("[data-telemetry-filter='all']")).click();
+            driver.findElement(By.cssSelector("details.tl-telemetry [data-telemetry-filter='all']")).click();
             assertEquals(rows, visible(js, "table.tl-telemetry-table tbody tr"));
         }
+    }
+
+    /** The command axis has its own filters, and hiding the network sections does not hide it. */
+    static void commandAxis(WebDriver driver) {
+        JavascriptExecutor js = (JavascriptExecutor) driver;
+        js.executeScript("document.querySelector('details.tl-command-axis').open = true");
+        String rows = "table.tl-command-table tbody tr";
+        long all = visible(js, rows);
+        assertTrue(all > 0, "the commands of the session are listed");
+        for (String filter : List.of("test", "lens-operation", "outside", "error")) {
+            WebElement chip = driver.findElement(By.cssSelector(".tl-command-axis [data-telemetry-filter='" + filter + "']"));
+            if (!chip.isEnabled()) continue;
+            js.executeScript("arguments[0].scrollIntoView({block:'center'})", chip);
+            chip.click();
+            assertEquals(Boolean.TRUE, js.executeScript("""
+                    const shown = Array.from(document.querySelectorAll('table.tl-command-table tbody tr')).filter(row => !row.hidden);
+                    return shown.length > 0 && shown.every(row => row.dataset.tags.split(' ').includes(arguments[0]));
+                    """, filter), filter);
+        }
+        driver.findElement(By.cssSelector(".tl-command-axis [data-telemetry-filter='all']")).click();
+        assertEquals(all, visible(js, rows));
+        WebElement network = driver.findElement(By.cssSelector("[data-flow-toggle='network']"));
+        js.executeScript("arguments[0].scrollIntoView({block:'center'})", network);
+        network.click();
+        assertEquals(all, visible(js, rows), "commands are not network events");
+        network.click();
     }
 
     static void failedReport(WebDriver driver, Path report) {

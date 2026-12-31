@@ -235,6 +235,21 @@ the attempt is reported as `FAILED`.
 The session report shows the attempt in its header, and a suite report groups the sessions as **Test → Attempt**.
 Screenshots and other artifacts carry the same test and attempt in the report manifest.
 
+### Lifecycle phases in reports (0.8.0)
+
+The listener measures the lifecycle of a test, and the report lists it under **Time** with the commands of each phase.
+
+| Method | `PER_METHOD` | `PER_CLASS` |
+| --- | --- | --- |
+| Creation of the browser | Set up | Shared by the tests of the class |
+| `@BeforeClass` | Shared by the tests of the class | Shared by the tests of the class |
+| `@BeforeMethod` | Set up. It runs before the session starts, so its commands are not observed | Set up |
+| `@Test` | Test body | Test body |
+| `@AfterMethod` | Not in the report, which is written before it | Tear down |
+
+A shared method is listed in every test, and its time is not added to the time of the test. `@BeforeSuite`,
+`@BeforeTest`, `@AfterClass` and later methods, and the end of the driver are not in the report.
+
 ## Recovery-retry policy
 
 Return configured `TestLensOptions` from the factory. A policy violation from an otherwise successful method is written into the completed reports, then the listener explicitly changes its `ITestResult` to `FAILURE` and installs the `RetryPolicyViolationException` as throwable. Driver quit still happens exactly once; later cleanup errors are suppressed. `IRetryAnalyzer` attempts remain independent sessions rather than one aggregated summary.

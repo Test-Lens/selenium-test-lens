@@ -182,7 +182,7 @@ final class ReportStyles {
             .tl-observed h4,.tl-node-shots h4,.tl-diag h4{margin:10px 0 4px;font-size:12px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--muted)}
             .tl-diags{display:grid;gap:6px;margin-top:8px}.tl-diags:empty{display:none}
             .tl-diag,.tl-unassigned{border:1px solid var(--border-soft);border-radius:8px;background:var(--tint);min-width:0}
-            .tl-diag>summary,.tl-unassigned>summary,.tl-telemetry>summary{cursor:pointer;padding:8px 12px;font-size:13px;font-weight:600}
+            .tl-diag>summary,.tl-unassigned>summary,:is(.tl-telemetry,.tl-command-axis)>summary{cursor:pointer;padding:8px 12px;font-size:13px;font-weight:600}
             .tl-diag[open]>summary,.tl-unassigned[open]>summary{border-bottom:1px solid var(--border-soft)}
             .tl-diag>:not(summary),.tl-unassigned>:not(summary){margin-left:12px;margin-right:12px}.tl-diag>:last-child,.tl-unassigned>:last-child{margin-bottom:10px}
             .tl-diag-count{margin-left:6px;color:var(--muted);font-weight:400}.tl-diag-note{margin:8px 0;color:var(--muted);font-size:12.5px}
@@ -201,14 +201,17 @@ final class ReportStyles {
             .tl-attempt-why{margin:8px 0 4px;padding:14px 16px;border:1px solid var(--border);border-radius:10px;background:var(--card)}.tl-attempt-why .tl-sentence{font-size:16px;margin-bottom:12px}.tl-attempt-why .tl-facts{margin-bottom:0}
             .tl-capture-note{padding:18px 20px;border-left:4px solid var(--warning)}.tl-capture-note h2{margin:0 0 6px;font-size:16px}.tl-capture-note p{margin:0 0 12px;color:var(--muted)}.tl-capture-note .tl-facts{margin:0}
             .tl-node .tl-capture-note{margin-top:10px;box-shadow:none;padding:12px 14px}.tl-node .tl-capture-note h2{font-size:13px}
-            .tl-telemetry>summary{padding:18px 20px;font-size:16px;font-weight:700}.tl-telemetry-body{padding:0 0 6px}.tl-telemetry-body>.tl-diag-note,.tl-telemetry-body>.tl-flow-tools{margin:0 20px 12px}
-            .tl-node .tl-telemetry{margin-top:10px;box-shadow:none}.tl-node .tl-telemetry>summary{padding:10px 14px;font-size:13px}
-            .tl-telemetry-table td,.tl-telemetry-table th{padding:6px 8px;border-bottom:1px solid var(--border-soft);text-align:left;font-size:13px;vertical-align:baseline}.tl-telemetry-table th{color:var(--muted);font-weight:500;font-size:12px}
-            .tl-telemetry-table code{overflow-wrap:anywhere}.tl-telemetry-table tr[hidden]{display:none}
-            .tl-node:target>details>.tl-node-sum,.tl-net:target,.tl-telemetry-table tr:target>td{outline:2px solid var(--focus);outline-offset:-2px;border-radius:6px}
-            .tl-flow.hide-diagnostics .tl-diags,.tl-flow.hide-diagnostics .tl-unassigned,.tl-flow.hide-diagnostics .tl-telemetry{display:none}
+            :is(.tl-telemetry,.tl-command-axis)>summary{padding:18px 20px;font-size:16px;font-weight:700}.tl-telemetry-body{padding:0 0 6px}.tl-telemetry-body>.tl-diag-note,.tl-telemetry-body>.tl-flow-tools{margin:0 20px 12px}
+            .tl-node :is(.tl-telemetry,.tl-command-axis){margin-top:10px;box-shadow:none}.tl-node :is(.tl-telemetry,.tl-command-axis)>summary{padding:10px 14px;font-size:13px}
+            :is(.tl-telemetry-table,.tl-command-table,.tl-phase-table) td,:is(.tl-telemetry-table,.tl-command-table,.tl-phase-table) th{padding:6px 8px;border-bottom:1px solid var(--border-soft);text-align:left;font-size:13px;vertical-align:baseline}:is(.tl-telemetry-table,.tl-command-table,.tl-phase-table) th{color:var(--muted);font-weight:500;font-size:12px}
+            :is(.tl-telemetry-table,.tl-command-table,.tl-phase-table) code{overflow-wrap:anywhere}:is(.tl-telemetry-table,.tl-command-table,.tl-phase-table) tr[hidden]{display:none}
+            .tl-node:target>details>.tl-node-sum,.tl-net:target,:is(.tl-telemetry-table,.tl-command-table,.tl-phase-table) tr:target>td{outline:2px solid var(--focus);outline-offset:-2px;border-radius:6px}
+            .tl-flow.hide-diagnostics .tl-diags,.tl-flow.hide-diagnostics .tl-unassigned,.tl-flow.hide-diagnostics :is(.tl-telemetry,.tl-command-axis){display:none}
             .tl-flow.hide-network [data-diag="network"],.tl-flow.hide-network .tl-telemetry{display:none}
             .report-enhanced .tl-node.is-filtered{display:none}
+            .tl-command-list{max-height:420px;overflow:auto}.tl-command-target{color:var(--muted)}.tl-command-gap td{padding:12px 8px;background:var(--tint)}
+            .tl-command-table td:nth-child(2){min-width:220px}.tl-node .tl-timing{margin-top:10px;box-shadow:none}.tl-phase-table{margin-top:14px}
+            .tl-command-note p{margin:0 0 6px}
             .tl-lightbox{max-width:min(96vw,1600px);max-height:94vh;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--card);color:var(--text)}
             .tl-lightbox::backdrop{background:rgba(8,12,18,.72)}.tl-lightbox form{display:flex;justify-content:flex-end;margin:0 0 8px}.tl-lightbox img{display:block;max-width:100%;max-height:calc(94vh - 80px);margin:0 auto}
             .tl-artifact-table .artifact-thumb{display:block;margin-top:6px;max-width:160px;height:auto;border:1px solid var(--border);border-radius:6px}

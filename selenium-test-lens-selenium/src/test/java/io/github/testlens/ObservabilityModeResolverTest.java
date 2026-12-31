@@ -60,13 +60,13 @@ class ObservabilityModeResolverTest {
         assertFalse(defaults.effectiveObservability().liveHud());
         assertFalse(defaults.effectiveObservability().automaticFeedback());
         assertFalse(defaults.effectiveObservability().liveSourceNavigation());
-        assertEquals(PassedTraceRetention.SUMMARY_ONLY,
+        assertEquals(PassedTraceRetention.RETAIN_TRACE,
                 defaults.effectiveObservability().traceRetention().passedSessionRetention());
         assertEquals(PassedTraceRetention.RETAIN_TRACE,
                 defaults.traceRetention().passedSessionRetention(), "requested options remain unchanged");
 
-        TraceRetentionOptions retained = TraceRetentionOptions.builder()
-                .passedSessionRetention(PassedTraceRetention.RETAIN_TRACE).build();
+        TraceRetentionOptions summary = TraceRetentionOptions.builder()
+                .passedSessionRetention(PassedTraceRetention.SUMMARY_ONLY).build();
         OverlayConfig explicit = OverlayConfig.builder()
                 .showHudPanel(true)
                 .highlightOptions(HighlightOptions.builder().automaticFeedback(true).build())
@@ -76,12 +76,12 @@ class ObservabilityModeResolverTest {
         TestLensOptions overridden = TestLensOptions.builder()
                 .observabilityMode(ObservabilityMode.FAST)
                 .overlayConfig(explicit)
-                .traceRetention(retained)
+                .traceRetention(summary)
                 .build();
         assertTrue(overridden.effectiveObservability().liveHud());
         assertTrue(overridden.effectiveObservability().automaticFeedback());
         assertTrue(overridden.effectiveObservability().liveSourceNavigation());
-        assertEquals(PassedTraceRetention.RETAIN_TRACE,
+        assertEquals(PassedTraceRetention.SUMMARY_ONLY,
                 overridden.effectiveObservability().traceRetention().passedSessionRetention());
     }
 

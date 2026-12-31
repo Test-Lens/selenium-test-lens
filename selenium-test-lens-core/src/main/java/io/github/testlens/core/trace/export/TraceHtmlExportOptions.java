@@ -18,6 +18,7 @@ public final class TraceHtmlExportOptions {
     private final boolean packageArtifacts;
     private final boolean embedArtifacts;
     private final long maxPackagedArtifactBytes;
+    private final int maxCommandRows;
 
     private TraceHtmlExportOptions(Builder builder) {
         this.title = builder.title == null || builder.title.isBlank() ? "Test Lens Trace" : builder.title.trim();
@@ -43,6 +44,10 @@ public final class TraceHtmlExportOptions {
         this.packageArtifacts = builder.packageArtifacts;
         this.embedArtifacts = builder.embedArtifacts;
         this.maxPackagedArtifactBytes = builder.maxPackagedArtifactBytes;
+        if (builder.maxCommandRows < 0) {
+            throw new IllegalArgumentException("maxCommandRows must not be negative");
+        }
+        this.maxCommandRows = builder.maxCommandRows;
     }
 
     public static TraceHtmlExportOptions defaults() {
@@ -141,6 +146,17 @@ public final class TraceHtmlExportOptions {
         return maxPackagedArtifactBytes;
     }
 
+    /**
+     * Returns how many WebDriver commands and browser events the time axis of the page lists. A suite report divides
+     * the number between its sessions. The page states how many entries it leaves out; the JSON trace holds them all.
+     *
+     * @return the row limit, 5000 by default
+     * @since 0.8.0
+     */
+    public int maxCommandRows() {
+        return maxCommandRows;
+    }
+
     public static final class Builder {
         private String title = "Test Lens Trace";
         private boolean includeJsonPayload = true;
@@ -159,6 +175,7 @@ public final class TraceHtmlExportOptions {
         private boolean packageArtifacts = true;
         private boolean embedArtifacts = false;
         private long maxPackagedArtifactBytes = 64L * 1024L * 1024L;
+        private int maxCommandRows = 5_000;
 
         private Builder() {
         }
@@ -269,6 +286,19 @@ public final class TraceHtmlExportOptions {
          */
         public Builder maxPackagedArtifactBytes(long maxPackagedArtifactBytes) {
             this.maxPackagedArtifactBytes = maxPackagedArtifactBytes;
+            return this;
+        }
+
+        /**
+         * Sets how many WebDriver commands and browser events the time axis of the page lists. It limits the size of
+         * the page only, not the recorded history.
+         *
+         * @param maxCommandRows row limit; must not be negative
+         * @return this builder
+         * @since 0.8.0
+         */
+        public Builder maxCommandRows(int maxCommandRows) {
+            this.maxCommandRows = maxCommandRows;
             return this;
         }
 

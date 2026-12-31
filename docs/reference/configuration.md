@@ -78,7 +78,7 @@ and fully functional. These overrides deliberately reduce FAST's performance ben
 | Builder method | Type | Default | Effect / validation |
 | --- | --- | --- | --- |
 | `overlayConfig(value)` | `OverlayConfig` | `OverlayConfig.builder().build()` | Visual runtime behavior; null is rejected when options are built/used. |
-| `observabilityMode(value)` | `ObservabilityMode` | resolved `DEFAULT` | `FAST` suppresses default live presentation and uses `SUMMARY_ONLY` for passed sessions. Null clears the Java override and restores property/environment resolution. Added in `0.4.0`. |
+| `observabilityMode(value)` | `ObservabilityMode` | resolved `DEFAULT` | `FAST` suppresses default live presentation. Since 0.8.0 it no longer changes the retention of passed sessions. Null clears the Java override and restores property/environment resolution. Added in `0.4.0`. |
 | `hud(value)` | `HudOptions` | `HudOptions.defaults()` | Product-level HUD content, layout, palette, opacity, and branding. Added in `0.3.0`. |
 | `highlights(value)` | `HighlightOptions` | `HighlightOptions.defaults()` | Manual and automatic ACTION/WAITING/RETRY/SUCCESS/FAILURE element decoration. The deprecated singular `highlight(value)` alias exists only for 0.3.1 preview compatibility. |
 | `locatorOptions(value)` | `UiLocatorOptions` | `UiLocatorOptions.defaults()` | Locator wait, retry, actionability, and the default timeout/poll interval for `TestLens` page waits. The nested retained `highlightBeforeAction` value is currently not consulted by `UiLocator`. |
@@ -89,6 +89,7 @@ and fully functional. These overrides deliberately reduce FAST's performance ben
 | `maskProvider(value)` | `VisualMaskProvider` | none | Since 0.7.2. Adds masks that are determined when a screenshot is taken, independently of `visualRedaction`; providers accumulate and are read with `maskProviders()`. |
 | `redactionPolicy(value)` | `RedactionPolicy` | `RedactionPolicy.defaults()` | Central diagnostic redaction used by logger fan-out, trace, network/API overlays, reports, and failure-bundle text; null restores the safe default. |
 | `traceRetention(value)` | `TraceRetentionOptions` | 4,096 events / 8 MiB / 256 KiB per event, `RETAIN_TRACE` | Hard per-session count and estimated-byte bounds. Null restores defaults. `SUMMARY_ONLY` releases passed detail after terminal summary creation. Added in `0.4.0`. |
+| `commandHistory(value)` | `CommandHistoryOptions` | resolved: `SESSION`, 20,000 entries / 16 MiB, `RETAIN_TRACE` | Since 0.8.0. Capture and retention of the [WebDriver command history](../observability/command-history.md), independent of `observabilityMode` and `traceRetention`. Null clears the Java override and restores property/environment resolution. |
 | `cleanupHudOnFinish(value)` | `boolean` | `true` | Best-effort removal of injected visual artifacts. |
 | `retryOutcomePolicy(value)` | `RetryOutcomePolicy` | `REPORT_ONLY` | Policy evaluated only by `finishPassed()` when the session contains recovery retries. |
 | `allowedRetries(value)` | `int` | `0` | Non-negative number allowed by `FAIL_AFTER_N`; failure occurs when `totalRetries > allowedRetries`. |

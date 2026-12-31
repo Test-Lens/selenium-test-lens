@@ -113,9 +113,10 @@ uses it:
 - **Test Lens operations** (`lens.locator(...)`, `lens.step(...)`, `lens.expect(...)`) are recorded in full: the
   public method, the selector, the expected condition, the applied timeout, the elapsed time, the last observed
   element state and the number of matches. See [What a failed wait reports](../elements/waiting.md#what-a-failed-wait-reports-071).
-- **Raw Selenium calls** (`driver.findElement(...)`, `new WebDriverWait(driver, ...)`) are not observed. The report
-  shows the stage, the exception type and message and its causes, and states that the failing command ran outside the
-  Lens observability boundary. It does not invent an element state or a match count for such a command.
+- **Raw Selenium calls** (`driver.findElement(...)`, `new WebDriverWait(driver, ...)`) are recorded since 0.8.0 as
+  WebDriver commands of their stage; see [WebDriver command history](../observability/command-history.md). The report
+  names the last failed command, but does not invent an element state or a match count for it. Without a complete
+  history it states that the failing command ran outside the Lens observability boundary.
 - **Native Selenium through the observing facade.** A Page Object built on `lens.observeDriver()` has its native
   commands recorded by the existing native observation, command by command. Test Lens does not wrap the driver that
   is passed to the callback on its own, because that would change the object the callback receives and could record

@@ -7,8 +7,11 @@ The runtime audit is an opt-in real-browser harness. It is intentionally exclude
 FAST is an observability policy, not a faster Selenium algorithm. The fixture performs the same click, clear,
 fill, assertion, controlled wait, and covered Smart Click in every Lens profile. FAST leaves action, wait,
 retry, fallback, redaction, and failure-evidence semantics intact while omitting default live HUD delivery,
-automatic highlights, and live Source Navigation. Its successful-session default is `SUMMARY_ONLY`; an explicit
+automatic highlights, and live Source Navigation. Its successful-session default was `SUMMARY_ONLY` until 0.8.0 (see the note below); an explicit
 `RETAIN_TRACE` remains authoritative. RAW Selenium is shown only as a lower bound without equivalent diagnostics.
+
+> Since 0.8.0 FAST keeps the trace and the [command history](observability/command-history.md) of passed sessions. The
+> report sizes below were measured before that change and are larger now. The commands and times do not depend on it.
 
 The local run used source `bc5eca42+working-tree`, Microsoft OpenJDK 21.0.10, Maven 3.9.13, Selenium 4.39.0,
 Windows, headless Chrome 152.0.7977.83 / ChromeDriver 152.0.7977.82 and Firefox 156.0.1 / geckodriver 0.37.1.

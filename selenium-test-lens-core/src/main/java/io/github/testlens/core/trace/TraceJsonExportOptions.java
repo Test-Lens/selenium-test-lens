@@ -9,12 +9,14 @@ public final class TraceJsonExportOptions {
     private final boolean includeStackTraces;
     private final boolean includeArtifactMetadata;
     private final boolean includeMissingArtifacts;
+    private final boolean includeCommandHistory;
     private final Path artifactBaseDirectory;
 
     private TraceJsonExportOptions(Builder builder) {
         this.includeStackTraces = builder.includeStackTraces;
         this.includeArtifactMetadata = builder.includeArtifactMetadata;
         this.includeMissingArtifacts = builder.includeMissingArtifacts;
+        this.includeCommandHistory = builder.includeCommandHistory;
         this.artifactBaseDirectory = builder.artifactBaseDirectory;
     }
 
@@ -38,6 +40,16 @@ public final class TraceJsonExportOptions {
         return includeMissingArtifacts;
     }
 
+    /**
+     * Returns whether the recorded WebDriver commands are exported. Enabled by default.
+     *
+     * @return {@code true} when the JSON holds the command history
+     * @since 0.8.0
+     */
+    public boolean includeCommandHistory() {
+        return includeCommandHistory;
+    }
+
     public Path artifactBaseDirectory() {
         return artifactBaseDirectory;
     }
@@ -47,6 +59,7 @@ public final class TraceJsonExportOptions {
                 .includeStackTraces(includeStackTraces)
                 .includeArtifactMetadata(includeArtifactMetadata)
                 .includeMissingArtifacts(includeMissingArtifacts)
+                .includeCommandHistory(includeCommandHistory)
                 .artifactBaseDirectory(artifactBaseDirectory);
     }
 
@@ -54,6 +67,7 @@ public final class TraceJsonExportOptions {
         private boolean includeStackTraces = true;
         private boolean includeArtifactMetadata = true;
         private boolean includeMissingArtifacts = true;
+        private boolean includeCommandHistory = true;
         private Path artifactBaseDirectory;
 
         private Builder() {
@@ -71,6 +85,18 @@ public final class TraceJsonExportOptions {
 
         public Builder includeMissingArtifacts(boolean includeMissingArtifacts) {
             this.includeMissingArtifacts = includeMissingArtifacts;
+            return this;
+        }
+
+        /**
+         * Sets whether the recorded WebDriver commands are exported.
+         *
+         * @param includeCommandHistory {@code false} to leave the command history out
+         * @return this builder
+         * @since 0.8.0
+         */
+        public Builder includeCommandHistory(boolean includeCommandHistory) {
+            this.includeCommandHistory = includeCommandHistory;
             return this;
         }
 

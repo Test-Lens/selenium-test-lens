@@ -146,6 +146,21 @@ values are not used. When the same test is executed again in the JVM, for exampl
 the second session is attempt 2. The session report shows the attempt in its header, and a suite report groups the
 sessions as **Test → Attempt**. Screenshots and other artifacts carry the same test and attempt in the report manifest.
 
+### Lifecycle phases in reports (0.8.0)
+
+The extension measures the lifecycle of a test, and the report lists it under **Time** with the commands of each phase:
+
+| Phase | Methods |
+| --- | --- |
+| Set up | Creation of the browser, `@BeforeEach`, `@TestFactory` |
+| Test body | `@Test`, `@ParameterizedTest`, `@RepeatedTest`, each dynamic test |
+| Tear down | `@AfterEach` |
+
+A `@BeforeAll` method runs once, before the session of any test exists. Every test of the class lists it as *shared by
+several tests*, and its time is not added to the time of the test. JUnit offers `@BeforeAll` to an extension that is
+registered with `@ExtendWith` or in a `static` field, not to one in an instance field. `@AfterAll` and the end of the
+driver come after the report was written and are not in it.
+
 ## Recovery-retry policy
 
 Pass the policy through `lensOptions(...)`. If `finishPassed()` raises `RetryPolicyViolationException`, the extension fails that invocation after JSON/HTML and the optional failure screenshot are produced, then quits the driver. A quit failure is suppressed on the policy violation, and the session is not finalized a second time. Parameterized and repeated invocations each evaluate their own session summary.

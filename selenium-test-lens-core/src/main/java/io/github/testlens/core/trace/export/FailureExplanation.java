@@ -6,6 +6,7 @@ import io.github.testlens.core.trace.TraceEventType;
 import io.github.testlens.core.trace.TraceFailure;
 import io.github.testlens.core.trace.TraceStatus;
 import io.github.testlens.core.trace.UiTestLensSession;
+import io.github.testlens.core.trace.command.CommandEntry;
 import io.github.testlens.core.trace.export.StepTimelineModel.Kind;
 import io.github.testlens.core.trace.export.StepTimelineModel.Row;
 
@@ -144,9 +145,7 @@ final class FailureExplanation {
         }
         appendCauses(facts, causesBelow(failure, failedRow), maxMessageLength);
         if (failedRow == null && failure != null && !pageHealthStopped) {
-            String boundary = "No failed Test Lens operation was recorded. The failing command ran outside the Lens "
-                    + "observability boundary (for example through the raw WebDriver), so the details above come "
-                    + "from the exception only.";
+            String boundary = boundary(session, failure);
             facts.add(new Fact("Observability", "<span class=\"tl-fact-caveat\">" + escape(boundary) + "</span>", boundary));
         }
         if (request != null) {
@@ -225,6 +224,30 @@ final class FailureExplanation {
         } catch (RuntimeException ignored) {
             return Optional.empty();
         }
+    }
+
+    /** What is known about a failure that no Lens operation reported. */
+    private static String boundary(UiTestLensSession session, TraceFailure failure) {
+        CommandReport commands = CommandReport.of(session, "", 0);
+        CommandEntry last = commands.lastFailure();
+        // An incomplete history can still name a failed command, but only a complete one proves that none failed.
+        if (!commands.complete() && !(commands.observed() && last != null && fromSelenium(failure))) {
+            return "No failed Test Lens operation was recorded. The failing command ran outside the Lens "
+                    + "observability boundary (for example through the raw WebDriver), so the details above come "
+                    + "from the exception only.";
+        }
+        if (last == null || !fromSelenium(failure)) {
+            return "No Test Lens operation failed, so the details above come from the exception. "
+                    + "The WebDriver commands of the test are listed in this report.";
+        }
+        return "No Test Lens operation failed, so the details above come from the exception. The last WebDriver command "
+                + "answered with an error was " + CommandReport.actionName(last) + " at "
+                + ReportFormat.offset(last.offset()) + (last.error().isEmpty() ? "" : ": " + last.error()) + ".";
+    }
+
+    private static boolean fromSelenium(TraceFailure failure) {
+        return failure.exceptionType().startsWith("org.openqa.selenium.")
+                || failure.rootCause().filter(root -> root.exceptionType().startsWith("org.openqa.selenium.")).isPresent();
     }
 
     private static Optional<Row> confirmedRow(StepTimelineModel model, SensorFailure sensor) {

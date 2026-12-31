@@ -129,6 +129,11 @@ Direct `UiTestLensSession.addEvent(...)` and artifact attachment store a redacte
 All additions are optional fields. Events without them, such as those recorded through the 0.7.0 API, render as
 before, and consumers of `trace.json` that ignore unknown fields are unaffected.
 
+## WebDriver command history
+
+The history of WebDriver commands is separate from the semantic events and has its own retention. `trace.json` contains
+it in `commandHistory`. See [WebDriver command history](command-history.md).
+
 ## TraceJsonExporter
 
 Exports one session or suite to a string/default/custom path. `TraceJsonExportOptions` controls stack traces, artifact metadata, missing artifacts, and an optional artifact base directory. Stack traces and artifact paths can disclose local infrastructure.

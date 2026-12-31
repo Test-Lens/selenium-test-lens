@@ -1,6 +1,9 @@
 package io.github.testlens;
 
 import io.github.testlens.selenium.health.PageHealth;
+import io.github.testlens.core.trace.command.CommandCaptureMode;
+import io.github.testlens.core.trace.command.CommandContext;
+import io.github.testlens.core.trace.command.CommandTimeline;
 import io.github.testlens.core.trace.UiTestLensSession;
 import io.github.testlens.core.trace.RetryPolicyViolationException;
 import io.github.testlens.core.trace.RetrySummary;
@@ -53,6 +56,7 @@ public final class TestLens {
     private final FinalizationObserver finalizationObserver;
     private final SuiteStateManager suiteState;
     private volatile NativeSeleniumObserver nativeObserver;
+    private volatile CommandTap.Installation commandCapture;
 
     private TestLens(WebDriver driver, TestLensOptions options) {
         this(driver, options, ignored -> { }, null);
@@ -130,7 +134,8 @@ public final class TestLens {
         NativeSeleniumObserver observer = nativeObserver;
         if (observer != null) observer.beginSession();
         UiTestLensSession session = delegate.startSession(name, options.retryOutcomePolicy(), options.allowedRetries(),
-                options.redactionPolicy(), observability.traceRetention());
+                options.redactionPolicy(), observability.traceRetention(), options.commandHistory());
+        observeCommands(session);
         synchronized (finalizationLock) {
             finalizedSession = null;
             finalization = null;
@@ -146,14 +151,36 @@ public final class TestLens {
                 .attribute("sourceNavigation", String.valueOf(observability.liveSourceNavigation()))
                 .attribute("passedTraceRetention",
                         observability.traceRetention().passedSessionRetention().name())
+                .attribute("commandCapture", session.commandTimeline().coverage().effective().name())
+                .attribute("commandRetention", options.commandHistory().passedSessionRetention().name())
                 .build());
         if (observability.liveHud()) {
             // Safe even before the first document exists; subsequent native events lazily reinject it.
-            try { delegate.initHud(session.metadata().name(), ""); } catch (RuntimeException ignored) {
+            try (CommandContext.Mark ignoredMark = CommandContext.diagnostic("hud")) {
+                delegate.initHud(session.metadata().name(), "");
+            } catch (RuntimeException ignored) {
                 // The browser may not have a document yet. Native events will retry lazily.
             }
         }
         return session;
+    }
+
+    private void observeCommands(UiTestLensSession session) {
+        releaseCommands();
+        CommandTimeline timeline = session.commandTimeline();
+        switch (options.commandHistory().captureMode()) {
+            case SESSION -> commandCapture = CommandTap.install(
+                    NativeSeleniumObserver.root(driver()), timeline, options.redactionPolicy());
+            case FACADE -> timeline.coverage(CommandCaptureMode.FACADE, "");
+            case OFF -> { }
+        }
+    }
+
+    /** Puts the original command executor of the driver back. Repeated calls have no effect. */
+    private void releaseCommands() {
+        CommandTap.Installation current = commandCapture;
+        commandCapture = null;
+        if (current != null) current.close();
     }
 
     /**
@@ -317,8 +344,16 @@ public final class TestLens {
         return contextOperation("context.defaultContent", "Switch to default content", () -> driver().switchTo().defaultContent());
     }
 
-    public String currentWindowHandle() { return driver().getWindowHandle(); }
-    public Set<String> windowHandles() { return Set.copyOf(driver().getWindowHandles()); }
+    public String currentWindowHandle() {
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("window handles")) {
+            return driver().getWindowHandle();
+        }
+    }
+    public Set<String> windowHandles() {
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("window handles")) {
+            return Set.copyOf(driver().getWindowHandles());
+        }
+    }
     public TestLens switchToWindow(String handle) { return switchToWindow(handle, handle); }
     public TestLens switchToWindow(String handle, String label) {
         return contextOperation("context.window", "Switch to window: " + label + " handle=" + handle,
@@ -464,6 +499,12 @@ public final class TestLens {
     }
 
     private FailureEvidence captureEvidence(UiTestLensSession session, Path directory) {
+        try (CommandContext.Mark ignoredMark = CommandContext.diagnostic("failure evidence")) {
+            return captureMarkedEvidence(session, directory);
+        }
+    }
+
+    private FailureEvidence captureMarkedEvidence(UiTestLensSession session, Path directory) {
         List<Throwable> diagnostics = new ArrayList<>();
         FailureBundleCapture bundle = null;
         Path screenshot = null;
@@ -548,6 +589,7 @@ public final class TestLens {
                         addSuppressed(failure, finishFailure);
                     }
                 }
+                releaseCommands();
             }
         }
     }
@@ -591,7 +633,7 @@ public final class TestLens {
             bundle = evidence.bundle();
             screenshotPath = evidence.screenshot();
             diagnostics.addAll(evidence.diagnostics());
-            if (bundle != null) bundle.captureRemaining(effectiveFailure, predictedPolicyViolation != null);
+            if (bundle != null) captureRemaining(bundle, effectiveFailure, predictedPolicyViolation != null);
         }
 
         Throwable cleanupFailure = cleanupScenario(session);
@@ -610,7 +652,7 @@ public final class TestLens {
                 bundle = evidence.bundle();
                 screenshotPath = evidence.screenshot();
                 diagnostics.addAll(evidence.diagnostics());
-                if (bundle != null) bundle.captureRemaining(cleanupFailure, false);
+                if (bundle != null) captureRemaining(bundle, cleanupFailure, false);
             }
         }
 
@@ -636,6 +678,7 @@ public final class TestLens {
             }
         }
 
+        releaseCommands();
         Path json = directory.resolve("trace.json");
         Path html = directory.resolve("report.html");
         try {
@@ -674,6 +717,12 @@ public final class TestLens {
             return new FinalizationCompletion(result, cleanupFailure);
         }
         return new FinalizationCompletion(result, null);
+    }
+
+    private static void captureRemaining(FailureBundleCapture bundle, Throwable failure, boolean policyFailure) {
+        try (CommandContext.Mark ignoredMark = CommandContext.diagnostic("failure evidence")) {
+            bundle.captureRemaining(failure, policyFailure);
+        }
     }
 
     private ScenarioScope currentScenarioScope() {

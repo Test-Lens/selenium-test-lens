@@ -44,7 +44,7 @@ HUD · target highlights · waits · assertions · recovery · network diagnosti
 trace · HTML/JSON reports · screenshots · failure bundle · optional integrations
 ```
 
-Adding the dependency does **not** instrument every existing `WebDriver` or `WebElement` reference. `TestLens.attach(driver)` establishes the lifecycle; existing calls become observable only when code uses the facade returned by `lens.observeDriver()` or an explicitly wrapped element. `UiLocator` is a separate, opt-in interaction API with semantic queries, fresh-DOM polling, actionability diagnostics, and bounded recovery behavior.
+Adding the dependency does **not** instrument every existing `WebDriver` or `WebElement` reference. `TestLens.attach(driver)` establishes the lifecycle; labels, highlights and HUD entries of existing calls appear only when code uses the facade returned by `lens.observeDriver()` or an explicitly wrapped element. During a session, the [command history](observability/command-history.md) records the WebDriver commands of every reference (since 0.8.0). `UiLocator` is a separate, opt-in interaction API with semantic queries, fresh-DOM polling, actionability diagnostics, and bounded recovery behavior.
 
 ## Why teams add Test Lens
 

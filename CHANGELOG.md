@@ -4,6 +4,19 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- A session records every WebDriver command of the attached driver, whichever API sent it: native Selenium, Page Objects, `PageFactory`, `WebDriverWait`, `Actions`, Lens operations and Managed Auth State. Each command is recorded once, with target, duration, outcome, origin and the step that was open on the same thread. See [WebDriver command history](docs/observability/command-history.md).
+- `CommandHistoryOptions` (`TestLensOptions.Builder.commandHistory(...)`, `testLens.commandCapture`, `testLens.commandRetention`) configures the capture mode, limits and the retention for passed sessions independently of FAST and of `traceRetention`. `CommandHistory.loss()` counts everything that was observed and dropped.
+- The HTML report shows the commands of each step and operation, native actions in the test flow, a chronological axis of all commands and browser events with filters, and a **Time** section with the fixtures and the test body. `trace.json` has the additive object `commandHistory`.
+- JUnit 5 and TestNG integrations measure fixtures, test body and creation of the browser as lifecycle phases.
+
+### Changed
+
+- `ObservabilityMode.FAST` no longer reduces passed sessions to a summary. It saves the live presentation, not the data, so reports of passed tests are larger than before. Set `traceRetention(...)` and `commandHistory(...)` to `SUMMARY_ONLY` for the previous size.
+- During a session `RemoteWebDriver.getCommandExecutor()` returns a forwarding executor. A cast to `HttpCommandExecutor` works as before; a cast to a more specific class needs `CommandCaptureMode.FACADE` or `OFF`.
+- A failure of native Selenium inside a step names the failed WebDriver command instead of stating that it ran outside the observability boundary.
+
 ## [0.7.2] - 2026-12-30
 
 Failure screenshots show the page that failed, or the report says why there is none. The public API changed by additions only.

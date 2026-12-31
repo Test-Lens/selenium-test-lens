@@ -101,6 +101,7 @@ class ReportPortabilityIT {
             ReportInteractions.flowControls(viewer, "input[type='email']");
             ReportInteractions.keyboardDisclosure(viewer);
             ReportInteractions.stepAndTelemetryNavigation(viewer);
+            ReportInteractions.commandAxis(viewer);
             // The screenshot the test took inside a step was written outside the report directory; the report carries a copy.
             List<String> stepShots = viewer.findElements(By.cssSelector("img[alt*='sign-in form']")).stream()
                     .map(image -> image.getDomAttribute("src")).distinct().toList();

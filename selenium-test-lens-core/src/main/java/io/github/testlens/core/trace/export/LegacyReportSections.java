@@ -5,6 +5,7 @@ import io.github.testlens.core.trace.TraceArtifactType;
 import io.github.testlens.core.trace.TraceEvent;
 import io.github.testlens.core.trace.TraceEventType;
 import io.github.testlens.core.trace.TraceFailure;
+import io.github.testlens.core.trace.TraceJsonExportOptions;
 import io.github.testlens.core.trace.TraceJsonExporter;
 import io.github.testlens.core.trace.TraceMetadata;
 import io.github.testlens.core.trace.TraceStatus;
@@ -814,11 +815,14 @@ final class LegacyReportSections {
 
     void appendRawJson(
             StringBuilder out, UiTestLensSession session, TraceHtmlExportOptions options) {
+        // The command history has its own section; repeating it here would double the page.
         out.append("<section><details><summary>Raw JSON</summary><pre>")
                 .append(
                         escape(
                                 new TraceJsonExporter()
-                                        .export(session, options.includeStackTraces())))
+                                        .export(session, TraceJsonExportOptions.builder()
+                                                .includeStackTraces(options.includeStackTraces())
+                                                .includeCommandHistory(false).build())))
                 .append("</pre></details></section>");
     }
 

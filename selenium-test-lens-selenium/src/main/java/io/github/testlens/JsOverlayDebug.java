@@ -1,6 +1,10 @@
 package io.github.testlens;
 
 import lombok.Getter;
+import io.github.testlens.core.trace.command.CommandCaptureMode;
+import io.github.testlens.core.trace.command.CommandContext;
+import io.github.testlens.core.trace.command.CommandHistoryOptions;
+import io.github.testlens.core.trace.command.CommandTimeline;
 import org.openqa.selenium.*;
 import io.github.testlens.actions.*;
 import io.github.testlens.api.ApiOverlayJs;
@@ -367,11 +371,13 @@ public final class JsOverlayDebug {
     }
 
     private <T> T pageWaitResult(String operation, java.util.function.Supplier<T> wait) {
-        PageHealthGuard.Checkpoint checkpoint = pageHealthGuard.checkpoint(operation, "page", 0L);
-        try {
-            return wait.get();
-        } catch (RuntimeException failure) {
-            throw checkpoint.beforeFailure(failure);
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("page wait")) {
+            PageHealthGuard.Checkpoint checkpoint = pageHealthGuard.checkpoint(operation, "page", 0L);
+            try {
+                return wait.get();
+            } catch (RuntimeException failure) {
+                throw checkpoint.beforeFailure(failure);
+            }
         }
     }
 
@@ -446,9 +452,10 @@ public final class JsOverlayDebug {
                                    io.github.testlens.core.trace.RetryOutcomePolicy policy,
                                    int allowedRetries,
                                    RedactionPolicy redactionPolicy,
-                                   io.github.testlens.core.trace.TraceRetentionOptions traceRetention) {
+                                   io.github.testlens.core.trace.TraceRetentionOptions traceRetention,
+                                   CommandHistoryOptions commandHistory) {
         UiTestLensSession started = UiTestLensSession.start(
-                name, policy, allowedRetries, redactionPolicy, traceRetention);
+                name, policy, allowedRetries, redactionPolicy, traceRetention, commandHistory);
         attachSession(started);
         return started;
     }
@@ -495,7 +502,10 @@ public final class JsOverlayDebug {
         ScreenshotCaptureOptions effectiveOptions = masked.build();
         long started = System.nanoTime();
         emitScreenshotCaptureStarted(name, effectiveOptions);
-        ScreenshotCaptureResult result = new ScreenshotCapture(driver, visualRedaction).capture(name, effectiveOptions, session);
+        ScreenshotCaptureResult result;
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("screenshot")) {
+            result = new ScreenshotCapture(driver, visualRedaction).capture(name, effectiveOptions, session);
+        }
         emitScreenshotCaptureFinished(result, Duration.ofNanos(Math.max(0, System.nanoTime() - started)));
         return result;
     }
@@ -616,6 +626,23 @@ public final class JsOverlayDebug {
                                UiTestLensLogLevel level,
                                Throwable failure) {
         emitNativeOperation(action, description, status, level, TargetDescriptor.none(), failure);
+    }
+
+    /** The history that facade calls are recorded in, or {@code null} when the driver itself is observed. */
+    CommandTimeline facadeTimeline() {
+        UiTestLensSession current = session;
+        if (current == null) return null;
+        CommandTimeline timeline = current.commandTimeline();
+        return timeline.coverage().effective() == CommandCaptureMode.FACADE && observationActive() ? timeline : null;
+    }
+
+    RedactionPolicy redactionPolicy() { return redactionPolicy; }
+
+    /** Live presentation. The scripts of the test and of Lens operations do not go through here. */
+    private Object overlayScript(String script, Object... arguments) {
+        try (CommandContext.Mark ignoredMark = CommandContext.diagnostic("overlay")) {
+            return ((JavascriptExecutor) driver).executeScript(script, arguments);
+        }
     }
 
     boolean observationActive() {
@@ -976,6 +1003,12 @@ public final class JsOverlayDebug {
             // HUD rendering issues browser commands. A canceled thread must not issue further browser commands
             // for presentation only; the trace still receives the entry through its own sink.
             if (Thread.currentThread().isInterrupted()) return;
+            try (CommandContext.Mark ignoredMark = CommandContext.diagnostic("hud")) {
+                render(current, entry);
+            }
+        }
+
+        private void render(HudPanel current, UiTestLensLogEntry entry) {
             HudEventSemantics semantics = HudEventSemantics.from(entry);
             if (!semanticVisible(options, entry, semantics)) return;
             if (!eventVisible(options, entry.eventType())) return;
@@ -1296,31 +1329,33 @@ public final class JsOverlayDebug {
         }
 
         private void enrichCurrentOperationTarget(WebElement element) {
-            if (element == null || !automaticTargetLabelEnabled.getAsBoolean()) return;
-            OperationBatch batch = currentBatch();
-            if (!batch.active() || batch.automaticLabelAttempted
-                    || (batch.presentationTarget.label() != null && !batch.presentationTarget.label().isBlank())) return;
-            batch.automaticLabelAttempted = true;
-            String label;
-            try {
-                label = labelRedactor.apply(element.getAccessibleName());
-            } catch (RuntimeException ignored) {
-                return;
+            try (CommandContext.Mark ignoredMark = CommandContext.diagnostic("hud")) {
+                if (element == null || !automaticTargetLabelEnabled.getAsBoolean()) return;
+                OperationBatch batch = currentBatch();
+                if (!batch.active() || batch.automaticLabelAttempted
+                        || (batch.presentationTarget.label() != null && !batch.presentationTarget.label().isBlank())) return;
+                batch.automaticLabelAttempted = true;
+                String label;
+                try {
+                    label = labelRedactor.apply(element.getAccessibleName());
+                } catch (RuntimeException ignored) {
+                    return;
+                }
+                if (label == null || label.isBlank()) return;
+                TargetDescriptor updated = new TargetDescriptor(batch.presentationTarget.selector(), label.trim(),
+                        batch.presentationTarget.tagName(), batch.presentationTarget.text(),
+                        Map.of("labelProvenance", "AUTO_ACCESSIBLE_NAME"));
+                accept(UiTestLensLogEntry.builder()
+                        .level(UiTestLensLogLevel.INFO)
+                        .eventType(UiTestLensEventType.ACTION)
+                        .status(UiTestLensStatus.STARTED)
+                        .message(batch.action)
+                        .action(batch.action)
+                        .target(updated)
+                        .metadata("operationId", batch.operationId)
+                        .metadata("testlens.internal.hud.operationTargetUpdate", "true")
+                        .build());
             }
-            if (label == null || label.isBlank()) return;
-            TargetDescriptor updated = new TargetDescriptor(batch.presentationTarget.selector(), label.trim(),
-                    batch.presentationTarget.tagName(), batch.presentationTarget.text(),
-                    Map.of("labelProvenance", "AUTO_ACCESSIBLE_NAME"));
-            accept(UiTestLensLogEntry.builder()
-                    .level(UiTestLensLogLevel.INFO)
-                    .eventType(UiTestLensEventType.ACTION)
-                    .status(UiTestLensStatus.STARTED)
-                    .message(batch.action)
-                    .action(batch.action)
-                    .target(updated)
-                    .metadata("operationId", batch.operationId)
-                    .metadata("testlens.internal.hud.operationTargetUpdate", "true")
-                    .build());
         }
 
         private void refreshCompatibilityIfNeeded() {
@@ -1483,16 +1518,22 @@ public final class JsOverlayDebug {
 
     /** Types text + shows a tooltip with information about the set value. */
     public void typeWithHint(WebElement element, String value) {
-        typingActions.typeWithHint(element, value);
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("typing")) {
+            typingActions.typeWithHint(element, value);
+        }
     }
 
     public void clearAndType(WebElement element, String value) {
-        typingActions.clearAndType(element, value);
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("typing")) {
+            typingActions.clearAndType(element, value);
+        }
     }
 
     /** Basic smart type (without highlight). */
     public void smartTypeWithHint(WebElement element, String value) {
-        smartInputActions.smartTypeWithHint(element, value, "OVERLAY");
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("typing")) {
+            smartInputActions.smartTypeWithHint(element, value, "OVERLAY");
+        }
     }
 
     /** Smart typing + highlight with default label “SET”. */
@@ -1502,9 +1543,11 @@ public final class JsOverlayDebug {
 
     /** Smart typing and highlight with a custom label. */
     public void smartTypeWithHintHighlighted(WebElement element, String value, String label) {
-        String effectiveLabel = (label == null || label.isBlank()) ? "SET" : label;
-        highlightActions.automaticAction(element, effectiveLabel);
-        smartInputActions.smartTypeWithHint(element, value, effectiveLabel);
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("typing")) {
+            String effectiveLabel = (label == null || label.isBlank()) ? "SET" : label;
+            highlightActions.automaticAction(element, effectiveLabel);
+            smartInputActions.smartTypeWithHint(element, value, effectiveLabel);
+        }
     }
 
     // ======================================================================
@@ -1515,8 +1558,10 @@ public final class JsOverlayDebug {
      * Smart click – tries to close global overlays/popups first and then clicks.
      */
     public void smartClickWithOverlayHandler(WebElement element, String label) {
-        hudLogSink.enrichCurrentOperationTarget(element);
-        smartClickActions.clickWithOverlayHandling(element, label);
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("click")) {
+            hudLogSink.enrichCurrentOperationTarget(element);
+            smartClickActions.clickWithOverlayHandling(element, label);
+        }
     }
 
     /**
@@ -1526,8 +1571,10 @@ public final class JsOverlayDebug {
      * @since 0.4.0
      */
     public void smartClickWithOverlayHandler(WebElement element, String label, boolean javascriptClickFallback) {
-        hudLogSink.enrichCurrentOperationTarget(element);
-        smartClickActions.clickWithFallbackCascade(element, label, javascriptClickFallback);
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("click")) {
+            hudLogSink.enrichCurrentOperationTarget(element);
+            smartClickActions.clickWithFallbackCascade(element, label, javascriptClickFallback);
+        }
     }
 
     private static final class ConfiguredSmartClickActions extends SmartClickActions {
@@ -1558,23 +1605,27 @@ public final class JsOverlayDebug {
     }
 
     Object hideDebugArtifactsTemporarily() {
-        if (!(driver instanceof JavascriptExecutor executor)) {
-            throw new UnsupportedOperationException("WebDriver does not implement JavascriptExecutor");
+        try (CommandContext.Mark ignoredMark = CommandContext.diagnostic("overlay")) {
+            if (!(driver instanceof JavascriptExecutor executor)) {
+                throw new UnsupportedOperationException("WebDriver does not implement JavascriptExecutor");
+            }
+            return executor.executeScript(
+                    "var h=document.getElementById('selenium-overlay-host');"
+                            + "if(!h){return {present:false};}"
+                            + "var v=h.style.visibility;h.style.visibility='hidden';"
+                            + "return {present:true,visibility:v};");
         }
-        return executor.executeScript(
-                "var h=document.getElementById('selenium-overlay-host');"
-                        + "if(!h){return {present:false};}"
-                        + "var v=h.style.visibility;h.style.visibility='hidden';"
-                        + "return {present:true,visibility:v};");
     }
 
     void restoreDebugArtifacts(Object token) {
-        if (!(driver instanceof JavascriptExecutor executor)) {
-            throw new UnsupportedOperationException("WebDriver does not implement JavascriptExecutor");
+        try (CommandContext.Mark ignoredMark = CommandContext.diagnostic("overlay")) {
+            if (!(driver instanceof JavascriptExecutor executor)) {
+                throw new UnsupportedOperationException("WebDriver does not implement JavascriptExecutor");
+            }
+            executor.executeScript(
+                    "var t=arguments[0],h=document.getElementById('selenium-overlay-host');"
+                            + "if(t&&t.present&&h){h.style.visibility=t.visibility||'';}", token);
         }
-        executor.executeScript(
-                "var t=arguments[0],h=document.getElementById('selenium-overlay-host');"
-                        + "if(t&&t.present&&h){h.style.visibility=t.visibility||'';}", token);
     }
 
     private static final class TrackingOverlayRootManager extends OverlayRootManager {
@@ -1634,7 +1685,7 @@ public final class JsOverlayDebug {
 
     public void ensureWaitHudInjected() {
         try {
-            Object present = ((JavascriptExecutor) driver).executeScript(
+            Object present = overlayScript(
                     WaitHudJs.bridgeScript() +
                             "return !!(waitHud && waitHud.start && waitHud.stop);"
             );
@@ -1643,7 +1694,7 @@ public final class JsOverlayDebug {
             }
         } catch (Exception ignored) {}
 
-        ((JavascriptExecutor) driver).executeScript(WaitHudJs.INIT);
+        overlayScript(WaitHudJs.INIT);
     }
 
 
@@ -1658,7 +1709,7 @@ public final class JsOverlayDebug {
     void waitHudStart(String label, String waitId) {
         try {
             ensureWaitHudInjected();
-            ((JavascriptExecutor) driver).executeScript(
+            overlayScript(
                     WaitHudJs.bridgeScript() +
                             "if (waitHud && waitHud.start) { waitHud.start(arguments[0]); }",
                     label
@@ -1730,7 +1781,7 @@ public final class JsOverlayDebug {
     private void stopWaitHudInBrowser(String prefix, long elapsedMs) {
         try {
             ensureWaitHudInjected();
-            ((JavascriptExecutor) driver).executeScript(
+            overlayScript(
                     WaitHudJs.bridgeScript() +
                             "window.__uiTestLens.state.wait.lastElapsedMs = arguments[1];" +
                             "window.__seleniumLastWaitElapsedMs = window.__uiTestLens.state.wait.lastElapsedMs;" +
@@ -1743,7 +1794,7 @@ public final class JsOverlayDebug {
     public void forceHideWaitHud() {
         try {
             ensureWaitHudInjected();
-            ((org.openqa.selenium.JavascriptExecutor) driver).executeScript(
+            overlayScript(
                     WaitHudJs.bridgeScript() +
                             "if (waitHud && waitHud.forceHide) { waitHud.forceHide(); }"
             );
@@ -1759,7 +1810,7 @@ public final class JsOverlayDebug {
     public void showWaitIndicator(String label) {
         try {
             ensureWaitHudInjected();
-            ((JavascriptExecutor) driver).executeScript(
+            overlayScript(
                     WaitHudJs.bridgeScript() +
                             "if (waitHud && waitHud.showIndicator) { waitHud.showIndicator(arguments[0]); }",
                     label
@@ -1781,7 +1832,7 @@ public final class JsOverlayDebug {
     public void hideWaitIndicator() {
         try {
             ensureWaitHudInjected();
-            ((JavascriptExecutor) driver).executeScript(
+            overlayScript(
                     WaitHudJs.bridgeScript() +
                             "if (waitHud && waitHud.hideIndicator) { waitHud.hideIndicator(); }"
             );
@@ -1851,7 +1902,7 @@ public final class JsOverlayDebug {
     public void showLastWaitInHud() {
         // 1) HUD – best effort (must not break the test)
         try {
-            ((JavascriptExecutor) driver).executeScript(
+            overlayScript(
                     UiTestLensRuntimeNames.ensureNamespaceScript() +
                             "var shadow = window.__uiTestLens.state.overlay.root || window.__seleniumOverlayRoot;" +
                             "if (shadow) { window.__uiTestLens.state.overlay.root = shadow; window.__seleniumOverlayRoot = shadow; }" +
@@ -1909,12 +1960,16 @@ public final class JsOverlayDebug {
 
     /** Smoothly scrolls to the element (CENTER to CENTER) with an arrow. */
     public void scrollToElementWithArrow(WebElement element) {
-        scrollActions.scrollToElementWithArrow(element);
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("scroll")) {
+            scrollActions.scrollToElementWithArrow(element);
+        }
     }
 
     /** Smoothly scrolls to the element in given time with default alignment and an arrow. */
     public void scrollToElementWithArrow(WebElement element, long durationMs) {
-        scrollActions.scrollToElementWithArrow(element, durationMs);
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("scroll")) {
+            scrollActions.scrollToElementWithArrow(element, durationMs);
+        }
     }
 
     /** Smooth scrolling with full control (time, element edge, viewport edge) + arrow. */
@@ -1922,19 +1977,23 @@ public final class JsOverlayDebug {
                                          long durationMs,
                                          ScrollElementEdge elementEdge,
                                          ScrollViewportEdge viewportEdge) {
-        scrollActions.scrollToElementWithArrow(element, durationMs, elementEdge, viewportEdge);
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("scroll")) {
+            scrollActions.scrollToElementWithArrow(element, durationMs, elementEdge, viewportEdge);
+        }
     }
 
     /** Smooth scrolling with custom edges, duration taken from config. */
     public void scrollToElementWithArrow(WebElement element,
                                          ScrollElementEdge elementEdge,
                                          ScrollViewportEdge viewportEdge) {
-        scrollActions.scrollToElementWithArrow(
-                element,
-                config.getDecorationDurationMs(),
-                elementEdge,
-                viewportEdge
-        );
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("scroll")) {
+            scrollActions.scrollToElementWithArrow(
+                    element,
+                    config.getDecorationDurationMs(),
+                    elementEdge,
+                    viewportEdge
+            );
+        }
     }
 
     // ======================================================================
@@ -2366,57 +2425,59 @@ public final class JsOverlayDebug {
      * - send file path via sendKeys(path).
      */
     public void smartUploadFile(WebElement containerOrLabel, String absoluteFilePath) {
-        emit(UiTestLensLogEntry.builder()
-                .level(UiTestLensLogLevel.INFO)
-                .eventType(UiTestLensEventType.ACTION)
-                .status(UiTestLensStatus.STARTED)
-                .message("Upload file action started")
-                .action("upload")
-                .metadata("method", "smartUploadFile")
-                .metadata("pathLength", absoluteFilePath == null ? "0" : String.valueOf(absoluteFilePath.length()))
-                .build());
-        WebElement fileInput = resolveFileInputTarget(containerOrLabel);
-        if (fileInput == null) {
-            if (config.isShowHudPanel()) {
-                hudPanel.updateStep("smartUploadFile: file input not found for given element");
-            }
-            emit(UiTestLensLogEntry.builder()
-                    .level(UiTestLensLogLevel.WARN)
-                    .eventType(UiTestLensEventType.ERROR)
-                    .status(UiTestLensStatus.FAILED)
-                    .message("Upload file input not found")
-                    .action("upload")
-                    .metadata("method", "smartUploadFile")
-                    .build());
-            return;
-        }
-        try {
-            highlightActions.automaticAction(fileInput, "UPLOAD");
-            fileInput.sendKeys(absoluteFilePath);
-            if (config.isShowHudPanel()) {
-                hudPanel.updateStep("File sent to <input type='file'>");
-            }
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("upload")) {
             emit(UiTestLensLogEntry.builder()
                     .level(UiTestLensLogLevel.INFO)
                     .eventType(UiTestLensEventType.ACTION)
-                    .status(UiTestLensStatus.PASSED)
-                    .message("Upload file action passed")
+                    .status(UiTestLensStatus.STARTED)
+                    .message("Upload file action started")
                     .action("upload")
                     .metadata("method", "smartUploadFile")
                     .metadata("pathLength", absoluteFilePath == null ? "0" : String.valueOf(absoluteFilePath.length()))
                     .build());
-        } catch (RuntimeException e) {
-            emit(UiTestLensLogEntry.builder()
-                    .level(UiTestLensLogLevel.ERROR)
-                    .eventType(UiTestLensEventType.ERROR)
-                    .status(UiTestLensStatus.FAILED)
-                    .message("Upload file action failed")
-                    .action("upload")
-                    .metadata("method", "smartUploadFile")
-                    .metadata("pathLength", absoluteFilePath == null ? "0" : String.valueOf(absoluteFilePath.length()))
-                    .throwable(e)
-                    .build());
-            throw e;
+            WebElement fileInput = resolveFileInputTarget(containerOrLabel);
+            if (fileInput == null) {
+                if (config.isShowHudPanel()) {
+                    hudPanel.updateStep("smartUploadFile: file input not found for given element");
+                }
+                emit(UiTestLensLogEntry.builder()
+                        .level(UiTestLensLogLevel.WARN)
+                        .eventType(UiTestLensEventType.ERROR)
+                        .status(UiTestLensStatus.FAILED)
+                        .message("Upload file input not found")
+                        .action("upload")
+                        .metadata("method", "smartUploadFile")
+                        .build());
+                return;
+            }
+            try {
+                highlightActions.automaticAction(fileInput, "UPLOAD");
+                fileInput.sendKeys(absoluteFilePath);
+                if (config.isShowHudPanel()) {
+                    hudPanel.updateStep("File sent to <input type='file'>");
+                }
+                emit(UiTestLensLogEntry.builder()
+                        .level(UiTestLensLogLevel.INFO)
+                        .eventType(UiTestLensEventType.ACTION)
+                        .status(UiTestLensStatus.PASSED)
+                        .message("Upload file action passed")
+                        .action("upload")
+                        .metadata("method", "smartUploadFile")
+                        .metadata("pathLength", absoluteFilePath == null ? "0" : String.valueOf(absoluteFilePath.length()))
+                        .build());
+            } catch (RuntimeException e) {
+                emit(UiTestLensLogEntry.builder()
+                        .level(UiTestLensLogLevel.ERROR)
+                        .eventType(UiTestLensEventType.ERROR)
+                        .status(UiTestLensStatus.FAILED)
+                        .message("Upload file action failed")
+                        .action("upload")
+                        .metadata("method", "smartUploadFile")
+                        .metadata("pathLength", absoluteFilePath == null ? "0" : String.valueOf(absoluteFilePath.length()))
+                        .throwable(e)
+                        .build());
+                throw e;
+            }
         }
     }
 
@@ -2480,7 +2541,7 @@ public final class JsOverlayDebug {
     }
     public String apiShowRequest(String title, String method, String url, String payloadPreview) {
         try {
-            return (String) ((JavascriptExecutor) driver).executeScript(
+            return (String) overlayScript(
                     ApiOverlayJs.INIT_MODAL +
                             "return window.__seleniumApiModal.showRequest(arguments[0], arguments[1], arguments[2], arguments[3]);",
                     redact(title), redact(method), redactUrl(url), redact(payloadPreview)
@@ -2492,7 +2553,7 @@ public final class JsOverlayDebug {
 
     public void apiSetPending(String reqId, long timeoutMs) {
         try {
-            ((JavascriptExecutor) driver).executeScript(
+            overlayScript(
                     ApiOverlayJs.INIT_MODAL +
                             "window.__seleniumApiModal.setPending(arguments[0], arguments[1]);",
                     reqId, timeoutMs
@@ -2502,7 +2563,7 @@ public final class JsOverlayDebug {
 
     public void apiSetResponse(String reqId, int status, long durationMs, String headersPreview, String bodyPreview) {
         try {
-            ((JavascriptExecutor) driver).executeScript(
+            overlayScript(
                     ApiOverlayJs.INIT_MODAL +
                             "window.__seleniumApiModal.setResponse(arguments[0], arguments[1], arguments[2], arguments[3], arguments[4]);",
                     reqId, status, durationMs, redact(headersPreview), redact(bodyPreview)
@@ -2520,7 +2581,7 @@ public final class JsOverlayDebug {
 
     public boolean apiHighlightJsonPath(String path) {
         try {
-            Object r = ((JavascriptExecutor) driver).executeScript(
+            Object r = overlayScript(
                     ApiOverlayJs.INIT_MODAL +
                             "return window.__seleniumApiModal.highlightPath(arguments[0]);",
                     redact(path)
@@ -2533,7 +2594,7 @@ public final class JsOverlayDebug {
 
     public int apiHighlightKeyAnimated(String key, long delayMs, int maxHits) {
         try {
-            Object r = ((JavascriptExecutor) driver).executeScript(
+            Object r = overlayScript(
                     ApiOverlayJs.INIT_MODAL +
                             "return window.__seleniumApiModal.highlightKeyAnimated(arguments[0], arguments[1], arguments[2]);",
                     redact(key), delayMs, maxHits
@@ -2545,7 +2606,7 @@ public final class JsOverlayDebug {
     }
 
     public void highlightPathAnimated(String path, int stepDelayMs) {
-        ((JavascriptExecutor) driver).executeScript(
+        overlayScript(
                 "return window.__seleniumApiModal && window.__seleniumApiModal.highlightPathAnimated"
                         + " ? window.__seleniumApiModal.highlightPathAnimated(arguments[0], arguments[1]) : false;",
                 redact(path), stepDelayMs
@@ -2555,7 +2616,7 @@ public final class JsOverlayDebug {
         if (paths == null || paths.isEmpty()) return;
 
         try {
-            ((JavascriptExecutor) driver).executeScript(
+            overlayScript(
                     ApiOverlayJs.INIT_MODAL +
                             "window.__seleniumApiModal.highlightManyPaths(arguments[0], arguments[1]);",
                     paths.stream().map(this::redact).toList(), delayMs

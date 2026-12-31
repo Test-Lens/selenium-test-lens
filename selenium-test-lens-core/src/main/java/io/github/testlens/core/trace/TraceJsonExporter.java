@@ -1,5 +1,6 @@
 package io.github.testlens.core.trace;
 
+import io.github.testlens.core.trace.command.CommandCaptureMode;
 import io.github.testlens.core.trace.export.TraceJsonWriter;
 import io.github.testlens.core.trace.export.TraceReportSupport;
 
@@ -38,10 +39,11 @@ public final class TraceJsonExporter {
         root.put("generatedAt", Instant.now().toString());
         root.put("reportType", "session");
         if (session != null) {
-            root.put("session", sessionMap(session, effectiveOptions));
+            root.put("session", sessionMap(session, effectiveOptions, false));
             root.put("metadata", metadataMap(session.metadata()));
             root.put("flakiness", flakinessMap(session.retrySummary()));
             root.put("retention", retentionMap(session.metadata()));
+            putCommands(root, session, effectiveOptions);
             root.put("events", session.events().stream()
                     .map(event -> eventMap(event, effectiveOptions))
                     .toList());
@@ -103,7 +105,7 @@ public final class TraceJsonExporter {
         root.put("status", TraceReportSupport.suiteStatus(safeSessions).name());
         root.put("summary", suiteSummary(safeSessions));
         root.put("sessions", safeSessions.stream()
-                .map(session -> sessionMap(session, effectiveOptions))
+                .map(session -> sessionMap(session, effectiveOptions, true))
                 .toList());
         return TraceJsonWriter.write(root);
     }
@@ -140,7 +142,8 @@ public final class TraceJsonExporter {
         return exportSuiteTo(sessions, DEFAULT_SUITE_OUTPUT_PATH, options);
     }
 
-    private Map<String, Object> sessionMap(UiTestLensSession session, TraceJsonExportOptions options) {
+    /** A session report holds the command history once, at its root; a suite report holds it with each session. */
+    private Map<String, Object> sessionMap(UiTestLensSession session, TraceJsonExportOptions options, boolean suite) {
         TraceMetadata metadata = session.metadata();
         Map<String, Object> out = new LinkedHashMap<>();
         put(out, "id", metadata.sessionId());
@@ -158,6 +161,7 @@ public final class TraceJsonExporter {
         out.put("summary", sessionSummary(session));
         out.put("flakiness", flakinessMap(session.retrySummary()));
         out.put("retention", retentionMap(metadata));
+        if (suite) putCommands(out, session, options);
         out.put("events", session.events().stream()
                 .map(event -> eventMap(event, options))
                 .toList());
@@ -225,6 +229,12 @@ public final class TraceJsonExporter {
         out.put("byLocator", new TreeMap<>(summary.byLocator()));
         out.put("byException", new TreeMap<>(summary.byException()));
         return out;
+    }
+
+    private static void putCommands(Map<String, Object> out, UiTestLensSession session, TraceJsonExportOptions options) {
+        if (!options.includeCommandHistory()
+                || session.commandTimeline().options().captureMode() == CommandCaptureMode.OFF) return;
+        out.put("commandHistory", CommandHistoryJson.map(session.commandHistory(), session.commandTimeline().options()));
     }
 
     private Map<String, Object> retentionMap(TraceMetadata metadata) {

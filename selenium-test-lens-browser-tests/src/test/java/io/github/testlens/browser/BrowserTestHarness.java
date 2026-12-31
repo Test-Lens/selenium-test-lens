@@ -4,6 +4,7 @@ import io.github.testlens.selenium.execution.BrowserExecutionConfig;
 import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.PageLoadStrategy;
 import org.openqa.selenium.WebDriver;
+import org.openqa.selenium.WrapsDriver;
 import org.openqa.selenium.chrome.ChromeDriver;
 import org.openqa.selenium.chrome.ChromeOptions;
 import org.openqa.selenium.firefox.FirefoxDriver;
@@ -484,6 +485,7 @@ final class BrowserTestHarness {
             collectPublicInterfaces(driver.getClass(), interfaces);
             interfaces.add(WebDriver.class);
             interfaces.add(JavascriptExecutor.class);
+            interfaces.add(WrapsDriver.class);
             return (WebDriver) Proxy.newProxyInstance(driver.getClass().getClassLoader(),
                     interfaces.toArray(Class<?>[]::new), this);
         }
@@ -494,6 +496,7 @@ final class BrowserTestHarness {
                 quitAndCleanup();
                 return null;
             }
+            if (method.getDeclaringClass() == WrapsDriver.class) return delegate;
             try {
                 return method.invoke(delegate, arguments);
             } catch (InvocationTargetException invocationFailure) {

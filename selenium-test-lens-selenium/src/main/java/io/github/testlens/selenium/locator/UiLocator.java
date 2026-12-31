@@ -13,6 +13,7 @@ import io.github.testlens.selenium.assertions.UiAssertionOptions;
 import io.github.testlens.selenium.assertions.UiExpect;
 import io.github.testlens.selenium.health.PageHealthException;
 import io.github.testlens.selenium.health.PageHealthGuard;
+import io.github.testlens.core.trace.command.CommandContext;
 import org.openqa.selenium.By;
 import org.openqa.selenium.ElementClickInterceptedException;
 import org.openqa.selenium.ElementNotInteractableException;
@@ -312,6 +313,12 @@ public final class UiLocator {
     }
 
     public List<WebElement> resolveAll() {
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("locator")) {
+            return resolveAllMarked();
+        }
+    }
+
+    private List<WebElement> resolveAllMarked() {
         emit(UiTestLensEventType.LOCATOR_RESOLVE_STARTED, UiTestLensStatus.STARTED, UiTestLensLogLevel.INFO,
                 "Resolving locator collection", "resolveAll", 0, null, null);
         RuntimeException lastFailure = null;
@@ -601,7 +608,9 @@ public final class UiLocator {
     }
 
     public WebElement resolve() {
-        return resolve(options);
+        try (CommandContext.Mark ignoredMark = CommandContext.operation("locator")) {
+            return resolve(options);
+        }
     }
 
     private WebElement resolve(UiLocatorOptions resolutionOptions) {

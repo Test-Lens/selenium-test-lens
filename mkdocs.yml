@@ -96,6 +96,7 @@ nav:
       - Screenshots & evidence: observability/screenshots-evidence.md
       - Trace: observability/trace.md
       - HTML, JSON & ZIP reports: observability/reports.md
+      - WebDriver command history: observability/command-history.md
       - Observability limitations: observability/limitations.md
       - Report upload: observability/report-upload.md
       - Flakiness and retry outcomes: observability/flakiness.md
@@ -149,6 +150,7 @@ nav:
       - Product capability map: maintainers/product-capability-map.md
       - Binary API catalog (optional): reference/public-api-catalog.md
       - Architecture: architecture.md
+      - WebDriver command history architecture: maintainers/webdriver-command-history.md
       - Application Mapper architecture: maintainers/application-mapper-architecture.md
       - Existing-project AI workflow ADR: maintainers/existing-project-ai-workflow-architecture.md
       - Selenium compatibility: selenium-compatibility.md

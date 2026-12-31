@@ -187,8 +187,8 @@ See [visual redaction](../security/visual-redaction.md) for all modes and limits
 
 ## FAST mode
 
-Nothing changes. `ObservabilityMode.FAST` turns off the live presentation and shortens the trace of passed tests. The
-failure screenshots, the masks and the failure bundle work as in `DEFAULT`:
+Nothing changes. `ObservabilityMode.FAST` turns off the live presentation; since 0.8.0 passed tests keep their trace as in
+`DEFAULT`. The failure screenshots, the masks and the failure bundle work as in `DEFAULT`:
 
 ```java
 @Override
