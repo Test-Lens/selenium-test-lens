@@ -389,7 +389,9 @@ final class FlowRenderer {
                 out.append("<li class=\"tl-net ").append(request.failed() ? "failed" : ReportParts.statusKey(request.status))
                         .append("\" id=\"").append(networkId(request)).append("\" data-failed=\"").append(request.failed()).append("\">");
                 appendRequestLine(out, request);
-                out.append("<a class=\"tl-ref\" href=\"#").append(telemetryId(request)).append("\">in session telemetry</a></li>");
+                out.append("<a class=\"tl-ref\" href=\"#").append(telemetryId(request)).append("\">in session telemetry</a>");
+                appendExchangeDetails(out, request);
+                out.append("</li>");
             }
             out.append("</ul>");
         }
@@ -456,6 +458,97 @@ final class FlowRenderer {
         if (request.duration != null) {
             out.append("<span class=\"tl-time\">").append(escape(ReportFormat.duration(request.duration))).append("</span>");
         }
+    }
+
+    /**
+     * Headers, query parameters, bodies, timing and capture status of one exchange. It is written once, at the place
+     * that owns the request; every other mention of the request links here. A part without data is not rendered as
+     * an empty field: the capture status says why it is missing.
+     */
+    private void appendExchangeDetails(StringBuilder out, Row request) {
+        boolean answered = !request.httpStatus.isEmpty();
+        String requestBody = bodyState(request, "request", answered);
+        String responseBody = bodyState(request, "response", answered);
+        out.append("<details class=\"tl-net-details\"><summary>Details <span class=\"tl-diag-count\">")
+                .append(escape(answered ? "response body: " + responseBody : request.failed() ? "no response" : "pending"))
+                .append("</span></summary>");
+        appendTextPart(out, "Request headers", request.attribute("metadata.requestHeaders"), "");
+        String query = request.attribute("metadata.queryParameters");
+        if (!query.isEmpty()) {
+            boolean values = "RECORDED".equals(request.attribute("metadata.queryStatus"));
+            appendTextPart(out, "Query parameters", query, values ? "values redacted" : "names only, values not recorded");
+        }
+        appendBodyPart(out, request, "request", "Request body");
+        appendTextPart(out, "Response headers", request.attribute("metadata.responseHeaders"), "");
+        appendBodyPart(out, request, "response", "Response body");
+        out.append("<dl class=\"tl-attr-list\">");
+        attribute(out, "Network timing", timing(request));
+        attribute(out, "Window / tab", request.attribute("metadata.browsingContext"));
+        attribute(out, "Media type", request.attribute("metadata.mimeType"));
+        List<String> status = new ArrayList<>();
+        status.add("request body: " + requestBody);
+        status.add("response body: " + responseBody);
+        status.add("headers: " + ("true".equals(request.attribute("metadata.headersRecorded")) ? "recorded, sensitive values masked"
+                : "not recorded"));
+        if ("WITHHELD".equals(request.attribute("metadata.queryStatus"))) status.add("query parameters: withheld for security");
+        attribute(out, "Capture status", String.join(" · ", status));
+        out.append("</dl></details>");
+    }
+
+    private static void appendTextPart(StringBuilder out, String title, String text, String note) {
+        if (text.isEmpty()) return;
+        out.append("<details class=\"tl-net-part\"><summary>").append(escape(title));
+        if (!note.isEmpty()) out.append(" <span class=\"tl-diag-count\">").append(escape(note)).append("</span>");
+        out.append("</summary><pre class=\"tl-code\">").append(escape(text)).append("</pre></details>");
+    }
+
+    private static void appendBodyPart(StringBuilder out, Row request, String side, String title) {
+        String text = request.latestAttribute("metadata." + side + "BodyText");
+        if (text.isEmpty()) return;
+        List<String> facts = new ArrayList<>();
+        facts.add("REDACTED".equals(request.latestAttribute("metadata." + side + "BodyCapture")) ? "values redacted" : "no value needed redaction");
+        String type = request.latestAttribute("metadata." + side + "BodyContentType");
+        if (!type.isEmpty()) facts.add(type);
+        String bytes = request.latestAttribute("metadata." + side + "BodyBytes");
+        if (!bytes.isEmpty()) facts.add(bytes + " bytes");
+        if ("true".equals(request.latestAttribute("metadata." + side + "BodyTruncated"))) facts.add("truncated");
+        out.append("<details class=\"tl-net-part\"><summary>").append(escape(title)).append(" <span class=\"tl-diag-count\">")
+                .append(escape(String.join(" · ", facts))).append("</span></summary><pre class=\"tl-code\">")
+                .append(escape(type.contains("json") ? ReportFormat.indentJson(text) : text)).append("</pre></details>");
+    }
+
+    /** What is known about a body, in the words of the report. */
+    private static String bodyState(Row request, String side, boolean answered) {
+        String status = request.latestAttribute("metadata." + side + "BodyCapture");
+        String reason = request.latestAttribute("metadata." + side + "BodyCaptureReason");
+        String label = switch (status) {
+            case "AVAILABLE" -> "available";
+            case "REDACTED" -> "available, values redacted";
+            case "EMPTY" -> "empty";
+            case "FILTERED" -> "not captured";
+            case "UNAVAILABLE" -> "unavailable";
+            case "TOO_LARGE" -> "skipped, over the size limit";
+            case "UNSUPPORTED_FORMAT" -> "skipped, unsupported format";
+            case "WITHHELD" -> "withheld for security";
+            case "PENDING" -> "not read before the capture ended";
+            case "DISABLED", "" -> answered || !status.isEmpty() ? "capture disabled" : "no response";
+            default -> status.toLowerCase(java.util.Locale.ROOT);
+        };
+        if ("true".equals(request.latestAttribute("metadata." + side + "BodyTruncated"))) label += ", truncated";
+        return reason.isEmpty() || status.equals("DISABLED") ? label : label + " (" + reason + ")";
+    }
+
+    private static String timing(Row request) {
+        List<String> phases = new ArrayList<>();
+        String[][] names = {{"timingDnsMs", "DNS"}, {"timingConnectMs", "connect"}, {"timingTlsMs", "TLS"},
+                {"timingWaitMs", "waiting"}, {"timingDownloadMs", "download"}};
+        for (String[] name : names) {
+            String value = request.attribute("metadata." + name[0]);
+            if (!value.isEmpty()) phases.add(name[1] + " " + value + " ms");
+        }
+        if (request.duration != null) phases.add("total " + ReportFormat.duration(request.duration));
+        if ("true".equals(request.attribute("metadata.fromCache"))) phases.add("from cache");
+        return String.join(" · ", phases);
     }
 
     private static void appendRequestOutcome(StringBuilder out, Row request) {
@@ -614,7 +707,9 @@ final class FlowRenderer {
                     .append("\" id=\"").append(networkId(request)).append("\" data-failed=\"").append(request.failed()).append("\">");
             appendRequestLine(out, request);
             out.append("<span class=\"tl-net-note\">").append(escape(request.unassignedReason)).append("</span>")
-                    .append("<a class=\"tl-ref\" href=\"#").append(telemetryId(request)).append("\">in session telemetry</a></li>");
+                    .append("<a class=\"tl-ref\" href=\"#").append(telemetryId(request)).append("\">in session telemetry</a>");
+            appendExchangeDetails(out, request);
+            out.append("</li>");
         }
         out.append("</ul></details>");
     }

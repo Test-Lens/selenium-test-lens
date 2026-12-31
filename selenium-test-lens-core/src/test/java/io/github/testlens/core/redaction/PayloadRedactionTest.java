@@ -120,6 +120,33 @@ class PayloadRedactionTest {
     }
 
     @Test
+    void contentWithFieldsThatIsNotDeclaredAsJsonGetsFieldRulesOrIsWithheld() {
+        RedactionPolicy policy = RedactionPolicy.defaults();
+        // One document a line.
+        PayloadRedaction lines = policy.redactPayload(
+                "{\"surname\":\"Nowak\",\"sku\":\"S-1\"}\n\n{\"surname\":\"Kowalska\",\"sku\":\"S-2\"}\n", "text/plain", null);
+        assertEquals(PayloadRedaction.Outcome.REDACTED, lines.outcome());
+        assertFalse(lines.text().contains("Nowak") || lines.text().contains("Kowalska"), lines.text());
+        assertTrue(lines.text().contains("S-1") && lines.text().contains("S-2") && lines.text().endsWith("}\n"), lines.text());
+        // Text that begins like JSON and cannot be read has fields that cannot be told apart.
+        PayloadRedaction broken = policy.redactPayload("{\"surname\":\"Nowak\",\"note\":", "text/plain", null);
+        assertTrue(broken.withheld());
+        assertEquals("", broken.text());
+        assertTrue(policy.redactPayload("{\"surname\":\"Nowak\"}\nnot json", "text/plain", null).withheld());
+        // Ordinary text is still text.
+        assertEquals(PayloadRedaction.Outcome.UNCHANGED, policy.redactPayload("service: up", "text/plain", null).outcome());
+        // JSON inside a form value.
+        PayloadRedaction form = policy.redactPayload("data=%7B%22surname%22%3A%22Nowak%22%2C%22sku%22%3A%22S-1%22%7D&page=2",
+                "application/x-www-form-urlencoded", null);
+        assertFalse(form.text().contains("Nowak"), form.text());
+        assertTrue(form.text().contains("S-1") && form.text().contains("page=2"), form.text());
+        PayloadRedaction brokenForm = policy.redactPayload("data=%7B%22surname%22%3A%22Nowak%22&page=2",
+                "application/x-www-form-urlencoded", null);
+        assertFalse(brokenForm.text().contains("Nowak"), brokenForm.text());
+        assertTrue(brokenForm.text().contains("page=2"), brokenForm.text());
+    }
+
+    @Test
     void pathsAreValidated() {
         assertEquals("$.a[].b", PayloadRedactionRules.normalizePath("$.a[3].b"));
         assertEquals("$.a[].b", PayloadRedactionRules.normalizePath("a[*].b"));

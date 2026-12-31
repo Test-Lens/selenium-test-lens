@@ -132,6 +132,15 @@ final class StepTimelineModel {
             return "";
         }
 
+        /** The value the latest event of the row has, for facts that a later event replaces. */
+        String latestAttribute(String key) {
+            for (int i = events.size() - 1; i >= 0; i--) {
+                String value = events.get(i).attributes().get(key);
+                if (value != null && !value.isBlank()) return value;
+            }
+            return "";
+        }
+
         String attribute(String key) {
             TraceEvent source = terminal != null ? terminal : primary;
             String value = source == null ? null : source.attributes().get(key);
@@ -296,6 +305,9 @@ final class StepTimelineModel {
         return new StepTimelineModel(start, total, rows, builder.roots, networkRows, unassigned);
     }
 
+    /** The log event that carries the published form of a request or response body. */
+    static final String NETWORK_BODY = "NETWORK_BODY_RECORDED";
+
     /** Event attribute: epoch milliseconds at which the browser observed a network event. */
     static final String OBSERVED_AT = "metadata.observedAtEpochMs";
 
@@ -370,6 +382,8 @@ final class StepTimelineModel {
             String operationId = operationId(event);
             String key = kind == Kind.NETWORK ? networkKey(event) : operationId.isEmpty() ? "" : "op:" + operationId;
             Row row = key.isEmpty() ? null : byKey.get(key);
+            // A body belongs to the exchange it was read for; without that exchange there is nothing to attach it to.
+            if (row == null && kind == Kind.NETWORK && NETWORK_BODY.equals(uiType(event))) return;
             if (row == null && key.isEmpty() && !isTerminal(event) && event.status() != TraceStatus.STARTED) {
                 if (kind != Kind.PAGE_HEALTH) return;
             }
@@ -632,7 +646,7 @@ final class StepTimelineModel {
                     BUSINESS_ASSERTION_STARTED, BUSINESS_ASSERTION_PASSED, BUSINESS_ASSERTION_FAILED -> Kind.ASSERTION;
             case NETWORK_WAIT -> Kind.WAIT;
             case NETWORK_EVENT -> uiType.startsWith("NETWORK_REQUEST") || uiType.startsWith("NETWORK_RESPONSE")
-                    || uiType.startsWith("NETWORK_FAILURE") ? Kind.NETWORK : null;
+                    || uiType.startsWith("NETWORK_FAILURE") || uiType.equals(NETWORK_BODY) ? Kind.NETWORK : null;
             case SCREENSHOT -> Kind.SCREENSHOT;
             case CUSTOM -> {
                 if ("true".equals(event.attributes().get("metadata.pageHealth"))) yield Kind.PAGE_HEALTH;

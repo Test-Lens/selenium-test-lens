@@ -530,7 +530,7 @@ final class LegacyReportSections {
         if (event.type() != TraceEventType.NETWORK_EVENT) return false;
         String type = event.attributes().getOrDefault("uiEventType", "");
         return type.equals("NETWORK_REQUEST_RECORDED") || type.equals("NETWORK_RESPONSE_RECORDED")
-                || type.equals("NETWORK_FAILURE_RECORDED");
+                || type.equals("NETWORK_FAILURE_RECORDED") || type.equals("NETWORK_BODY_RECORDED");
     }
 
     List<TraceEvent> filteredTimelineEvents(
@@ -656,7 +656,10 @@ final class LegacyReportSections {
         if (attributes != null)
             attributes.forEach(
                     (key, value) -> {
-                        if (key == null
+                        if ("metadata.requestBodyText".equals(key) || "metadata.responseBodyText".equals(key)) {
+                            // The text is shown once, with its request; repeating it here would double the page.
+                            visible.put(key, "shown with the request, in its network details");
+                        } else if (key == null
                                 || (!key.startsWith(SELECTOR_PREFIX)
                                         && !key.startsWith(DIRECT_SELECTOR_PREFIX))) {
                             visible.put(key, value);
@@ -822,7 +825,9 @@ final class LegacyReportSections {
                                 new TraceJsonExporter()
                                         .export(session, TraceJsonExportOptions.builder()
                                                 .includeStackTraces(options.includeStackTraces())
-                                                .includeCommandHistory(false).build())))
+                                                .includeCommandHistory(false)
+                                                // A body is shown once, with its request.
+                                                .includeNetworkBodies(false).build())))
                 .append("</pre></details></section>");
     }
 

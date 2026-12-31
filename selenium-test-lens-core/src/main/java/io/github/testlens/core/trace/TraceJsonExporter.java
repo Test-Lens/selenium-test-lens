@@ -275,10 +275,13 @@ public final class TraceJsonExporter {
         if (event.failure() != null) {
             out.put("failure", failureMap(event.failure(), options));
         }
-        Map<String, String> publicAttributes = publicAttributes(event.attributes());
+        Map<String, String> publicAttributes = publicAttributes(event.attributes(), options);
         if (!publicAttributes.isEmpty()) {
             out.put("attributes", sortedMap(publicAttributes));
-            out.put("metadata", sortedMap(publicAttributes));
+            // "metadata" repeats "attributes" for older readers. A body text is large and is written once.
+            Map<String, String> alias = new LinkedHashMap<>(publicAttributes);
+            alias.keySet().removeIf(TraceJsonExporter::networkBodyText);
+            out.put("metadata", sortedMap(alias));
         }
         Map<String, Object> locatorObservation = locatorObservation(event.attributes());
         if (!locatorObservation.isEmpty()) out.put("locatorObservation", locatorObservation);
@@ -291,12 +294,18 @@ public final class TraceJsonExporter {
         return out;
     }
 
-    private Map<String, String> publicAttributes(Map<String, String> attributes) {
+    private Map<String, String> publicAttributes(Map<String, String> attributes, TraceJsonExportOptions options) {
         Map<String, String> safe = new LinkedHashMap<>();
         attributes.forEach((key, value) -> {
-            if (!selectorKey(key)) safe.put(key, value);
+            if (selectorKey(key)) return;
+            if (!options.includeNetworkBodies() && networkBodyText(key)) return;
+            safe.put(key, value);
         });
         return safe;
+    }
+
+    private static boolean networkBodyText(String key) {
+        return "metadata.requestBodyText".equals(key) || "metadata.responseBodyText".equals(key);
     }
 
     private Map<String, Object> locatorObservation(Map<String, String> attributes) {

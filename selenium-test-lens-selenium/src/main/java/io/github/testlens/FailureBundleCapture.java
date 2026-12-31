@@ -517,6 +517,9 @@ final class FailureBundleCapture {
             data.put("ignoredEvents", 0);
             data.put("droppedEvents", 0);
             data.put("responseStatuses", Map.of());
+            data.put("requestBodyCapture", "NOT_INITIALIZED");
+            data.put("responseBodyCapture", "NOT_INITIALIZED");
+            data.put("bodyStatuses", Map.of());
             writeJsonComponent("networkSummary", "network-summary.json", data);
             return;
         }
@@ -549,6 +552,15 @@ final class FailureBundleCapture {
             data.put("ignoredEvents", summary.ignoredEvents());
             data.put("droppedEvents", summary.droppedEvents());
             data.put("responseStatuses", statuses);
+            // Whether bodies could be captured and what became of the ones that were read. Never their content.
+            var bodyCapture = diagnostics.bodyCapture();
+            data.put("requestBodyCapture", bodyCapture.requestBodies().name());
+            data.put("responseBodyCapture", bodyCapture.responseBodies().name());
+            Map<String, Long> bodyStatuses = new TreeMap<>();
+            for (var body : diagnostics.capturedBodies()) {
+                bodyStatuses.merge(body.direction().name() + "." + body.status().name(), 1L, Long::sum);
+            }
+            data.put("bodyStatuses", bodyStatuses);
             writeJsonComponent("networkSummary", "network-summary.json", data);
         } catch (RuntimeException failure) {
             failed("networkSummary", "Network summary capture failed", failure);

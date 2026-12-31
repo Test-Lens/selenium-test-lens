@@ -1148,7 +1148,8 @@ public final class JsOverlayDebug {
         private static boolean isRawNetworkEntry(UiTestLensEventType eventType) {
             return eventType == UiTestLensEventType.NETWORK_REQUEST_RECORDED
                     || eventType == UiTestLensEventType.NETWORK_RESPONSE_RECORDED
-                    || eventType == UiTestLensEventType.NETWORK_FAILURE_RECORDED;
+                    || eventType == UiTestLensEventType.NETWORK_FAILURE_RECORDED
+                    || eventType == UiTestLensEventType.NETWORK_BODY_RECORDED;
         }
 
         private static boolean semanticVisible(io.github.testlens.hud.HudOptions options,

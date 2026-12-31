@@ -6,6 +6,8 @@ import java.util.Map;
 interface NetworkCaptureSource extends AutoCloseable {
     default Map<String, String> diagnostics() { return Map.of(); }
     default void verifyHealth() {}
+    /** The bodies the browser collected for this source; {@link NetworkBodyChannel#NONE} when it collects none. */
+    default NetworkBodyChannel bodies() { return NetworkBodyChannel.NONE; }
 
     @Override
     void close();

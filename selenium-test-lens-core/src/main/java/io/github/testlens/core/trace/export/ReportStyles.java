@@ -190,6 +190,8 @@ final class ReportStyles {
             .tl-net-list,.tl-states{list-style:none;margin:8px 0;padding:0;display:grid;gap:4px;font-size:13px}
             .tl-net,.tl-states li{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0}.tl-net code{overflow-wrap:anywhere;min-width:0}
             .tl-net-time{flex:none;min-width:66px;color:var(--muted);font-variant-numeric:tabular-nums;font-size:12.5px}.tl-net-type,.tl-net-note{color:var(--muted);font-size:12.5px}
+            .tl-net-details{flex-basis:100%;margin:2px 0 6px 74px;font-size:12.5px}.tl-net-details>summary,.tl-net-part>summary{cursor:pointer;color:var(--muted)}
+            .tl-net-details[open]>summary{margin-bottom:6px}.tl-net-part{margin:4px 0}.tl-net-part>.tl-code{margin-top:4px;max-height:420px;overflow:auto}
             .tl-ref{margin-left:auto;font-size:12px;color:var(--muted)}.tl-states-gap{color:var(--muted);font-style:italic}.tl-states-end{font-weight:600;color:var(--fail-text)}
             .tl-shot-row{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0}
             .tl-figure{margin:0;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--card);min-width:0}

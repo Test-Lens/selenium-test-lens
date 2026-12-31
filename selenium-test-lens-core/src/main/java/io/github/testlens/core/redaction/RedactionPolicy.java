@@ -595,6 +595,12 @@ public final class RedactionPolicy {
                     return PayloadRedaction.withheld(PayloadRedaction.Format.JSON,
                             "Content declared as JSON is not valid JSON, so field rules cannot be applied");
                 }
+                // One JSON document a line, as in NDJSON.
+                String lines = redactJsonLines(content, effective);
+                if (lines != null) return PayloadRedaction.of(content, lines, PayloadRedaction.Format.JSON);
+                // It has fields, and they cannot be told apart: text rules would publish what field rules protect.
+                return PayloadRedaction.withheld(PayloadRedaction.Format.TEXT,
+                        "Content that begins like JSON is not valid JSON, so field rules cannot be applied");
             }
             if (effective.allowListOnly()) {
                 return PayloadRedaction.withheld(PayloadRedaction.Format.TEXT,
@@ -608,6 +614,39 @@ public final class RedactionPolicy {
         } catch (RuntimeException | StackOverflowError failure) {
             return PayloadRedaction.withheld(declared, "Redaction failed");
         }
+    }
+
+    /** Redacts content in which every line that is not blank is a JSON document; {@code null} when one is not. */
+    private String redactJsonLines(String content, PayloadRedactionRules rules) {
+        if (content.indexOf('\n') < 0) return null;
+        StringBuilder out = new StringBuilder(content.length());
+        int start = 0;
+        while (start <= content.length()) {
+            int end = content.indexOf('\n', start);
+            if (end < 0) end = content.length();
+            String line = content.substring(start, end);
+            if (line.isBlank()) {
+                out.append(line);
+            } else {
+                String safe = startsLikeDocument(line) ? redactJsonPayload(line, rules, "$", false, 0) : null;
+                if (safe == null) return null;
+                out.append(safe);
+            }
+            if (end == content.length()) break;
+            out.append('\n');
+            start = end + 1;
+        }
+        return out.toString();
+    }
+
+    /** A form value as it may be published. JSON inside it gets the field rules; JSON that cannot be read is masked. */
+    private String formValue(String value, String path, PayloadRedactionRules rules, boolean allowed) {
+        if (startsLikeDocument(value)) {
+            String json = redactJsonPayload(value, rules, path, allowed, 1);
+            return json == null ? replacement : json;
+        }
+        String safe = redact(value);
+        return allowed ? safe : maskValues(safe, rules);
     }
 
     private static boolean startsLikeDocument(String content) {
@@ -687,13 +726,13 @@ public final class RedactionPolicy {
                 out.append(rawName).append('=').append(formEncode(replacement));
             } else if (rules.allowed(path, name)) {
                 String value = formDecode(rawValue);
-                String safe = redact(value);
+                String safe = formValue(value, path, rules, true);
                 out.append(rawName).append('=').append(safe.equals(value) ? rawValue : formEncode(safe));
             } else if (rules.masked(path, name) || rules.allowListOnly()) {
                 out.append(rawName).append('=').append(formEncode(replacement));
             } else {
                 String value = formDecode(rawValue);
-                String safe = maskValues(redact(value), rules);
+                String safe = formValue(value, path, rules, false);
                 out.append(rawName).append('=').append(safe.equals(value) ? rawValue : formEncode(safe));
             }
             if (end == content.length()) break;

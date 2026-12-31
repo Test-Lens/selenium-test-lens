@@ -10,6 +10,7 @@ public final class TraceJsonExportOptions {
     private final boolean includeArtifactMetadata;
     private final boolean includeMissingArtifacts;
     private final boolean includeCommandHistory;
+    private final boolean includeNetworkBodies;
     private final Path artifactBaseDirectory;
 
     private TraceJsonExportOptions(Builder builder) {
@@ -17,6 +18,7 @@ public final class TraceJsonExportOptions {
         this.includeArtifactMetadata = builder.includeArtifactMetadata;
         this.includeMissingArtifacts = builder.includeMissingArtifacts;
         this.includeCommandHistory = builder.includeCommandHistory;
+        this.includeNetworkBodies = builder.includeNetworkBodies;
         this.artifactBaseDirectory = builder.artifactBaseDirectory;
     }
 
@@ -50,6 +52,17 @@ public final class TraceJsonExportOptions {
         return includeCommandHistory;
     }
 
+    /**
+     * Returns whether the redacted text of captured request and response bodies is exported. Enabled by default.
+     * The capture status of each body is exported either way.
+     *
+     * @return {@code true} when the JSON holds the redacted body text
+     * @since 0.8.0
+     */
+    public boolean includeNetworkBodies() {
+        return includeNetworkBodies;
+    }
+
     public Path artifactBaseDirectory() {
         return artifactBaseDirectory;
     }
@@ -68,6 +81,7 @@ public final class TraceJsonExportOptions {
         private boolean includeArtifactMetadata = true;
         private boolean includeMissingArtifacts = true;
         private boolean includeCommandHistory = true;
+        private boolean includeNetworkBodies = true;
         private Path artifactBaseDirectory;
 
         private Builder() {
@@ -97,6 +111,18 @@ public final class TraceJsonExportOptions {
          */
         public Builder includeCommandHistory(boolean includeCommandHistory) {
             this.includeCommandHistory = includeCommandHistory;
+            return this;
+        }
+
+        /**
+         * Sets whether the redacted text of captured request and response bodies is exported.
+         *
+         * @param includeNetworkBodies {@code false} to leave the body text out and keep only its capture status
+         * @return this builder
+         * @since 0.8.0
+         */
+        public Builder includeNetworkBodies(boolean includeNetworkBodies) {
+            this.includeNetworkBodies = includeNetworkBodies;
             return this;
         }
 
