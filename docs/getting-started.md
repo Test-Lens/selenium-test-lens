@@ -10,7 +10,7 @@ Test Lens for Selenium works with the `WebDriver` your test framework already us
 
 This guide shows the shortest path from the Maven dependency to a working Lens session.
 
-0.7.2 to 0.8.0 Requirements
+## Requirements
 
 - Java 17 or newer
 - Maven 3.x or Gradle
@@ -27,7 +27,7 @@ stability-policy, Find Similar, and read-only Lab foundations. They are not yet 
 launcher or published selector artifact; see [Selector Intelligence](features/selector-intelligence.md) for the
 implemented capability and availability boundary.
 
-0.7.2 to 0.8.0 Installation
+## Installation
 
 Add the main Test Lens for Selenium runtime to your Maven project:
 
@@ -86,7 +86,7 @@ See [JUnit 5 integration](integrations/junit5.md) for `@RegisterExtension` and p
 
 For TestNG, add `selenium-test-lens-testng` with test scope and register both `@Listeners(TestLensTestNgListener.class)` and `@TestLensTestNg(factory = YourFactory.class)`. The listener exposes the current driver, Lens, and session through `TestLensTestNgContext.current()` and owns driver shutdown. See [TestNG integration](integrations/testng.md).
 
-0.7.2 to 0.8.0 Your first Lens session
+## Your first Lens session
 
 Attach Lens after your project creates its driver. Start a session before using Lens operations, then finalize it with the test outcome.
 
@@ -120,7 +120,7 @@ Common form operations remain on the lazy locator abstraction: use `check()`/`un
 
 The main facade also exposes lazy semantic factories: `getByLabel`, `getByPlaceholder`, `getByAltText`, and named `getByRole`. Named roles and labels use the accessible name computed by WebDriver, so native labels, `aria-labelledby`, multiple references, and descendant image alt text follow the browser implementation rather than a partial `aria-label || text` approximation.
 
-0.7.2 to 0.8.0 Observe ordinary Selenium calls
+## Observe ordinary Selenium calls
 
 Release 0.4.0 can observe ordinary Selenium calls without changing a Page Object to `UiLocator`. Attach Lens to the driver your project already owns, then pass the explicit observed facade to Page Objects **before** constructing them:
 
@@ -196,7 +196,7 @@ Lens finalization writes the session diagnostics. Use `finishSkipped(reason)` fo
 
 For JUnit, TestNG and reporter lifecycle examples, see [Framework integration](framework-integration.md). The runner adapters are the recommended JUnit 5 and TestNG paths in 0.3.0.
 
-0.7.2 to 0.8.0 Run your test
+## Run your test
 
 Run the test with your existing Maven command:
 
@@ -206,7 +206,7 @@ mvn test
 
 When the session is finalized, Test Lens writes its HTML and JSON reports under `target/ui-test-lens` by default.
 
-0.7.2 to 0.8.0 Optional: configure the HUD
+## Optional: configure the HUD
 
 The default `COMPACT` HUD is enough to get started. Customize it through immutable `HudOptions` and pass it with `TestLensOptions`:
 
@@ -229,7 +229,7 @@ TestLens lens = TestLens.attach(driver, TestLensOptions.builder()
 
 The HUD is only a diagnostic aid and does not change test execution or assertions. [HUD Studio](observability/hud-studio.md) edits the same renderer and generates matching Java configuration. Legacy `OverlayConfig` HUD setters remain compatible; explicit `HudOptions` wins for overlapping values.
 
-0.7.2 to 0.8.0 Next steps
+## Next steps
 
 - [Integrate Lens with JUnit, TestNG, or an existing reporter](framework-integration.md)
 - [Use the JUnit 5 lifecycle extension](integrations/junit5.md)

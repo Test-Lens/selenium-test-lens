@@ -14,7 +14,7 @@ TestLens lens = TestLens.attach(driver);
 lens.startSession(testName);
 ```
 
-0.7.2 to 0.8.0 Integration model
+## Integration model
 
 In a manual integration, your project remains responsible for creating and closing `WebDriver`. Test Lens attaches to that driver, records Lens operations, and writes session diagnostics when the test finishes. The optional JUnit 5 and TestNG integrations deliberately own drivers returned by their configured factories.
 
@@ -63,7 +63,7 @@ You can introduce Lens gradually. Existing Page Objects and direct Selenium call
 
 Page Objects can keep form interaction behind `UiLocator`: `check()`, `uncheck()`, `isChecked()`, `upload(Path...)`, `focus()`, and `scrollIntoView()` avoid exposing a raw `WebElement`. The lifecycle ownership rules below are unchanged by these actions.
 
-0.7.2 to 0.8.0 JUnit 5
+## JUnit 5
 
 Use `selenium-test-lens-junit5` instead of copying lifecycle callbacks into each project:
 
@@ -85,7 +85,7 @@ If `finishPassed()` detects a configured retry-policy violation, the extension p
 
 The extension owns the driver returned by the factory. It finalizes reports before calling `driver.quit()`, so do not add another quit in `@AfterEach`. Disabled tests do not create drivers or sessions. See the dedicated [JUnit 5 integration guide](integrations/junit5.md) for dependencies, configuration, cleanup errors, and the complete concurrency contract.
 
-0.7.2 to 0.8.0 TestNG
+## TestNG
 
 !!! note "Runtime support versus Studio execution"
     The published TestNG adapter remains supported for ordinary Test Lens runtime lifecycle integration. The complete
@@ -110,7 +110,7 @@ Both annotations are required; there is no automatic ServiceLoader registration.
 
 For a retry-policy violation on an otherwise successful invocation, the listener explicitly changes the `ITestResult` to `FAILURE` and installs the policy exception as its throwable; throwing only from a listener callback is not relied upon.
 
-0.7.2 to 0.8.0 Allure coexistence
+## Allure coexistence
 
 Allure and Test Lens can be used side by side. Keep existing Allure listeners, annotations, attachments, and result directories unchanged.
 
@@ -125,7 +125,7 @@ Framework adapters expose the same main facade, so tests may use `lens.getByLabe
 
 Allure continues to produce `allure-results`; Test Lens writes its own diagnostics under `target/ui-test-lens` by default. You do not need to wrap every Allure step in `lens.step()`.
 
-0.7.2 to 0.8.0 Parallel execution
+## Parallel execution
 
 Associate each `TestLens` instance with exactly one driver and test invocation. Do not store a driver or Lens instance in a shared static field.
 
@@ -133,7 +133,7 @@ Associate each `TestLens` instance with exactly one driver and test invocation. 
 - In TestNG, prefer the adapter's namespaced `ITestResult` state; manual integrations must provide equivalent per-invocation isolation.
 - Give retry attempts distinct session names if their reports are collected together.
 
-0.7.2 to 0.8.0 Optional React/SPA helpers module
+## Optional React/SPA helpers module
 
 React/SPA resilience helpers are separate from the main runtime. Add the module only when tests need rerender recovery, DOM-convention readiness, or React Select helpers:
 
@@ -147,7 +147,7 @@ React/SPA resilience helpers are separate from the main runtime. Add the module 
 
 The main `selenium-test-lens` artifact has no React dependency. Standard DOM interactions can continue to use the `TestLens` facade; the React/SPA helpers module is optional. See its [capabilities and limitations](features/react-spa.md).
 
-0.7.2 to 0.8.0 Next steps
+## Next steps
 
 - [Install Test Lens for Selenium](getting-started.md#installation)
 - [Use locators, waits, assertions, and browser contexts](elements/index.md)
