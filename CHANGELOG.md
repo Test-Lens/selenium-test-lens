@@ -4,6 +4,10 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `UiLocatorOptions.Builder.postTimeoutSampleDelay(Duration)` (default `Duration.ZERO`, disabled) checks the condition of a timed-out `UiLocator` wait exactly once more after the delay and records the result as `postTimeoutSample`, `postTimeoutState`, `postTimeoutElapsedMs` and `postTimeoutMatchedElements` or `postTimeoutMatchedElementsAtLeast` in the wait event, and with the prefix `operation.` in `TraceFailure.details()`. A trace can then tell a wrong locator from an element that appeared shortly after the timeout. The wait still fails with the same exception, and its own fields and times do not include the delay. The option makes every wait that times out longer by the delay, including a timeout the test handles on purpose, and it detects only elements that are late by at most the delay. A failure screenshot is taken after the check and can already show the late element.
+
 ## [0.7.2] - 2026-12-30
 
 Failure screenshots show the page that failed, or the report says why there is none. The public API changed by additions only.

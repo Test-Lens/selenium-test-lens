@@ -451,6 +451,27 @@ class PageHealthGuardRuntimeTest {
         assertEquals(0, browser.probes.get(), "a lost session cannot be probed; its exception already explains it");
     }
 
+    @Test
+    void aWaitEndedByAnUnhealthyPageIsNotSampledAfterwards() {
+        PageHealthFakeBrowser browser = new PageHealthFakeBrowser();
+        browser.page = PageHealthFakeBrowser.chromeError("ERR_CONNECTION_REFUSED");
+        TestLens lens = TestLens.attach(browser.driver, TestLensOptions.builder()
+                .overlayConfig(OverlayConfig.builder().enabled(false).showHudPanel(false).build())
+                .screenshotOnFailure(false)
+                .locatorOptions(UiLocatorOptions.builder().timeout(Duration.ofMillis(300)).pollInterval(Duration.ofMillis(20))
+                        .postTimeoutSampleDelay(Duration.ofSeconds(20)).build())
+                .build());
+        UiTestLensSession session = lens.startSession("unhealthy wait");
+        long started = System.nanoTime();
+        assertThrows(PageHealthException.class, () -> lens.locator(PageHealthFakeBrowser.submit()).waitUntilVisible());
+
+        assertTrue(System.nanoTime() - started < Duration.ofSeconds(10).toNanos(), "the delay was not waited");
+        var failed = session.events().stream().map(event -> event.attributes())
+                .filter(attributes -> "PAGE_UNHEALTHY".equals(attributes.get("metadata.waitOutcome"))).toList();
+        assertEquals(1, failed.size());
+        assertTrue(failed.get(0).keySet().stream().noneMatch(key -> key.contains("postTimeout")), failed.toString());
+    }
+
     private static TestLens lens(PageHealthFakeBrowser browser, PageHealthOptions pageHealth) {
         return lens(browser, pageHealth, LOOKUP_TIMEOUT);
     }

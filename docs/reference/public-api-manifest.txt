@@ -1,6 +1,6 @@
 # Generated stable/advanced API compatibility manifest. Do not edit by hand.
 # Types: 307
-# Public callable methods/constructors: 2393
+# Public callable methods/constructors: 2395
 # Regenerate: mvn -DskipTests compile; ./scripts/check-public-api.ps1 -Update
 
 MODULE selenium-test-lens-core
@@ -2430,6 +2430,7 @@ TYPE io.github.testlens.selenium.locator.UiLocatorOptions$Builder
   public io.github.testlens.selenium.locator.UiLocatorOptions$Builder retryOnNotInteractable(boolean)
   public io.github.testlens.selenium.locator.UiLocatorOptions$Builder highlightBeforeAction(boolean)
   public io.github.testlens.selenium.locator.UiLocatorOptions$Builder javascriptClickFallback(boolean)
+  public io.github.testlens.selenium.locator.UiLocatorOptions$Builder postTimeoutSampleDelay(java.time.Duration)
   public io.github.testlens.selenium.locator.UiLocatorOptions build()
 TYPE io.github.testlens.selenium.locator.UiLocatorOptions
   public static io.github.testlens.selenium.locator.UiLocatorOptions defaults()
@@ -2443,6 +2444,7 @@ TYPE io.github.testlens.selenium.locator.UiLocatorOptions
   public boolean retryOnNotInteractable()
   public boolean highlightBeforeAction()
   public boolean javascriptClickFallback()
+  public java.time.Duration postTimeoutSampleDelay()
 TYPE io.github.testlens.selenium.network.NetworkAssertionError
   public io.github.testlens.selenium.network.NetworkAssertionError(java.lang.String, io.github.testlens.selenium.network.NetworkSummary)
   public io.github.testlens.selenium.network.NetworkAssertionError(java.lang.String, io.github.testlens.selenium.network.NetworkSummary, io.github.testlens.selenium.network.NetworkWaitResult)

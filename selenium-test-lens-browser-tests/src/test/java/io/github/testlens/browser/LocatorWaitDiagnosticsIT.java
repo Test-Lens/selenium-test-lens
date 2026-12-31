@@ -129,6 +129,36 @@ class LocatorWaitDiagnosticsIT {
     }
 
     @Test
+    void anElementAddedAfterTheTimeoutIsSeenByTheSampleAndTheWaitStillFails() {
+        TestLens sampling = TestLens.attach(driver, TestLensOptions.builder()
+                .overlayConfig(OverlayConfig.builder().enabled(false).build())
+                .outputRoot(ROOT)
+                .screenshotOnFailure(false)
+                .failureBundleOptions(FailureBundleOptions.builder().enabled(false).build())
+                .locatorOptions(UiLocatorOptions.builder().timeout(Duration.ofMillis(400)).pollInterval(Duration.ofMillis(50))
+                        .postTimeoutSampleDelay(Duration.ofMillis(2_000)).build())
+                .build());
+        UiTestLensSession sampled = sampling.startSession("Late element sample");
+        ((JavascriptExecutor) driver).executeScript("setTimeout(() => { const late = document.createElement('p');"
+                + " late.id = 'sampled'; late.textContent = 'Late'; document.body.append(late); }, 1200);");
+
+        UiLocatorException late = assertThrows(UiLocatorException.class,
+                () -> sampling.locator(By.id("sampled"), "Late element").waitUntilVisible());
+        assertThrows(UiLocatorException.class, () -> sampling.locator(By.id("wrong"), "Wrong locator").waitUntilVisible());
+        sampling.finishFailed(late);
+
+        List<Map<String, String>> failed = sampled.events().stream()
+                .filter(event -> "WAIT".equals(event.attributes().get("uiEventType")) && event.status() == TraceStatus.FAILED)
+                .map(TraceEvent::attributes).toList();
+        assertEquals(List.of("NOT_FOUND", "NOT_FOUND"), failed.stream().map(event -> event.get("metadata.lastState")).toList());
+        assertEquals(List.of("CONDITION_SATISFIED", "NOT_FOUND"),
+                failed.stream().map(event -> event.get("metadata.postTimeoutState")).toList());
+        assertEquals("CONDITION_SATISFIED", late.diagnostics().get("operation.postTimeoutState"));
+        assertTrue(Long.parseLong(failed.get(0).get("metadata.durationMs")) < 1_500, failed.get(0).toString());
+        assertTrue(Long.parseLong(failed.get(0).get("metadata.postTimeoutElapsedMs")) >= 2_300, failed.get(0).toString());
+    }
+
+    @Test
     void satisfiedCountAndVisibilityWaitsPassAndRecordTheirOutcome() {
         lens.locator(By.cssSelector("#rows .row"), "Rows").waitUntilCountAtLeast(2, Duration.ofSeconds(1));
         ((JavascriptExecutor) driver).executeScript("window.showLater('late', 300)");

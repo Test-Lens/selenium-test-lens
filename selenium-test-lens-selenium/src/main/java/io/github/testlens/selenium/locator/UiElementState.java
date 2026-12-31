@@ -4,7 +4,9 @@ package io.github.testlens.selenium.locator;
  * Element state observed by a locator operation while it was polling.
  *
  * <p>A state is recorded only from information the operation itself obtained; Lens issues no additional
- * WebDriver command to measure it. {@link #UNKNOWN} therefore means "not measured", never "negative".
+ * WebDriver command to measure it. {@link #UNKNOWN} therefore means "not measured", never "negative". The one
+ * exception is the check after a timeout that {@link UiLocatorOptions#postTimeoutSampleDelay()} enables; its result
+ * is recorded separately.
  *
  * @since 0.7.1
  */

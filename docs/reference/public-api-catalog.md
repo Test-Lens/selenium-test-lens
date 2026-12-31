@@ -7,7 +7,7 @@ search:
 
 This generated catalog is the optional binary-surface reference for every published public type, constructor, method, and field. Start with [Capabilities](../capabilities.md) and the functional navigation for behavior, workflows, and examples. Internal-style types appear only because Java consumers can currently access them.
 
-Inventory: **835 public types** and **6019 public callable methods/constructors** (including public nested types and compiler-generated record/enum members).
+Inventory: **835 public types** and **6021 public callable methods/constructors** (including public nested types and compiler-generated record/enum members).
 
 Classifications: USER_API is the normal consumer path; ADVANCED_API is supported specialized functionality; LOW_LEVEL_API exposes legacy lower abstractions; INTERNAL_STYLE_PUBLIC is the legacy binary-public implementation surface; TOOLING and INTERNAL are published implementation surfaces without a compatibility promise.
 

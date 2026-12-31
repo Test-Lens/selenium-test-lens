@@ -165,6 +165,7 @@ public io.github.testlens.selenium.locator.UiLocatorOptions$Builder retryOnClick
 public io.github.testlens.selenium.locator.UiLocatorOptions$Builder retryOnNotInteractable(boolean)
 public io.github.testlens.selenium.locator.UiLocatorOptions$Builder highlightBeforeAction(boolean)
 public io.github.testlens.selenium.locator.UiLocatorOptions$Builder javascriptClickFallback(boolean)
+public io.github.testlens.selenium.locator.UiLocatorOptions$Builder postTimeoutSampleDelay(java.time.Duration)
 public io.github.testlens.selenium.locator.UiLocatorOptions build()
 ```
 
@@ -188,6 +189,7 @@ public boolean retryOnClickIntercepted()
 public boolean retryOnNotInteractable()
 public boolean highlightBeforeAction()
 public boolean javascriptClickFallback()
+public java.time.Duration postTimeoutSampleDelay()
 ```
 
 ## `io.github.testlens.selenium.locator.UiLocatorSelectors` {#io-github-testlens-selenium-locator-uilocatorselectors}

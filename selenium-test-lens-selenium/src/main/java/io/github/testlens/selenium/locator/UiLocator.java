@@ -39,6 +39,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
@@ -698,6 +700,7 @@ public final class UiLocator {
         overlay.automaticHighlight(lastWaitElement, description.displayName(), HighlightState.WAITING);
         PageHealthGuard.Checkpoint health = healthCheckpoint(
                 "locator.waitUntil(" + conditionName + ")", startedNanos, applied);
+        AtomicBoolean commandTimedOut = new AtomicBoolean();
         try {
             new WebDriverWait(driver, applied)
                     .pollingEvery(pollIntervalFor(applied))
@@ -718,6 +721,9 @@ public final class UiLocator {
                             observation.observe(UiElementState.STALE);
                             emitWaitState(observation, conditionName, apiMethod, attempt);
                             throw stale;
+                        } catch (org.openqa.selenium.TimeoutException unanswered) {
+                            commandTimedOut.set(true);
+                            throw unanswered;
                         }
                         if (!satisfied) {
                             if (health != null) health.afterMiss();
@@ -738,14 +744,67 @@ public final class UiLocator {
             String outcome = waitOutcome(failure);
             if (health != null && !(failure instanceof PageHealthException)) failure = health.beforeFailure(failure);
             if (failure instanceof PageHealthException) outcome = "PAGE_UNHEALTHY";
+            PostTimeoutSample sample = postTimeoutSample(outcome, observation, commandTimedOut.get(), probe);
             emit(UiTestLensEventType.WAIT, UiTestLensStatus.FAILED, UiTestLensLogLevel.ERROR,
                     "Wait failed: " + conditionName, apiMethod, attempts.get(), null, failure,
-                    observation.terminalMetadata(outcome, elapsed));
+                    sample.addTo(observation.terminalMetadata(outcome, elapsed), ""), sample.waitEnd());
             overlay.automaticHighlight(lastWaitElement, description.displayName(), HighlightState.FAILURE);
             throw locatorException("waitUntil(" + conditionName + ")", failure,
                     "lastState=" + observation.state() + ", attempts=" + attempts.get()
                             + ", timeout=" + applied.toMillis() + "ms, elapsed=" + elapsed + "ms",
-                    observation.failureDetails(description.locatorDisplay(), outcome, elapsed));
+                    sample.addTo(observation.failureDetails(description.locatorDisplay(), outcome, elapsed), "operation."));
+        }
+    }
+
+    /**
+     * Checks the condition of a timed-out wait once more after the configured delay. This is diagnostics only: the
+     * wait has already failed, and nothing that happens here changes its failure or its own record.
+     *
+     * @param commandTimedOut whether the browser did not answer a command of the wait; it is not asked again then
+     */
+    private PostTimeoutSample postTimeoutSample(String outcome, WaitObservation observation, boolean commandTimedOut,
+                                                WaitProbe probe) {
+        Duration delay = options.postTimeoutSampleDelay();
+        if (delay.isZero() || !"TIMEOUT".equals(outcome)) return PostTimeoutSample.NONE;
+        OperationState operation = activeOperation.get();
+        OperationEnd waitEnd = new OperationEnd(Instant.now(), operation == null ? observation.elapsedMs()
+                : systemElapsedNanos(operation.startedNanos()) / 1_000_000L);
+        return new PostTimeoutSample(waitEnd, commandTimedOut ? PostTimeoutSample.UNAVAILABLE
+                : samplePostTimeoutState(delay, observation.afterTimeout(), probe));
+    }
+
+    private Map<String, String> samplePostTimeoutState(Duration delay, WaitObservation sample, WaitProbe probe) {
+        // The feedback of the failed wait keeps pointing at the element the wait saw.
+        WebElement waitElement = lastWaitElement;
+        try {
+            TimeUnit.NANOSECONDS.sleep(delay.toNanos());
+            boolean satisfied = false;
+            try {
+                satisfied = probe.test(driver, sample);
+            } catch (NoSuchElementException miss) {
+                sample.missing();
+            } catch (StaleElementReferenceException stale) {
+                sample.observe(UiElementState.STALE);
+            }
+            return sample.postTimeoutMetadata(satisfied);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return PostTimeoutSample.UNAVAILABLE;
+        } catch (RuntimeException | Error failure) {
+            return PostTimeoutSample.UNAVAILABLE;
+        } finally {
+            lastWaitElement = waitElement;
+        }
+    }
+
+    /** Result of the check after a timeout, with the end of the wait it must not be counted into. */
+    private record PostTimeoutSample(OperationEnd waitEnd, Map<String, String> metadata) {
+        static final Map<String, String> UNAVAILABLE = Map.of("postTimeoutSample", "UNAVAILABLE");
+        static final PostTimeoutSample NONE = new PostTimeoutSample(null, Map.of());
+
+        Map<String, String> addTo(Map<String, String> target, String prefix) {
+            metadata.forEach((key, value) -> target.put(prefix + key, value));
+            return target;
         }
     }
 
@@ -822,6 +881,7 @@ public final class UiLocator {
                 "Waiting until " + conditionDescription, apiMethod, 0, null, null, observation.startMetadata());
         PageHealthGuard.Checkpoint health = healthCheckpoint(
                 "locator.waitUntilCount(" + conditionDescription + ")", startedNanos, applied);
+        AtomicBoolean commandTimedOut = new AtomicBoolean();
         try {
             new WebDriverWait(driver, applied)
                     .pollingEvery(pollIntervalFor(applied))
@@ -836,6 +896,9 @@ public final class UiLocator {
                             observation.observe(UiElementState.STALE);
                             emitWaitState(observation, conditionDescription, apiMethod, attempt);
                             throw stale;
+                        } catch (org.openqa.selenium.TimeoutException unanswered) {
+                            commandTimedOut.set(true);
+                            throw unanswered;
                         }
                         lastCount.set(current);
                         observation.matched(current, true);
@@ -858,13 +921,20 @@ public final class UiLocator {
             String outcome = waitOutcome(failure);
             if (health != null && !(failure instanceof PageHealthException)) failure = health.beforeFailure(failure);
             if (failure instanceof PageHealthException) outcome = "PAGE_UNHEALTHY";
+            PostTimeoutSample sample = postTimeoutSample(outcome, observation, commandTimedOut.get(), (webDriver, after) -> {
+                int current = CompositeBy.find(webDriver, by()).size();
+                after.matched(current, true);
+                after.observe(current == 0 ? UiElementState.NOT_FOUND : UiElementState.PRESENT);
+                return condition.test(current);
+            });
             emit(UiTestLensEventType.WAIT, UiTestLensStatus.FAILED, UiTestLensLogLevel.ERROR,
                     "Count wait failed: " + conditionDescription + ", lastCount=" + lastCount.get(),
-                    apiMethod, attempts.get(), null, failure, observation.terminalMetadata(outcome, elapsed));
+                    apiMethod, attempts.get(), null, failure,
+                    sample.addTo(observation.terminalMetadata(outcome, elapsed), ""), sample.waitEnd());
             throw locatorException("waitUntilCount(" + conditionDescription + ")", failure,
                     "lastCount=" + lastCount.get() + ", attempts=" + attempts.get()
                             + ", timeout=" + applied.toMillis() + "ms, elapsed=" + elapsed + "ms",
-                    observation.failureDetails(description.locatorDisplay(), outcome, elapsed));
+                    sample.addTo(observation.failureDetails(description.locatorDisplay(), outcome, elapsed), "operation."));
         }
     }
 
@@ -1567,6 +1637,20 @@ public final class UiLocator {
                       Integer valueLength,
                       Throwable throwable,
                       Map<String, String> extraMetadata) {
+        emit(eventType, status, level, message, action, attempt, valueLength, throwable, extraMetadata, null);
+    }
+
+    /** @param end when the operation ended, if that was before this call; {@code null} means now */
+    private void emit(UiTestLensEventType eventType,
+                      UiTestLensStatus status,
+                      UiTestLensLogLevel level,
+                      String message,
+                      String action,
+                      int attempt,
+                      Integer valueLength,
+                      Throwable throwable,
+                      Map<String, String> extraMetadata,
+                      OperationEnd end) {
         try {
             OperationState operation = operationFor(eventType, status);
             UiTestLensLogEntry.Builder builder = UiTestLensLogEntry.builder()
@@ -1583,10 +1667,11 @@ public final class UiLocator {
             if (operation != null) {
                 builder.metadata("operationId", operation.id());
                 if (isOperationTerminal(eventType, status)) {
-                    builder.metadata("durationMs", String.valueOf(Math.max(0L,
+                    builder.metadata("durationMs", String.valueOf(end != null ? end.durationMs() : Math.max(0L,
                             (System.nanoTime() - operation.startedNanos()) / 1_000_000L)));
                 }
             }
+            if (end != null) builder.timestamp(end.at());
             if (sourceNavigationEnabled()) builder.metadata("testlens.internal.captureSourceLocation", "true");
             if (valueLength != null) {
                 builder.metadata("valueLength", String.valueOf(valueLength));
@@ -1646,6 +1731,8 @@ public final class UiLocator {
     }
 
     private record OperationState(String id, long startedNanos) {}
+
+    private record OperationEnd(Instant at, long durationMs) {}
 
     private boolean sourceNavigationEnabled() {
         return overlay.getConfig().getHudOptions().sourceNavigation().enabled();
