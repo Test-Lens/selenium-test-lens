@@ -30,6 +30,27 @@ step that was open on the same thread. A command without a step stays without on
 `ObservabilityMode.FAST` saves the live HUD, highlights and rendering. It no longer reduces a passed test to a summary.
 `commandHistory(...)` and `traceRetention(...)` configure how much is kept, and the report counts what was dropped.
 
+## Business assertions on HTTP responses
+
+A click can end in HTTP 200 and still fail: the response carries a business error. A test can now wait for the
+response to the request an action sends and assert on its status and its JSON content:
+
+```java
+try (NetworkResponseObservation observation = lens.network().observeResponse(
+        NetworkRequestCriteria.of("POST", "/api/orders"))) {
+    lens.locator(submitButton).click();
+    NetworkObservedResponse response = observation.await(Duration.ofSeconds(10));
+    response.assertStatus(200);
+    response.json().assertValue("result", "OK").assertEmpty("validationErrors");
+}
+```
+
+Request and response bodies are read through WebDriver BiDi data collectors on the connection the driver already has.
+No CDP, proxy or script injection is involved, and no request is sent twice. Body capture is off by default. The
+report shows bodies in a redacted form only, next to headers, query parameters and timing of each request; the
+content an assertion works on stays in memory. A body that is missing, too large or unreadable never passes for an
+empty one. See [Network bodies and response assertions](advanced/network-bodies.md).
+
 ## One more look after a timeout
 
 `UiLocatorOptions.Builder.postTimeoutSampleDelay(Duration)` checks a timed-out Lens wait once more after a delay. The

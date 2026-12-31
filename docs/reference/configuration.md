@@ -331,9 +331,11 @@ See [Managed Test State & Resources](../features/managed-test-state.md) for runn
 
 `NetworkWaitCondition`: URL substring/regex/exact URL, method, exact/min/max/range status are unset by default; timeout 5 s; poll interval 100 ms; `includeFailedResponses=true`; `matchRequestOnly=false`. Regex is compiled/validated; durations must be positive and status bounds must be coherent.
 
+Since 0.8.0 `NetworkDiagnosticsOptions` also has `bodyCapture(NetworkBodyCaptureOptions.disabled())` and `includeQueryParameters(false)`. `NetworkBodyCaptureOptions`: `captureRequestBodies(false)`, `captureResponseBodies(false)`, `observedRequestsOnly(false)`, `exportBodies(true)`, no URL or method filter, content types JSON, `+json`, `text/plain` and form-urlencoded, all browsing contexts, `maxBodyBytes(262_144)` (1 to 200 000 000), `maxExportedBodyChars(65_536)`, `maxTotalExportedChars(8_388_608)`, `redaction(PayloadRedactionRules.defaults())`. See [Network bodies and response assertions](../advanced/network-bodies.md).
+
 ## Trace and report options
 
-- `TraceJsonExportOptions`: stack traces, artifact metadata, and missing artifacts default true; optional artifact base directory.
+- `TraceJsonExportOptions`: stack traces, artifact metadata, and missing artifacts default true; optional artifact base directory. Since 0.8.0 `includeCommandHistory` and `includeNetworkBodies` default true.
 - `TraceHtmlExportOptions`: title `Test Lens Trace`; JSON/artifacts/attributes/grouping/type summary/failure summary/artifact preview/duration summary true; stack traces/collapse-passed/compact false; theme `AUTO`; message max 1000 (non-negative). Since 0.7.1: `packageArtifacts` true, `embedArtifacts` false, `maxPackagedArtifactBytes` 64 MiB (non-negative); see [Report package and artifact integrity](../observability/reports.md#report-package-and-artifact-integrity-071).
 - `TraceBundleExportOptions`: stack traces/artifact metadata/missing artifacts/copy artifacts true; name `Test Lens Report`; output `target/ui-test-lens-report`; theme `AUTO`.
 - `LogExportOptions`: record fields are `includeMetadata`, `includeThrowable`, `prettyPrint`, and `maxFieldLength`. `defaults()` is true/true/true/500; `compact()` is false/false/false/500; non-positive maximum length normalizes to 500.

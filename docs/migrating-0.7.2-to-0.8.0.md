@@ -56,3 +56,13 @@ A failed test always keeps everything.
 E-mail addresses and long numbers in selectors are removed without configuration. No pattern recognizes a name such as
 `//td[text()='Jan Kowalski']`. If your tests select customers by name, add
 `RedactionPolicy.builder().maskSelectorLiterals(true)`.
+
+## 6. Network bodies are opt-in
+
+Nothing changes for existing network diagnostics. Request and response bodies are captured only after
+`NetworkDiagnosticsOptions.Builder.bodyCapture(...)` enables them, and `MANUAL` stays the default capture mode.
+Projects that built their own response capture with CDP, a proxy or a patched `fetch` can replace it with
+`NetworkDiagnostics.observeResponse(...)`; see [Network bodies and response assertions](advanced/network-bodies.md).
+Before you enable body capture in a shared pipeline, read
+[what the browser holds](advanced/network-bodies.md#what-the-browser-holds) and review the
+[payload redaction rules](security/redaction.md#request-and-response-bodies) for your application's field names.

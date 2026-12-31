@@ -77,7 +77,7 @@ are grouped in sections. A section is rendered only when it has data:
 | --- | --- |
 | **Locator diagnostics** | Locator, search context, expected condition, timeout, elapsed time, outcome, matched elements, the last observed state and the state history of a wait. |
 | **WebDriver commands** | Since 0.8.0. Every command the step or operation sent, including polls and element reads. |
-| **Network / BiDi** | The requests that started while the step was open, as `Network (12 requests, 1 failed)`. |
+| **Network / BiDi** | The requests that started while the step was open, as `Network (12 requests, 1 failed)`. Since 0.8.0 each request has expandable details: request and response headers, query parameters, request and response body, network timing and the capture status of each body. Bodies appear only with [body capture](../advanced/network-bodies.md) enabled, always redacted, and each body is written once. |
 | **Screenshots** | Screenshots linked to the step or operation, with their purpose. An unavailable screenshot is listed with its status and reason. |
 | **Exception details** | The exception, its cause chain and the stack trace when one was recorded. |
 | **Retry & recovery** | Recovery retries of the operation. |

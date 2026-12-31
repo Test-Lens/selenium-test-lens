@@ -115,6 +115,7 @@ nav:
           - Drift, security & troubleshooting: advanced/application-mapping/drift-security-troubleshooting.md
       - Steps & business assertions: advanced/steps-business-assertions.md
       - Network diagnostics: advanced/network.md
+      - Network bodies and response assertions: advanced/network-bodies.md
       - Overlay policies: advanced/overlay-policies.md
       - Visual helpers: advanced/visual-helpers.md
       - JsOverlayDebug advanced facade: advanced/js-overlay-debug.md

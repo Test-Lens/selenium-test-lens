@@ -182,6 +182,7 @@ public static final io.github.testlens.core.logging.UiTestLensEventType NETWORK_
 public static final io.github.testlens.core.logging.UiTestLensEventType NETWORK_REQUEST_RECORDED
 public static final io.github.testlens.core.logging.UiTestLensEventType NETWORK_RESPONSE_RECORDED
 public static final io.github.testlens.core.logging.UiTestLensEventType NETWORK_FAILURE_RECORDED
+public static final io.github.testlens.core.logging.UiTestLensEventType NETWORK_BODY_RECORDED
 public static final io.github.testlens.core.logging.UiTestLensEventType NETWORK_ASSERTION_PASSED
 public static final io.github.testlens.core.logging.UiTestLensEventType NETWORK_ASSERTION_FAILED
 public static final io.github.testlens.core.logging.UiTestLensEventType NETWORK_LOG_ATTACHED

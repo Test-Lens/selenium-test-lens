@@ -21,6 +21,17 @@ one report. It follows 0.7.2 directly. The public API changed by additions only.
   all commands with filters and a search.
 - The page stores each command once and builds lists when they are opened.
 
+## Network bodies and response assertions
+
+- `NetworkDiagnostics.observeResponse(...)` waits for the response to the request a UI action sends. The test asserts
+  the HTTP status and, separately, the JSON content, so a business error inside an HTTP 200 fails the test.
+- Request and response bodies are read through WebDriver BiDi data collectors on the existing connection. No CDP,
+  proxy or script injection, and no request is sent again. Body capture is off by default.
+- Reports, trace JSON, logs and Failure Bundles hold only a redacted form (`RedactionPolicy.redactPayload` with
+  `PayloadRedactionRules`). Content that cannot be made safe is withheld with a reason. The content assertions use
+  stays in memory.
+- The report shows headers, query parameters, bodies, timing and the capture status for each request.
+
 ## Other changes
 
 - `ObservabilityMode.FAST` saves the live presentation and keeps the data.
@@ -42,5 +53,9 @@ one report. It follows 0.7.2 directly. The public API changed by additions only.
 - The Appium client and drivers without a common command executor are observed through `observeDriver()` only.
 - A driver that another tool redirects to a different driver, as the BrowserStack SDK does with a driver in a static
   field, cannot be observed. The report says so.
+- WebDriver BiDi has no URL filter for data collectors. With body capture on, the browser holds every body of the
+  selected browsing contexts up to the size limit until Test Lens releases it. Only the final response of a redirect
+  chain has a body. Body capture was verified with local Chrome 159 and Firefox 162 and with Chrome through Selenium
+  Grid 4.53.0; a remote end without data collectors was simulated in unit tests only.
 - No run against BrowserStack was made. See the
   [qualification scenario](browserstack-qualification-0.8.0.md).

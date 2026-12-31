@@ -279,3 +279,70 @@ revision's existing alert probe and self-validating dispatch. FAST remains ident
 script, HUD-batch, and business-click counts. Wall-time samples, especially Chrome, moved with the whole browser
 baseline and are too noisy to attribute as a stable latency regression; the extra DEFAULT round trips are therefore
 reported explicitly rather than hidden behind a percentage claim.
+
+## Network body capture
+
+Added in 0.8.0 with [network body capture](advanced/network-bodies.md). The page sends its requests with `fetch`
+to a local server, twelve at a time. Local headless Chrome 159 and Firefox 162, Selenium 4.39.0, JDK 17; six rounds
+for each mode, the first discarded, medians of the remaining five. Nothing else was running on the machine.
+
+- **page**: until the page reports that all its requests have finished.
+- **settle**: after that, until Test Lens has recorded every response and every body.
+- **trace JSON** and **report HTML**: size of the exported session.
+
+300 `POST` requests, each with a 2 KB JSON response:
+
+| Browser | Mode | page | settle | Bodies | trace JSON | report HTML |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Chrome | No network capture | 455 ms | 0 ms | 0 | 1 KiB | 78 KiB |
+| Chrome | Events only, 0.7.2 | 489 ms | 1,457 ms | 0 | 2,664 KiB | 4,670 KiB |
+| Chrome | Events only, 0.8.0 before body capture | 500 ms | 1,325 ms | 0 | 2,664 KiB | 4,684 KiB |
+| Chrome | Events only, body capture off | 519 ms | 1,308 ms | 0 | 2,890 KiB | 5,236 KiB |
+| Chrome | `observedRequestsOnly`, nothing observed | 489 ms | 1,334 ms | 0 | 2,987 KiB | 5,376 KiB |
+| Chrome | Response bodies | 483 ms | 2,603 ms | 300 | 5,486 KiB | 8,929 KiB |
+| Chrome | Request and response bodies | 480 ms | 2,754 ms | 600 | 6,212 KiB | 10,361 KiB |
+| Chrome | Response bodies, `exportBodies(false)` | 482 ms | 2,786 ms | 300 | 4,342 KiB | 7,612 KiB |
+| Firefox | No network capture | 487 ms | 0 ms | 0 | 1 KiB | 78 KiB |
+| Firefox | Events only, body capture off | 1,096 ms | 0 ms | 0 | 3,004 KiB | 5,373 KiB |
+| Firefox | `observedRequestsOnly`, nothing observed | 1,125 ms | 0 ms | 0 | 3,102 KiB | 5,516 KiB |
+| Firefox | Response bodies | 1,079 ms | 687 ms | 300 | 5,836 KiB | 9,337 KiB |
+| Firefox | Request and response bodies | 1,222 ms | 761 ms | 600 | 6,545 KiB | 10,734 KiB |
+| Firefox | Response bodies, `exportBodies(false)` | 1,142 ms | 464 ms | 300 | 4,503 KiB | 7,805 KiB |
+
+40 requests, each with a 200 KB JSON response:
+
+| Browser | Mode | page | settle | Bodies | trace JSON | report HTML |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Chrome | No network capture | 140 ms | 0 ms | 0 | 1 KiB | 78 KiB |
+| Chrome | Events only, body capture off | 155 ms | 309 ms | 0 | 393 KiB | 782 KiB |
+| Chrome | `observedRequestsOnly`, nothing observed | 138 ms | 322 ms | 0 | 406 KiB | 801 KiB |
+| Chrome | Response bodies | 134 ms | 4,967 ms | 40 | 6,782 KiB | 8,207 KiB |
+| Chrome | Request and response bodies | 138 ms | 4,945 ms | 80 | 6,968 KiB | 8,499 KiB |
+| Chrome | Response bodies, `exportBodies(false)` | 127 ms | 1,563 ms | 40 | 587 KiB | 1,101 KiB |
+| Firefox | No network capture | 274 ms | 0 ms | 0 | 1 KiB | 78 KiB |
+| Firefox | Events only, body capture off | 275 ms | 0 ms | 0 | 408 KiB | 800 KiB |
+| Firefox | `observedRequestsOnly`, nothing observed | 231 ms | 0 ms | 0 | 421 KiB | 819 KiB |
+| Firefox | Response bodies | 230 ms | 3,708 ms | 40 | 6,803 KiB | 8,231 KiB |
+| Firefox | Request and response bodies | 236 ms | 3,888 ms | 80 | 6,993 KiB | 8,527 KiB |
+| Firefox | Response bodies, `exportBodies(false)` | 217 ms | 501 ms | 40 | 621 KiB | 1,124 KiB |
+
+What the numbers say:
+
+- **The page is not slowed down by body capture.** The time until the page finished its requests is the same with
+  bodies on and off, in both browsers. Bodies are read after the response, on a thread of their own.
+- **With body capture off the cost is the one network capture already had.** Page and settle times are within the
+  spread of 0.7.2 and of 0.8.0 before body capture. The trace is 8% larger (0.75 KiB a request) because each
+  response now records its timing phases, protocol and query parameter names for the report.
+- **Settle time on Chrome is Chrome's event delivery, not Test Lens.** Chrome delivers the events of 300 requests
+  about 1.3 seconds after the page saw the responses, in 0.7.2 as well. Firefox delivers them at once.
+- **Reading a small body costs about 4 ms on Chrome and 2 ms on Firefox**, one BiDi command each, after the test
+  action has moved on.
+- **A large exported body costs about 85 ms for each 200 KB**: about 40 ms to read and decode it and the rest to
+  redact it field by field and write it to the trace. With `exportBodies(false)` only the read remains.
+- **Published text is bounded.** One body contributes at most `maxExportedChars` (64 KiB by default) and a capture
+  at most `maxTotalExportedChars`; the 200 KB bodies above are published cut, and marked as cut.
+- An assertion does not wait for any of this: a read that an observation waits for goes first, and the observation
+  gets the content before the copy for artifacts is made.
+
+For a suite with many large responses, limit capture with `urlFilter`, `methods` or `observedRequestsOnly(true)`,
+or keep the content out of artifacts with `exportBodies(false)`.

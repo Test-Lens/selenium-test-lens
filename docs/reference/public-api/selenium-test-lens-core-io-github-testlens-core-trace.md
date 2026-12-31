@@ -557,6 +557,7 @@ public io.github.testlens.core.trace.TraceJsonExportOptions$Builder includeStack
 public io.github.testlens.core.trace.TraceJsonExportOptions$Builder includeArtifactMetadata(boolean)
 public io.github.testlens.core.trace.TraceJsonExportOptions$Builder includeMissingArtifacts(boolean)
 public io.github.testlens.core.trace.TraceJsonExportOptions$Builder includeCommandHistory(boolean)
+public io.github.testlens.core.trace.TraceJsonExportOptions$Builder includeNetworkBodies(boolean)
 public io.github.testlens.core.trace.TraceJsonExportOptions$Builder artifactBaseDirectory(java.nio.file.Path)
 public io.github.testlens.core.trace.TraceJsonExportOptions build()
 ```
@@ -575,6 +576,7 @@ public boolean includeStackTraces()
 public boolean includeArtifactMetadata()
 public boolean includeMissingArtifacts()
 public boolean includeCommandHistory()
+public boolean includeNetworkBodies()
 public java.nio.file.Path artifactBaseDirectory()
 public io.github.testlens.core.trace.TraceJsonExportOptions$Builder toBuilder()
 ```

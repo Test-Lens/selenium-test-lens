@@ -15,6 +15,14 @@ The unit tests of the runtime and of both adapters, with production classes comp
 answered `null` for a CSS value that `Select` now reads. No run against BrowserStack or another hosted provider was made.
 See the [0.8.0 release evidence](maintainers/production-release-0.8.0.md).
 
+[Network body capture](advanced/network-bodies.md) sends the WebDriver BiDi commands `network.addDataCollector`,
+`network.getData`, `network.disownData` and `network.removeDataCollector` through `BiDi.send`, which has the same
+signature in all ten versions; Selenium has no typed API for data collectors up to 4.55.0. Whether bodies are available
+therefore depends on the browser and not on the Selenium version. It was verified with local Chrome 159 and
+Firefox 162 and with Chrome 159 through Selenium Grid 4.53.0. A browser or provider that refuses a data collector is
+reported by `NetworkDiagnostics.bodyCapture()`; network events are still captured, and nothing else is used in its
+place.
+
 ## Test Lens 0.7.2
 
 0.7.2 does not change the network package, the dependency versions or the baselines: Java 17 and Selenium 4.39.0 remain
