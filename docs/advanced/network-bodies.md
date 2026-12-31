@@ -391,7 +391,8 @@ and its final state is in `bodies` and in the `NETWORK_BODY_RECORDED` event. The
   not a WebDriver HTTP command, so it does not appear in the WebDriver command history.
 - A read that an observation waits for goes before the reads of other traffic, also when the queue is full: the
   last piece of background work then gives way and is reported as `UNAVAILABLE`. The observation gets the content
-  before the copy for artifacts is prepared, so an assertion does not wait for redaction.
+  before the copy for artifacts is prepared, so an assertion does not wait for redaction. `capturedBodies()` lists
+  that copy a moment later.
 - JSON is parsed for redaction once per exported body, and for assertions only when `json()` is called.
 - `stop()` and the end of the session wait up to 1.5 seconds for reads that are in progress, so that the bodies of
   the last exchanges before a failure reach the report. A body that is not read by then is reported as not read.
