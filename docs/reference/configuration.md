@@ -130,6 +130,15 @@ Set with `TestLensOptions.builder().pageHealth(...)`. Available since 0.6.0. The
 | `retryOnNotInteractable(value)` | `boolean` | `true` | Retry not-interactable action. |
 | `highlightBeforeAction(value)` | `boolean` | `true` | Retained public option, but the current `UiLocator` implementation does not consult it. Click decoration is controlled by `OverlayConfig.enabled`; other locator actions currently do not highlight. No effect on waits. |
 | `javascriptClickFallback(value)` | `boolean` | `true` | Enables the final `HTMLElement.click()` stage after bounded `NATIVE`, `ACTIONS`, and `POINT` strategies prove they did not dispatch. Set false for physical-only clicks. |
+| `postTimeoutSampleDelay(value)` | `Duration` | `Duration.ZERO` (disabled) | Since 0.8.0. After a `waitUntil...` call times out, waits this long, checks the same condition exactly once more and records the result in the trace; not `null` and not negative. Diagnostics only: the wait fails in any case. |
+
+`postTimeoutSampleDelay` has costs and limits:
+
+- It makes **every** wait that times out longer by the delay, including a timeout the test handles on purpose, for example for an optional banner. It is therefore disabled by default.
+- It detects only elements that are late by at most the delay. `postTimeoutState=NOT_FOUND` means that the element was not there at that moment, not that it never appears.
+- A failure screenshot is taken after the check, so it can already show the late element although the wait reports `lastState=NOT_FOUND`.
+
+It applies to the `waitUntil...` methods of `UiLocator`, not to assertions or actions. The fields are described under [Wait events](../observability/trace.md).
 
 ## UiAssertionOptions
 
