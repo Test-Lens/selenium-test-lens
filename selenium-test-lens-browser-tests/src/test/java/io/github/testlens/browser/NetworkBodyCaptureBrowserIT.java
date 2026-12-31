@@ -51,6 +51,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.zip.ZipFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -253,6 +254,7 @@ class NetworkBodyCaptureBrowserIT {
                 }
             }
             assertEquals(3, hits("/api/parallel"));
+            awaitPublished(network, bodies -> bodies.size() >= 6);
             assertEquals(6, network.capturedBodies().size(), "Only the observed exchanges were read");
         } finally {
             network.stop();
@@ -302,9 +304,7 @@ class NetworkBodyCaptureBrowserIT {
                 original = failure.getMessage();
             }
             // The browser's own traffic is captured too (Firefox loads "data:,"), so the body is found by its request.
-            NetworkCapturedBody published = network.capturedBodies().stream()
-                    .filter(body -> body.direction() == NetworkBodyDirection.RESPONSE
-                            && body.requestId().equals(observedRequest)).findFirst().orElseThrow();
+            NetworkCapturedBody published = published(network, observedRequest);
             assertEquals(NetworkBodyStatus.REDACTED, published.status());
             assertTrue(published.text().contains("SKU-2"), "Harmless values stay readable");
             for (String secret : SECRETS) assertFalse(published.text().contains(secret), secret);
@@ -360,8 +360,7 @@ class NetworkBodyCaptureBrowserIT {
                 observedRequest = response.requestId();
                 response.json().assertValue("operationReference", "example-reference");
             }
-            NetworkCapturedBody withheld = network.capturedBodies().stream()
-                    .filter(body -> body.requestId().equals(observedRequest)).findFirst().orElseThrow();
+            NetworkCapturedBody withheld = published(network, observedRequest);
             assertEquals(NetworkBodyStatus.WITHHELD, withheld.status());
             // No body of this session was published in any form.
             assertTrue(network.capturedBodies().stream().allMatch(body -> body.text().isEmpty()));
@@ -379,8 +378,7 @@ class NetworkBodyCaptureBrowserIT {
                 rejectedRequest = response.requestId();
                 response.json().assertValue("validationErrors[0].code", "MISSING_CONSENT");
             }
-            assertEquals(NetworkBodyStatus.WITHHELD, network.capturedBodies().stream()
-                    .filter(body -> body.requestId().equals(rejectedRequest)).findFirst().orElseThrow().status());
+            assertEquals(NetworkBodyStatus.WITHHELD, published(network, rejectedRequest).status());
             // Whatever else the browser loaded meanwhile (Firefox asks for a favicon), no text was published.
             assertTrue(network.capturedBodies().stream().allMatch(body -> body.text().isEmpty()),
                     () -> network.capturedBodies().stream().map(body -> body.direction() + " " + body.status())
@@ -515,6 +513,22 @@ class NetworkBodyCaptureBrowserIT {
 
     private static NetworkDiagnosticsOptions options(NetworkBodyCaptureOptions capture) {
         return NetworkDiagnosticsOptions.builder().captureMode(NetworkCaptureMode.BIDI).bodyCapture(capture).build();
+    }
+
+    /**
+     * The published response body of a request. An observation gets its content before the copy for artifacts is
+     * prepared, so the copy can appear a moment after {@code await} returned.
+     */
+    private static NetworkCapturedBody published(NetworkDiagnostics network, String requestId) {
+        Predicate<NetworkCapturedBody> wanted = body -> body.direction() == NetworkBodyDirection.RESPONSE
+                && body.requestId().equals(requestId);
+        awaitPublished(network, bodies -> bodies.stream().anyMatch(wanted));
+        return network.capturedBodies().stream().filter(wanted).findFirst().orElseThrow();
+    }
+
+    private static void awaitPublished(NetworkDiagnostics network, Predicate<List<NetworkCapturedBody>> condition) {
+        long deadline = System.nanoTime() + WAIT.toNanos();
+        while (!condition.test(network.capturedBodies()) && System.nanoTime() < deadline) sleep(20);
     }
 
     private static int hits(String path) {

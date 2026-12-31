@@ -396,6 +396,8 @@ class NetworkBodyCaptureTest {
             second.await(WAIT).json().assertValue("n", 1);
         }
         assertEquals(4, browser.reads.size(), "Two observations of one request share a single read: " + browser.reads);
+        // An observation gets its content before the copy for artifacts is prepared.
+        browser.settle();
         assertEquals(4, diagnostics.capturedBodies().size());
     }
 
@@ -418,6 +420,7 @@ class NetworkBodyCaptureTest {
         NetworkEvent hop = diagnostics.events().stream().filter(event -> event.response() != null
                 && event.response().status() == 302).findFirst().orElseThrow();
         assertEquals("UNAVAILABLE", hop.attributes().get("responseBodyCapture"));
+        browser.settle();
         assertEquals(1, diagnostics.capturedBodies().size());
         assertEquals(1, diagnostics.capturedBodies().get(0).redirectCount());
     }
