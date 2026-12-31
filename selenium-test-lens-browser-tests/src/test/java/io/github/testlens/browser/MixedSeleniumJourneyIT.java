@@ -150,6 +150,10 @@ class MixedSeleniumJourneyIT {
             assertTrue(((String) js.executeScript("return document.querySelector('[data-flow] [data-kind=\"wait\"]').textContent"))
                     .contains("polls"));
 
+            long outside = history.entries().stream().filter(entry -> entry.origin() == CommandOrigin.TEST
+                    && entry.scopeId().isEmpty()).count();
+            assertTrue(((String) js.executeScript("return document.querySelector('#test-flow, [data-flow]').closest('section').textContent"))
+                    .contains(outside + " commands of the test ran outside every step"), "the flow does not hide them");
             // The axis has every command, in the order of the history.
             js.executeScript("""
                     document.querySelector('details.tl-command-axis').open = true;

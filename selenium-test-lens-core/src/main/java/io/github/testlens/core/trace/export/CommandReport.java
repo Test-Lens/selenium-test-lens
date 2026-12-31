@@ -45,6 +45,7 @@ final class CommandReport {
     private final String prefix;
     private final int maxRows;
     private final int omittedActions;
+    private final int testCommandsOutside;
     private final Map<String, CommandScope> scopes = new HashMap<>();
     private final Map<String, Integer> kept = new HashMap<>();
     private final Map<String, Integer> scopeNumbers = new HashMap<>();
@@ -74,6 +75,7 @@ final class CommandReport {
             scopeNumbers.putIfAbsent(scope.id(), scopeNumbers.size() + 1);
         }
         List<Native> actions = new ArrayList<>();
+        int outside = 0;
         for (CommandScope scope : history.scopes()) {
             // Every scope adds its direct commands to itself and to each scope around it.
             Set<String> visited = new HashSet<>();
@@ -87,12 +89,14 @@ final class CommandReport {
             CommandEntry entry = history.entries().get(index);
             if (shown(index, size, maxRows)) onAxis.add(entry.sequence());
             if (entry.event()) continue;
+            if (entry.origin() == CommandOrigin.TEST && step(entry) == null) outside++;
             if (onAxis.contains(entry.sequence())) kept.merge(entry.scopeId(), 1, Integer::sum);
             CommandScope scope = scopes.get(entry.scopeId());
             boolean described = scope != null
                     && (scope.kind() == CommandScopeKind.OPERATION || scope.kind() == CommandScopeKind.WAIT);
             if (entry.origin() == CommandOrigin.TEST && !described && actionLike(entry)) actions.add(new Native(entry, null));
         }
+        testCommandsOutside = outside;
         actions.sort(java.util.Comparator.comparing(Native::offset));
         int limit = Math.min(maxRows, MAX_FLOW_NODES);
         for (int index = 0; index < actions.size(); index++) {
@@ -136,6 +140,13 @@ final class CommandReport {
 
     /** The flow leaves out actions between the first and the last ones, and says so. */
     void appendOmittedActions(StringBuilder out) {
+        if (enabled() && testCommandsOutside > 0) {
+            // Lookups and reads are no nodes of the flow, so a reader has to know that there were some.
+            out.append("<p class=\"tl-diag-note\">").append(escape(ReportFormat.plural(testCommandsOutside, "command", "commands")))
+                    .append(" of the test ran outside every step and ").append(testCommandsOutside == 1 ? "is" : "are")
+                    .append(" not assigned to one. <a href=\"#").append(escape(prefix))
+                    .append("tl-commands\">WebDriver commands</a> shows them with the filter Outside steps.</p>");
+        }
         if (!enabled() || omittedActions == 0) return;
         out.append("<p class=\"tl-diag-note\">").append(escape(ReportFormat.plural(omittedActions, "native Selenium action or wait is", "native Selenium actions or waits are")))
                 .append(" not shown in the test flow, to keep it short. <a href=\"#").append(escape(prefix))
