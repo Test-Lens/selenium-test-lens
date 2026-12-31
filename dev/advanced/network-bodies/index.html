@@ -98,7 +98,7 @@
     <meta name="test-lens-docs-public-root" content="https://test-lens.github.io/selenium-test-lens/">
     <meta name="test-lens-docs-source-kind" content="development">
     <meta name="test-lens-docs-release-status" content="published">
-    <meta name="test-lens-docs-source-revision" content="f22ec6c96371b518eae34d7c9123a42d927f99de">
+    <meta name="test-lens-docs-source-revision" content="530506c358f3c81b7f6c792f16c94d9c482fbcdc">
   
 
   </head>
@@ -5636,7 +5636,8 @@ and its final state is in <code>bodies</code> and in the <code>NETWORK_BODY_RECO
   not a WebDriver HTTP command, so it does not appear in the WebDriver command history.</li>
 <li>A read that an observation waits for goes before the reads of other traffic, also when the queue is full: the
   last piece of background work then gives way and is reported as <code>UNAVAILABLE</code>. The observation gets the content
-  before the copy for artifacts is prepared, so an assertion does not wait for redaction.</li>
+  before the copy for artifacts is prepared, so an assertion does not wait for redaction. <code>capturedBodies()</code> lists
+  that copy a moment later.</li>
 <li>JSON is parsed for redaction once per exported body, and for assertions only when <code>json()</code> is called.</li>
 <li><code>stop()</code> and the end of the session wait up to 1.5 seconds for reads that are in progress, so that the bodies of
   the last exchanges before a failure reach the report. A body that is not read by then is reported as not read.</li>
