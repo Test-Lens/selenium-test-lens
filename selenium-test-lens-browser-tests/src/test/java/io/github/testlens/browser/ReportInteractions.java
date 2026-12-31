@@ -158,13 +158,15 @@ final class ReportInteractions {
         search.sendKeys(searchTerm);
         String needle = searchTerm.toLowerCase(java.util.Locale.ROOT);
         assertEquals(Boolean.TRUE, js.executeScript("""
+                const text = node => node.dataset.search ?? node.querySelector('.tl-node-name').textContent.toLowerCase();
                 const shown = Array.from(document.querySelectorAll('[data-flow] .tl-node')).filter(node => node.offsetParent !== null);
-                return shown.length > 0 && shown.some(node => (node.dataset.search || '').includes(arguments[0]));
+                return shown.length > 0 && shown.some(node => text(node).includes(arguments[0]));
                 """, needle), "search reveals the matching node inside its collapsed step: " + searchTerm);
         // Exactly the matching nodes, the steps that contain them and what they contain stay visible.
         assertEquals(Boolean.TRUE, js.executeScript("""
                 const all = Array.from(document.querySelectorAll('[data-flow] .tl-node'));
-                const matches = node => (node.dataset.search || '').includes(arguments[0]);
+                const text = node => node.dataset.search ?? node.querySelector('.tl-node-name').textContent.toLowerCase();
+                const matches = node => text(node).includes(arguments[0]);
                 const expected = node => matches(node) || Array.from(node.querySelectorAll('.tl-node')).some(matches)
                     || all.some(other => other !== node && other.contains(node) && matches(other));
                 return all.every(node => (node.offsetParent !== null) === expected(node));
@@ -235,12 +237,13 @@ final class ReportInteractions {
     /** The command axis has its own filters, and hiding the network sections does not hide it. */
     static void commandAxis(WebDriver driver) {
         JavascriptExecutor js = (JavascriptExecutor) driver;
-        js.executeScript("document.querySelector('details.tl-command-axis').open = true");
         String rows = "table.tl-command-table tbody tr";
+        assertEquals(0L, count(js, rows), "the table is built when it is opened");
+        js.executeScript("document.querySelector('details.tl-command-axis').open = true");
+        new WebDriverWait(driver, WAIT).until(ignored -> count(js, rows) > 0);
         long all = visible(js, rows);
-        assertTrue(all > 0, "the commands of the session are listed");
-        for (String filter : List.of("test", "lens-operation", "outside", "error")) {
-            WebElement chip = driver.findElement(By.cssSelector(".tl-command-axis [data-telemetry-filter='" + filter + "']"));
+        for (String filter : List.of("test", "lens-operation", "lens-diagnostic", "poll", "event", "outside", "error")) {
+            WebElement chip = driver.findElement(By.cssSelector(".tl-command-axis [data-command-filter='" + filter + "']"));
             if (!chip.isEnabled()) continue;
             js.executeScript("arguments[0].scrollIntoView({block:'center'})", chip);
             chip.click();
@@ -249,7 +252,7 @@ final class ReportInteractions {
                     return shown.length > 0 && shown.every(row => row.dataset.tags.split(' ').includes(arguments[0]));
                     """, filter), filter);
         }
-        driver.findElement(By.cssSelector(".tl-command-axis [data-telemetry-filter='all']")).click();
+        driver.findElement(By.cssSelector(".tl-command-axis [data-command-filter='all']")).click();
         assertEquals(all, visible(js, rows));
         WebElement network = driver.findElement(By.cssSelector("[data-flow-toggle='network']"));
         js.executeScript("arguments[0].scrollIntoView({block:'center'})", network);

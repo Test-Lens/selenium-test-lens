@@ -7,6 +7,8 @@ import org.openqa.selenium.SearchContext;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.interactions.Actions;
+import org.openqa.selenium.remote.CommandExecutor;
+import org.openqa.selenium.remote.RemoteWebDriver;
 import org.openqa.selenium.support.ui.FluentWait;
 
 import java.lang.reflect.Proxy;
@@ -31,12 +33,12 @@ final class CallSites {
     private static final StackWalker WALKER = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
 
     /** What a class on the stack stands for. */
-    private enum Kind { USER, API, WAIT, PAGE_FACTORY, INFRASTRUCTURE, RUNNER }
+    private enum Kind { USER, API, PROXY, WAIT, PAGE_FACTORY, BROWSERSTACK, INFRASTRUCTURE, RUNNER }
 
     private static final String[] RUNNERS = {"org.junit.", "junit.", "org.testng.", "io.cucumber.", "cucumber.",
             "org.apache.maven.", "org.gradle.", "com.intellij.", "org.eclipse."};
     private static final String[] INFRASTRUCTURE = {"java.", "javax.", "jdk.", "sun.", "com.sun.", "org.openqa.selenium.",
-            "net.bytebuddy.", "kotlin.", "groovy.", "org.codehaus.groovy.", "scala.", "com.browserstack.",
+            "net.bytebuddy.", "kotlin.", "groovy.", "org.codehaus.groovy.", "scala.", "browserstack.shaded.",
             "com.codeborne.selenide.", "io.qameta.", "org.aspectj.", "org.springframework.", "com.google.common.",
             "dev.failsafe.", "io.github.testlens.junit5.TestLensExtension",
             "io.github.testlens.testng.TestLensTestNgListener"};
@@ -63,6 +65,7 @@ final class CallSites {
     private CommandCallSite read(Stream<StackWalker.StackFrame> stack) {
         StackWalker.StackFrame api = null;
         boolean pageFactory = false;
+        boolean browserStack = false;
         StackWalker.StackFrame wait = null;
         List<StackWalker.StackFrame> callers = new ArrayList<>(MAX_CALLERS);
         long path = 1L;
@@ -71,7 +74,7 @@ final class CallSites {
         boolean relevant = false;
         for (Iterator<StackWalker.StackFrame> rest = stack.iterator(); rest.hasNext() && frames < MAX_FRAMES; ) {
             StackWalker.StackFrame frame = rest.next();
-            Kind kind = KINDS.get(frame.getDeclaringClass());
+            Kind kind = kind(frame);
             // The frames of the tap itself come first.
             if (!relevant && kind == Kind.INFRASTRUCTURE) continue;
             relevant = true;
@@ -80,7 +83,9 @@ final class CallSites {
             path = mix(path, frame);
             if (wait != null) waitPath = mix(waitPath, frame);
             switch (kind) {
-                case API -> {
+                case API, PROXY -> {
+                    // What ran below a proxy of a driver or element is the handler of the proxy, not the test.
+                    if (kind == Kind.PROXY && wait == null) callers.clear();
                     if (callers.isEmpty() && wait == null) {
                         api = frame;
                         // How Selenium works inside its own call varies, for example it remembers how it found an
@@ -89,6 +94,7 @@ final class CallSites {
                     }
                 }
                 case PAGE_FACTORY -> pageFactory |= callers.isEmpty();
+                case BROWSERSTACK -> browserStack |= callers.isEmpty();
                 case WAIT -> {
                     if (wait == null) {
                         wait = frame;
@@ -104,11 +110,21 @@ final class CallSites {
             CommandCallSite site = known.get(path);
             if (site == null) {
                 site = new CommandCallSite(api == null ? "" : apiName(api),
-                        pageFactory ? "PageFactory" : "", callers(callers), wait == null ? 0L : waitPath | 1L, path);
+                        browserStack ? "BrowserStack SDK" : pageFactory ? "PageFactory" : "", callers(callers), wait == null ? 0L : waitPath | 1L, path);
                 known.put(path, site);
             }
             return site;
         }
+    }
+
+    private static Kind kind(StackWalker.StackFrame frame) {
+        Class<?> type = frame.getDeclaringClass();
+        Kind kind = KINDS.get(type);
+        // A driver or executor of the project that overrides the transport is on the way of every command. It did not
+        // decide to send this one.
+        return kind == Kind.USER && frame.getMethodName().equals("execute")
+                && (RemoteWebDriver.class.isAssignableFrom(type) || CommandExecutor.class.isAssignableFrom(type))
+                ? Kind.INFRASTRUCTURE : kind;
     }
 
     private static long mix(long hash, StackWalker.StackFrame frame) {
@@ -154,10 +170,12 @@ final class CallSites {
     private static Kind classify(Class<?> type) {
         String name = type.getName();
         if (FluentWait.class.isAssignableFrom(type)) return name.startsWith("org.openqa.selenium.") ? Kind.WAIT : Kind.USER;
-        if (Proxy.isProxyClass(type) || name.contains("$ByteBuddy$") || name.contains("$$")) return Kind.INFRASTRUCTURE;
+        if (Proxy.isProxyClass(type)) return SearchContext.class.isAssignableFrom(type) ? Kind.PROXY : Kind.INFRASTRUCTURE;
+        if (name.contains("$ByteBuddy$") || name.contains("$$")) return Kind.INFRASTRUCTURE;
         for (String prefix : RUNNERS) if (name.startsWith(prefix)) return Kind.RUNNER;
         if (name.startsWith("org.openqa.selenium.support.pagefactory.")) return Kind.PAGE_FACTORY;
         if (name.startsWith("org.openqa.selenium.") && api(type, name)) return Kind.API;
+        if (name.startsWith("com.browserstack.")) return Kind.BROWSERSTACK;
         for (String prefix : INFRASTRUCTURE) if (name.startsWith(prefix)) return Kind.INFRASTRUCTURE;
         ProtectionDomain domain = type.getProtectionDomain();
         return domain != null && domain.getCodeSource() != null && LENS.contains(domain.getCodeSource())

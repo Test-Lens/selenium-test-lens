@@ -19,6 +19,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
@@ -40,6 +41,9 @@ final class CommandTap {
      * driver, so a copy made during one session keeps the tap and has to be observed in the next session as well.
      */
     private static final Map<CommandExecutor, WeakReference<CommandTap>> TAPS = new WeakHashMap<>();
+    private static final String REDIRECTED = "Another tool redirects the calls of this driver object to a different driver,"
+            + " as the BrowserStack SDK does with a driver kept in a static field, so its commands are not sent by the"
+            + " executor of this driver";
     private static final String AUGMENTED = "The driver was created by Selenium's Augmenter, so commands of the driver it was"
             + " created from and of the interfaces it added, such as HasCdp, are not observed";
 
@@ -75,8 +79,9 @@ final class CommandTap {
                         + " so its commands have no common executor";
             } else {
                 synchronized (INSTALLATION) {
-                    CommandExecutor current = remote.getCommandExecutor();
-                    reason = unsupported(current);
+                    CommandExecutor current = executorOf(remote);
+                    // Installing into this driver what the other driver answered would mix two browser sessions.
+                    reason = current != remote.getCommandExecutor() ? REDIRECTED : unsupported(current);
                     if (reason.isEmpty()) {
                         CommandExecutor installed = current;
                         CommandTap tap;
@@ -112,6 +117,20 @@ final class CommandTap {
             }
         }
         return "";
+    }
+
+    /**
+     * The executor this object sends its commands with. The public getter can be redirected to another driver by an
+     * agent, the setter is not public and is not redirected.
+     */
+    private static CommandExecutor executorOf(RemoteWebDriver driver) {
+        try {
+            Field field = RemoteWebDriver.class.getDeclaredField("executor");
+            field.setAccessible(true);
+            return (CommandExecutor) field.get(driver);
+        } catch (ReflectiveOperationException | RuntimeException renamed) {
+            return driver.getCommandExecutor();
+        }
     }
 
     private static void setExecutor(RemoteWebDriver driver, CommandExecutor executor)
@@ -164,7 +183,7 @@ final class CommandTap {
                 tap.recorders.remove(recorder);
                 if (!tap.recorders.isEmpty()) return;
                 try {
-                    if (driver.getCommandExecutor() == installed) setExecutor(driver, tap.original);
+                    if (executorOf(driver) == installed) setExecutor(driver, tap.original);
                 } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
                     // Without a recorder the tap forwards every command unchanged.
                 }
@@ -265,6 +284,10 @@ final class CommandTap {
             } catch (IOException failure) {
                 throw new UncheckedIOException(failure);
             }
+        }
+        // An agent may change what the constructor stored, and the original may be moved to another server later.
+        @Override public java.net.URL getAddressOfRemoteServer() {
+            return original == null ? super.getAddressOfRemoteServer() : original.getAddressOfRemoteServer();
         }
         @Override public Map<String, CommandInfo> getAdditionalCommands() { return original.getAdditionalCommands(); }
     }

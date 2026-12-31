@@ -192,6 +192,7 @@ class CommandReportTest {
         var find = entries.stream().filter(entry -> entry.target().contains("save")).findFirst().orElseThrow();
         assertEquals("PageFactory", find.via());
         assertTrue(find.caller().startsWith("CommandReportTest.theHistoryNames"), find.caller());
+        assertEquals("WebElement.click", entries.stream().filter(entry -> entry.name().equals("clickElement")).findFirst().orElseThrow().api());
         assertEquals("Actions.perform", entries.stream().filter(entry -> entry.name().equals("actions")).findFirst().orElseThrow().api());
         assertTrue(entries.stream().filter(entry -> entry.origin() != io.github.testlens.core.trace.command.CommandOrigin.TEST)
                 .allMatch(entry -> entry.caller().isEmpty() && entry.api().isEmpty()), "only the test has a place in the test");
@@ -200,6 +201,24 @@ class CommandReportTest {
         driver.getTitle();
         assertTrue(without.finishPassed().session().commandHistory().entries().stream()
                 .allMatch(entry -> entry.api().isEmpty() && entry.caller().isEmpty()));
+    }
+
+    @Test
+    void aDriverProxyOfTheProjectIsNotTakenForTheCaller() {
+        org.openqa.selenium.WebDriver wrapped = (org.openqa.selenium.WebDriver) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{org.openqa.selenium.WebDriver.class}, (proxy, method, arguments) -> method.invoke(driver, arguments));
+        TestLens lens = start(CommandHistoryOptions.defaults());
+        CommandCaptureTest.Page page = new CommandCaptureTest.Page();
+        org.openqa.selenium.support.PageFactory.initElements(wrapped, page);
+        page.save.click();
+        wrapped.getTitle();
+        var entries = lens.finishPassed().session().commandHistory().entries();
+        assertEquals(List.of("PageFactory", "PageFactory", ""), entries.stream().map(entry -> entry.via()).toList());
+        assertEquals("WebDriver.getTitle", entries.get(2).api());
+        for (var entry : entries) {
+            assertTrue(entry.caller().startsWith("CommandReportTest.aDriverProxyOfTheProjectIsNotTakenForTheCaller:")
+                    && !entry.caller().contains(" < "), entry.caller());
+        }
     }
 
     @Test

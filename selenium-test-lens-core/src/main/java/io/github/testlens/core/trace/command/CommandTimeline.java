@@ -46,6 +46,11 @@ public final class CommandTimeline {
             return size() > REDACTION_CACHE;
         }
     };
+    private final Map<String, String> codes = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > REDACTION_CACHE;
+        }
+    };
     private CommandCoverage coverage;
     private long sequence;
     private long phaseSequence;
@@ -138,8 +143,8 @@ public final class CommandTimeline {
                     return null;
                 }
                 describe(pending, command);
-                pending.api = text(from.api());
-                pending.caller = text(from.caller());
+                pending.api = code(from.api());
+                pending.caller = code(from.caller());
                 if (scope != null && scope.kind == CommandScopeKind.WAIT) scope.polled(from.path(), pending.target);
                 append(pending);
                 countByOrigin[origin.ordinal()]++;
@@ -383,6 +388,7 @@ public final class CommandTimeline {
                 bytes = 0;
             }
             redacted.clear();
+            codes.clear();
             threadNames.clear();
             action = onClose;
             onClose = null;
@@ -494,6 +500,18 @@ public final class CommandTimeline {
         if (safe == null) safe = "";
         if (safe.length() > MAX_TEXT) safe = safe.substring(0, MAX_TEXT) + "…";
         redacted.put(value, safe);
+        return safe;
+    }
+
+    /** Names of classes and methods. Three of them joined with dots look like a token, so each is redacted alone. */
+    private String code(String names) {
+        if (names == null || names.isEmpty()) return "";
+        String known = codes.get(names);
+        if (known != null) return known;
+        StringBuilder out = new StringBuilder();
+        for (String name : names.split("\\.", -1)) out.append(out.isEmpty() ? "" : ".").append(text(name));
+        String safe = out.length() > MAX_TEXT ? out.substring(0, MAX_TEXT) + "…" : out.toString();
+        codes.put(names, safe);
         return safe;
     }
 
