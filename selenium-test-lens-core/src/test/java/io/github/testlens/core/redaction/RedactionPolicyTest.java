@@ -386,6 +386,21 @@ class RedactionPolicyTest {
     }
 
     @Test
+    void hashesInSelectorFieldsStayAndPersonalDataThereIsNoSecret() {
+        RedactionPolicy policy = RedactionPolicy.defaults();
+        for (String id : List.of("9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d123456789012", "71590960-7012-4345-8789-123456789abc")) {
+            String json = "{\"oldSelector\":\"" + id + "\"}";
+            assertEquals(json, policy.redact(json));
+        }
+        String personal = "{\"newSelector\":\"//a[.='jan@example.com 48600700800']\",\"url\":\"https://example.com/jan@example.com\"}";
+        assertFalse(policy.redact(personal).contains("jan@example.com") || policy.redact(personal).contains("48600700800"));
+        assertFalse(policy.containsSecret(personal));
+        assertTrue(policy.containsSecret("{\"password\":\"x\"}"));
+        assertTrue(policy.containsSecret("see https://user:pw@example.com/"));
+        assertFalse(RedactionPolicy.disabled().containsSecret("{\"password\":\"x\"}"));
+    }
+
+    @Test
     void literalsBehindEscapedQuotesAndCutOffLiteralsAreMasked() {
         RedactionPolicy policy = RedactionPolicy.builder().maskSelectorLiterals(true).build();
         String chrome = policy.redact("no such element: {\"method\":\"xpath\",\"selector\":\"//a[text()=\\\"Jan Canary\\\"]\"} (Session info: chrome=143)");

@@ -1,6 +1,6 @@
 # Generated stable/advanced API compatibility manifest. Do not edit by hand.
-# Types: 322
-# Public callable methods/constructors: 2532
+# Types: 327
+# Public callable methods/constructors: 2558
 # Regenerate: mvn -DskipTests compile; ./scripts/check-public-api.ps1 -Update
 
 MODULE selenium-test-lens-core
@@ -238,6 +238,41 @@ TYPE io.github.testlens.core.logging.export.PlainTextLogExporter
   public java.lang.String export(java.util.List<io.github.testlens.core.logging.UiTestLensLogEntry>)
 TYPE io.github.testlens.core.logging.export.UiTestLensLogExporter
   public abstract java.lang.String export(java.util.List<io.github.testlens.core.logging.UiTestLensLogEntry>)
+TYPE io.github.testlens.core.redaction.PayloadRedaction$Format
+  public static final io.github.testlens.core.redaction.PayloadRedaction$Format JSON
+  public static final io.github.testlens.core.redaction.PayloadRedaction$Format FORM
+  public static final io.github.testlens.core.redaction.PayloadRedaction$Format TEXT
+  public static io.github.testlens.core.redaction.PayloadRedaction$Format[] values()
+  public static io.github.testlens.core.redaction.PayloadRedaction$Format valueOf(java.lang.String)
+TYPE io.github.testlens.core.redaction.PayloadRedaction$Outcome
+  public static final io.github.testlens.core.redaction.PayloadRedaction$Outcome UNCHANGED
+  public static final io.github.testlens.core.redaction.PayloadRedaction$Outcome REDACTED
+  public static final io.github.testlens.core.redaction.PayloadRedaction$Outcome WITHHELD
+  public static io.github.testlens.core.redaction.PayloadRedaction$Outcome[] values()
+  public static io.github.testlens.core.redaction.PayloadRedaction$Outcome valueOf(java.lang.String)
+TYPE io.github.testlens.core.redaction.PayloadRedaction
+  public io.github.testlens.core.redaction.PayloadRedaction$Outcome outcome()
+  public io.github.testlens.core.redaction.PayloadRedaction$Format format()
+  public java.lang.String text()
+  public java.lang.String reason()
+  public boolean withheld()
+  public java.lang.String toString()
+TYPE io.github.testlens.core.redaction.PayloadRedactionRules$Builder
+  public io.github.testlens.core.redaction.PayloadRedactionRules$Builder personalDataDefaults(boolean)
+  public io.github.testlens.core.redaction.PayloadRedactionRules$Builder maskField(java.lang.String...)
+  public io.github.testlens.core.redaction.PayloadRedactionRules$Builder maskJsonPath(java.lang.String...)
+  public io.github.testlens.core.redaction.PayloadRedactionRules$Builder allowField(java.lang.String...)
+  public io.github.testlens.core.redaction.PayloadRedactionRules$Builder allowJsonPath(java.lang.String...)
+  public io.github.testlens.core.redaction.PayloadRedactionRules$Builder allowListOnly(boolean)
+  public io.github.testlens.core.redaction.PayloadRedactionRules$Builder maskValuesMatching(java.util.regex.Pattern)
+  public io.github.testlens.core.redaction.PayloadRedactionRules$Builder maskValuesMatching(java.lang.String)
+  public io.github.testlens.core.redaction.PayloadRedactionRules build()
+TYPE io.github.testlens.core.redaction.PayloadRedactionRules
+  public static io.github.testlens.core.redaction.PayloadRedactionRules defaults()
+  public static io.github.testlens.core.redaction.PayloadRedactionRules$Builder builder()
+  public boolean personalDataDefaults()
+  public boolean allowListOnly()
+  public java.util.List<java.util.regex.Pattern> valuePatterns()
 TYPE io.github.testlens.core.redaction.RedactionPolicy$Builder
   public io.github.testlens.core.redaction.RedactionPolicy$Builder enabled(boolean)
   public io.github.testlens.core.redaction.RedactionPolicy$Builder replacement(java.lang.String)
@@ -282,8 +317,10 @@ TYPE io.github.testlens.core.redaction.RedactionPolicy
   public java.util.List<io.github.testlens.core.redaction.RedactionPolicy$StructuredRedactionFinding> inspectStructuredAgentOutput(java.lang.String, java.util.Set<java.lang.String>, java.util.function.BiPredicate<java.lang.String, java.lang.String>)
   public java.util.List<io.github.testlens.core.redaction.RedactionPolicy$SensitiveContentFinding> inspectGeneratedSource(java.lang.String)
   public java.lang.String redact(java.lang.String)
+  public boolean containsSecret(java.lang.String)
   public java.lang.String redactSelector(java.lang.String)
   public java.lang.String redact(java.lang.String, java.lang.String)
+  public io.github.testlens.core.redaction.PayloadRedaction redactPayload(java.lang.String, java.lang.String, io.github.testlens.core.redaction.PayloadRedactionRules)
   public java.util.Map<java.lang.String, java.lang.String> redactValues(java.util.Map<java.lang.String, java.lang.String>)
   public java.lang.String redactUrl(java.lang.String)
 TYPE io.github.testlens.core.trace.PassedTraceRetention
