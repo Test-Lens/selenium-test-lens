@@ -339,7 +339,7 @@ What the numbers say:
   action has moved on.
 - **A large exported body costs about 85 ms for each 200 KB**: about 40 ms to read and decode it and the rest to
   redact it field by field and write it to the trace. With `exportBodies(false)` only the read remains.
-- **Published text is bounded.** One body contributes at most `maxExportedChars` (64 KiB by default) and a capture
+- **Published text is bounded.** One body contributes at most `maxExportedBodyChars` (65 536 characters by default) and a capture
   at most `maxTotalExportedChars`; the 200 KB bodies above are published cut, and marked as cut.
 - An assertion does not wait for any of this: a read that an observation waits for goes first, and the observation
   gets the content before the copy for artifacts is made.
