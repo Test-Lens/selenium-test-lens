@@ -329,6 +329,7 @@
 "selenium-test-lens-core","io.github.testlens.core.trace.TraceFailureDetails","ADVANCED_API",""
 "selenium-test-lens-selenium","io.github.testlens.selenium.auth.ManagedAuthStateStage","USER_API","docs/advanced/auth-state.md"
 "selenium-test-lens-selenium","io.github.testlens.selenium.locator.UiElementState","USER_API","docs/elements/waiting.md"
+"selenium-test-lens-core","io.github.testlens.core.trace.command.CommandCallSite","ADVANCED_API","docs/observability/command-history.md"
 "selenium-test-lens-core","io.github.testlens.core.trace.command.CommandCaptureMode","USER_API","docs/observability/command-history.md"
 "selenium-test-lens-core","io.github.testlens.core.trace.command.CommandHistoryOptions","USER_API","docs/observability/command-history.md"
 "selenium-test-lens-core","io.github.testlens.core.trace.command.CommandHistoryOptions$Builder","USER_API","docs/observability/command-history.md"

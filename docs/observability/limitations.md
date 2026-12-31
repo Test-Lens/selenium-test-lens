@@ -1,6 +1,6 @@
-# Observability limitations (0.7.2)
+# Observability limitations (0.8.0)
 
-Test Lens reports what it observed and says where its observation ends. This page lists the limits of 0.7.2 so that a
+Test Lens reports what it observed and says where its observation ends. This page lists the limits of 0.8.0 so that a
 report is not read as saying more than it does.
 
 ## What is observed

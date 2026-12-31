@@ -3,19 +3,19 @@
 For BiDi network capture, stock Chrome/ChromeDriver 157.0.8103.78 on Windows passed the complete nine-version local/Grid matrix and both 50-redirect probes. Release CI verifies the same Linux-built frozen JAR on Windows; Linux stock 157/158 network integrity remains uncertified. No custom mapper is required; follow the [exact browser/transport boundary](../selenium-compatibility.md). It requires no Lens API or test-source change.
 
 
-Use Test Lens 0.7.2 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.1-to-0.7.2.md).
+Use Test Lens 0.8.0 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.2-to-0.8.0.md).
 
 The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `TestLens`, and session for every physical TestNG test-method invocation. Release 0.4.0 also offers explicit class-scoped driver reuse while retaining a separate Test Lens session and report for every invocation. Adding the dependency alone does not register a listener.
 
 `TestLensTestNgContext.current().lens().expectPage()` polls URL or title in the active window of that physical invocation. Assertion polling stays within the session and does not become a TestNG retry or a recovery retry; popup selection remains an explicit Selenium/Lens context operation.
 
-## Installation
+0.7.2 to 0.8.0 Installation
 
 ```xml
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-testng</artifactId>
-    <version>0.7.2</version>
+    <version>0.8.0</version>
     <scope>test</scope>
 </dependency>
 ```
@@ -23,10 +23,10 @@ The optional `selenium-test-lens-testng` module defaults to one `WebDriver`, `Te
 Declare Selenium separately at the version selected by the test project. TestNG is a dependency of this adapter only; core, overlay, the main runtime, React, and the JUnit 5 adapter do not depend on it.
 
 Gradle Kotlin DSL uses
-`testImplementation("io.github.test-lens:selenium-test-lens-testng:0.7.2")`;
+`testImplementation("io.github.test-lens:selenium-test-lens-testng:0.8.0")`;
 Groovy DSL uses
-`testImplementation 'io.github.test-lens:selenium-test-lens-testng:0.7.2'`.
-These coordinates target release 0.7.2.
+`testImplementation 'io.github.test-lens:selenium-test-lens-testng:0.8.0'`.
+These coordinates target release 0.8.0.
 
 If your project creates its own driver and `TestLens` in `@BeforeMethod`, use [TestNG without the adapter](testng-manual.md) instead.
 
@@ -34,7 +34,7 @@ If your project creates its own driver and `TestLens` in `@BeforeMethod`, use [T
     This adapter remains supported for TestNG runtime lifecycle integration. The current complete Test Engineering
     Studio workflow generates, compiles, and executes JUnit 5 tests; TestNG execution is outside that Studio workflow.
 
-## Factory and listener
+0.7.2 to 0.8.0 Factory and listener
 
 Factories need an accessible public no-argument constructor. `PER_METHOD` constructs one for every physical invocation; `PER_CLASS` constructs one lazily for each concrete TestNG class instance and `XmlTest` context.
 
@@ -124,7 +124,7 @@ public void onAfterClass(ITestClass testClass)
 public void onFinish(ISuite suite)
 ```
 
-## Driver scope
+0.7.2 to 0.8.0 Driver scope
 
 `PER_METHOD` is the default and preserves the established adapter contract exactly: the factory, driver, Lens, and session are created for the physical `@Test` invocation, `current()` is available in the test body, and finalization plus `quit()` happen after that test callback. It does not extend the managed context into user configuration hooks.
 
@@ -186,7 +186,7 @@ Every DataProvider row and every RetryAnalyzer attempt attaches a fresh `TestLen
 
 Class-scoped reuse does not navigate, refresh, clear cookies/storage, close windows, or reset authentication between methods. Test code remains responsible for application-state isolation and must declare TestNG dependencies/priorities if a demonstration intentionally relies on order. Do not call `quit()` in `AfterMethod` or `AfterClass`; the adapter owns the managed driver. A definitively lost session is not silently replaced with a different browser.
 
-## Outcome and ownership contract
+0.7.2 to 0.8.0 Outcome and ownership contract
 
 The listener maps `SUCCESS` to `finishPassed()`, `FAILURE` and `SUCCESS_PERCENTAGE_FAILURE` to `finishFailed(originalThrowable)`, and `SKIP`/`SkipException` to `finishSkipped(reason)`. It finalizes reports before calling `driver.quit()` and then removes the `ITestResult` state. If the test already finalized its Lens, the first terminal outcome and the exactly-once report pipeline are reused; the callback does not create a second terminal event or bundle. Do not call `quit()` again from `@AfterMethod`.
 
@@ -198,7 +198,7 @@ For `FAILURE` and `SUCCESS_PERCENTAGE_FAILURE`, the listener completes the failu
 
 Disabled tests, configuration methods, dependency-skipped methods, and tests blocked by a failed `@BeforeMethod` do not create a driver or empty session. Calling `TestLensTestNgContext.current()` outside a managed test method throws `IllegalStateException`.
 
-## DataProvider, retry, and parallel execution
+0.7.2 to 0.8.0 DataProvider, retry, and parallel execution
 
 In `PER_METHOD`, state is stored on the physical `ITestResult`; parallel methods and parallel DataProviders cannot see one another's resources. Every RetryAnalyzer attempt gets its own factory, driver, Lens, session ID, scenario scope, report directory, and status. In `PER_CLASS`, the driver owner is separate from the callback-local invocation binding: retries and sequential DataProvider rows reuse the healthy driver but never reuse terminal Lens state. One `SuiteStateManager` remains stored on the owning `ISuite` and is cleared at suite end. See [Managed Test State & Resources](../features/managed-test-state.md).
 
@@ -216,7 +216,7 @@ The adapter still owns the one class-scoped driver and creates a fresh Lens/sess
 
 The default name contains the class, method, public TestNG invocation counter, and an opaque per-attempt token. It deliberately excludes DataProvider values. A custom `sessionName(ITestResult)` may return a different name, but should not include credentials or other parameter secrets.
 
-### Attempts in reports (0.7.1)
+0.7.2 to 0.8.0# Attempts in reports (0.7.1)
 
 The listener labels every session with the test it belongs to and the number of the attempt. A session is a further
 attempt only when TestNG reported the previous execution of the method as retried, which is what a `RetryAnalyzer`
@@ -235,7 +235,7 @@ the attempt is reported as `FAILED`.
 The session report shows the attempt in its header, and a suite report groups the sessions as **Test → Attempt**.
 Screenshots and other artifacts carry the same test and attempt in the report manifest.
 
-### Lifecycle phases in reports (0.8.0)
+0.7.2 to 0.8.0# Lifecycle phases in reports (0.8.0)
 
 The listener measures the lifecycle of a test, and the report lists it under **Time** with the commands of each phase.
 
@@ -250,7 +250,7 @@ The listener measures the lifecycle of a test, and the report lists it under **T
 A shared method is listed in every test, and its time is not added to the time of the test. `@BeforeSuite`,
 `@BeforeTest`, `@AfterClass` and later methods, and the end of the driver are not in the report.
 
-## Recovery-retry policy
+0.7.2 to 0.8.0 Recovery-retry policy
 
 Return configured `TestLensOptions` from the factory. A policy violation from an otherwise successful method is written into the completed reports, then the listener explicitly changes its `ITestResult` to `FAILURE` and installs the `RetryPolicyViolationException` as throwable. Driver quit still happens exactly once; later cleanup errors are suppressed. `IRetryAnalyzer` attempts remain independent sessions rather than one aggregated summary.
 
@@ -258,7 +258,7 @@ Lens-owned network capture is stopped by every invocation finalizer. A later `PE
 
 Keep Selenium modules aligned with one version/BOM and consult the [Lens release-specific compatibility matrix](../selenium-compatibility.md). On Grid, enable BiDi in the factory and verify the returned WebSocket endpoint is reachable. A successful connection is only the first check: verify a known response and capture state before relying on assertions. The 0.5.2 compatibility fix preserves application listeners and fails assertions after a capture failure; it is not present in the published 0.5.1 JAR.
 
-## Local 0.4.0 validation
+0.7.2 to 0.8.0 Local 0.4.0 validation
 
 Install the current reactor without publishing it, then point the consumer at the snapshot and verify resolution:
 

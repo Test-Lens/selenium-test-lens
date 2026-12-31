@@ -29,6 +29,7 @@ it is not needed for the history.
 | Name and category | The protocol command, such as `findElement`, and its kind: `NAVIGATION`, `FIND`, `ACTION`, `READ`, `SCRIPT`, `CONTEXT`, `COOKIE`, `ALERT`, `CAPTURE`, `SESSION`, `EVENT`, `OTHER`. |
 | Origin | `TEST` for commands of the test, `LENS_OPERATION` for commands of a Lens call the test made, `LENS_DIAGNOSTIC` for HUD, page health probes and failure evidence, `BROWSER` for an event. |
 | Target and detail | The locator that found the element, and safe parameters. See [Redaction](#redaction). |
+| API and caller | Since 0.8.0, for commands of the test: the call, such as `WebElement.click`, `PageFactory` or `BrowserStack SDK` when one of them sent the command, and up to four places in the code of the test, the innermost first: `LoginPage.signIn:42 < LoginTest.customer:18`. |
 | Time | Start, offset from the start of the session, and duration measured with the monotonic clock. An event has the time the browser reported, corrected by the estimated difference of the clocks. |
 | Outcome | Success, or the W3C error code or exception type. A command that was still running at the end is `UNFINISHED`. |
 | Scope | The innermost step, operation, stage or lifecycle phase that was open **on the same thread**. Empty when none was. |
@@ -36,21 +37,42 @@ it is not needed for the history.
 A command is recorded once, also when it passes through the observing facade, a Selenium decorator and a Lens
 operation. A command of a thread that has no open step stays without a step. Lens does not assign it by time.
 
+### Waits of Selenium
+
+The commands that `WebDriverWait` and `FluentWait` send from one place of the test form a wait: one entry with its number of
+polls and the time from its first command to its last answer. The sleep after the last poll is not included, because no
+command marks its end. Selenium does not tell whether the condition was met, so the entry says **Ended**, and an exception
+of the wait appears at the step it left. When a loop waits several times at the same place without another command in
+between, those waits are one entry without a number of polls.
+
 ## In the report
 
 - Each step and operation has a collapsed **WebDriver commands** section with everything it sent, including polls and
   element reads.
 - Native actions, such as a click on a raw `WebElement`, appear in the test flow as **Selenium** entries. Reads and
-  polls do not, so the flow stays a description of the test.
+  lookups do not, so the flow stays a description of the test. The flow says how many commands ran outside every step.
+- A wait of Selenium is a collapsed **Wait** entry that opens to its polls.
 - **WebDriver commands**, a section of the page, is the chronological axis of the whole session, with filters for the
-  test, Lens operations, Lens diagnostics, browser events, commands outside steps and errors.
+  test, Lens operations, Lens diagnostics, browser events, polls, commands outside steps and errors, and with a search.
+  Four or more commands in a row of the same wait or operation are one line that opens.
 - **Time** shows the total, the fixtures before and after the test, the test body, and the time spent in commands.
 - A notice says when the history is not complete and why.
 
-`trace.json` has the same data under `commandHistory`. The page shows at most
-`TraceHtmlExportOptions.maxCommandRows` rows (5000 by default, shared by the sessions of a suite report), keeps the
-first and the last ones and says how many it left out; the JSON has all retained
-entries. `TraceJsonExportOptions.includeCommandHistory(false)` leaves them out of the JSON.
+The page contains each command once, as text, and builds lists and tables when they are opened. Without JavaScript the
+text is readable as it is. The page holds at most `TraceHtmlExportOptions.maxCommandRows` commands (20,000 by default,
+shared by the sessions of a suite report), keeps the first and the last ones and says how many it left out. The test
+flow shows at most 1000 native actions and waits and says how many more there are.
+
+`trace.json` has the same data under `commandHistory`, with all retained entries. Repeated values are stored once:
+
+| Field | Content |
+| --- | --- |
+| `startedAt` | Start of the session. The `offsetMicros` of scopes and entries count from here. |
+| `scopes`, `callers` | Lists. `scope` and `caller` of an entry are positions in them, starting at 0. |
+| `threads`, `categories` | Objects: the name of each thread id, and the category of each command name. |
+| `entries` | The commands. An empty value is left out, and so is `outcome` when the command succeeded. |
+
+ `TraceJsonExportOptions.includeCommandHistory(false)` leaves them out of the JSON.
 
 ## Selenium API coverage
 
@@ -104,6 +126,7 @@ TestLensOptions.builder()
                 .captureMode(CommandCaptureMode.SESSION)
                 .maxEntries(20_000)
                 .maxBytes(16L * 1024 * 1024)
+                .callSites(true)
                 .passedSessionRetention(PassedTraceRetention.RETAIN_TRACE)
                 .build())
         .build();
@@ -115,6 +138,7 @@ TestLensOptions.builder()
 | `passedSessionRetention` | `RETAIN_TRACE` | `testLens.commandRetention` / `TEST_LENS_COMMAND_RETENTION`: `full`, `summary` | `summary` drops the entries of a passed session. Totals, steps and phases stay. |
 | `maxEntries` | 20,000 | – | The oldest entries are dropped first. |
 | `maxBytes` | 16 MiB | – | Estimated memory of the entries. |
+| `callSites` | `true` | – | Reads the API call, the caller and the waits from the call stack. Without it the polls of Selenium waits are single commands. |
 
 Java options win over the property, and the property over the environment. Setting `commandHistory(...)` in Java
 replaces both properties. `ObservabilityMode.FAST` does not shorten the history: it saves the live HUD and highlights,
@@ -129,9 +153,21 @@ show the same numbers. The totals in `CommandHistory.timing()` include dropped e
 The history never stores typed text, script source or arguments, cookie names or values, prompt text, uploaded files or
 returned values. For a script it stores the number of arguments and, for an instruction to a cloud
 provider, the fixed prefix; for a result only its kind. A URL is stored without user info and with sensitive parameters
-masked. The WebDriver session id is not part of the history; the content of a `data:` URL is not stored. Locators and URLs pass the same `RedactionPolicy` as
-every other text of the trace. A locator or URL that contains a value which the policy does not recognize as sensitive
-is stored as it is.
+masked. The WebDriver session id is not part of the history; the content of a `data:` URL is not stored. Locators and URLs pass the `RedactionPolicy` of the trace.
+
+Tests often select elements by the data they look for. In every selector, also in messages of exceptions, the policy
+therefore removes e-mail addresses and numbers with nine or more digits, with or without spaces and hyphens between
+them. It removes e-mail addresses from URLs as well. **It cannot recognize a name or a short customer number.** When tests select by
+such data, remove all quoted literals and link texts:
+
+```java
+TestLensOptions.builder()
+        .redactionPolicy(RedactionPolicy.builder().maskSelectorLiterals(true).build())
+        .build();
+```
+
+`//td[text()='Jan Kowalski']` is then stored as `//td[text()='[REDACTED]']`. The names of test classes and methods in
+`caller` are kept.
 
 ## Compatibility
 
@@ -141,10 +177,14 @@ has no fallback. The original executor is put back when the session ends, also w
 
 - `driver.getCommandExecutor()` therefore returns another object during a session. It is still an
   `HttpCommandExecutor` when the original was one, with the same client and address. A cast to `DriverCommandExecutor`,
-  `TracedCommandExecutor` or a browser-specific class fails; use `FACADE` or `OFF` if test code needs that cast.
-- An executor that another tool installed before or after Lens stays in place and still sees every command. This is
-  how cloud SDKs intercept commands. The BrowserStack SDK itself was not available for the tests of this change; they use a
-  foreign executor below and above Lens.
+  `TracedCommandExecutor` or a browser-specific class fails; use `FACADE` or `OFF` if test code needs that cast. Commands that code
+  sends through the returned executor are recorded.
+- When an agent redirects the methods of the driver object to another driver, Lens does not install anything and the
+  report states it. The BrowserStack SDK does this with a driver in a static field. Attach Lens to a driver that the test creates in
+  its own thread.
+- An executor that another tool installed before or after Lens stays in place and still sees every command. The
+  BrowserStack SDK changes Selenium above and below this point. Tests repeat its changes; no run on BrowserStack was made. See the
+  [qualification scenario](../maintainers/browserstack-qualification-0.8.0.md).
 - A Selenium Grid needs no configuration. The recorded duration includes the network to the Grid.
 - Parallel tests have a driver and a session each and do not share a history. Two sessions on one driver each record
   every command.

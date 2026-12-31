@@ -3,13 +3,13 @@
 For BiDi network capture, stock Chrome/ChromeDriver 157.0.8103.78 on Windows passed the complete nine-version local/Grid matrix and both 50-redirect probes. Release CI verifies the same Linux-built frozen JAR on Windows; Linux stock 157/158 network integrity remains uncertified. No custom mapper is required; follow the [exact browser/transport boundary](../selenium-compatibility.md). It requires no Lens API or test-source change.
 
 
-Use Test Lens 0.7.2 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.1-to-0.7.2.md).
+Use Test Lens 0.8.0 runtime and adapter versions together; see [upgrade instructions](../migrating-0.7.2-to-0.8.0.md).
 
 The `selenium-test-lens-junit5` module is the recommended JUnit Jupiter integration. It creates one `WebDriver`, `TestLens`, and trace session for every test invocation, injects the driver and Lens into the test method, finalizes diagnostics, and only then closes the driver.
 
 Inside a test, `lens.expectPage()` polls URL or title on that invocation's active window. These checks use the normal Lens assertion events and results; they are neither JUnit retries nor recovery retries. Explicitly switch a popup before asserting its URL or title.
 
-## Install
+0.7.2 to 0.8.0 Install
 
 Add the extension in test scope and keep Selenium explicit at the version managed by your project:
 
@@ -17,7 +17,7 @@ Add the extension in test scope and keep Selenium explicit at the version manage
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-junit5</artifactId>
-    <version>0.7.2</version>
+    <version>0.8.0</version>
     <scope>test</scope>
 </dependency>
 
@@ -35,7 +35,7 @@ Gradle users can use Kotlin DSL:
 
 ```kotlin
 dependencies {
-    testImplementation("io.github.test-lens:selenium-test-lens-junit5:0.7.2")
+    testImplementation("io.github.test-lens:selenium-test-lens-junit5:0.8.0")
 }
 ```
 
@@ -43,11 +43,11 @@ or Groovy DSL:
 
 ```groovy
 dependencies {
-    testImplementation 'io.github.test-lens:selenium-test-lens-junit5:0.7.2'
+    testImplementation 'io.github.test-lens:selenium-test-lens-junit5:0.8.0'
 }
 ```
 
-## Register and inject
+0.7.2 to 0.8.0 Register and inject
 
 <!-- API SIGNATURES: io.github.testlens.junit5.TestLensExtension -->
 ```java
@@ -105,7 +105,7 @@ unchanged for `UNSET`; a configured mode fails before `Supplier.get()` instead o
 
 The extension does not upload reports. If a test deliberately finalizes and uploads before returning, the extension safely reuses that terminal result and performs its normal single driver cleanup. For centralized upload of every outcome, add an ordered project-owned extension around the explicit [report uploader](../observability/report-upload.md); do not place credentials in test names or Lens metadata.
 
-## Configure Lens and names
+0.7.2 to 0.8.0 Configure Lens and names
 
 ```java
 @RegisterExtension
@@ -120,7 +120,7 @@ final TestLensExtension testLens = TestLensExtension.builder(ChromeDriver::new)
 
 Without `sessionName(...)`, the default combines the test class, invocation display name, and a short identifier derived from JUnit's unique context ID. State isolation does not depend on that name: the extension stores invocation state under the complete unique ID.
 
-## Outcome and cleanup mapping
+0.7.2 to 0.8.0 Outcome and cleanup mapping
 
 | JUnit invocation outcome | Lens finalizer | Trace status |
 | --- | --- | --- |
@@ -132,13 +132,13 @@ An empty aborted message receives a safe fallback. Diagnostics returned by Lens 
 
 If setup fails after driver creation, the extension closes that driver and rethrows the original setup failure; a concurrent quit failure is suppressed on it. A null driver from the factory fails setup with a clear message. `@Disabled` tests do not execute `beforeEach`, so they create neither a driver nor an empty Lens session.
 
-## Parameterized, repeated, nested, and parallel tests
+0.7.2 to 0.8.0 Parameterized, repeated, nested, and parallel tests
 
 Each `@ParameterizedTest` value and each `@RepeatedTest` repetition receives a different driver, Lens, session ID, scenario state, resource manager, and report directory. Nested tests are isolated the same way. The same extension object can serve concurrent invocations because current state is never kept in extension fields, a global singleton, or a `ThreadLocal`; it resides in `ExtensionContext.Store` under `context.getUniqueId()`. Scenario resources are cleaned during Lens finalization before the owned driver is quit. See [Managed Test State & Resources](../features/managed-test-state.md).
 
 Your driver factory and application test data must still be parallel-safe. Do not share a driver returned by the factory across invocations.
 
-### Attempts in reports (0.7.1)
+0.7.2 to 0.8.0# Attempts in reports (0.7.1)
 
 The extension labels every session with the test it belongs to and the number of the attempt. The test is identified
 by the class, the method and, for a parameterized or repeated test, the invocation index; display names and parameter
@@ -146,7 +146,7 @@ values are not used. When the same test is executed again in the JVM, for exampl
 the second session is attempt 2. The session report shows the attempt in its header, and a suite report groups the
 sessions as **Test → Attempt**. Screenshots and other artifacts carry the same test and attempt in the report manifest.
 
-### Lifecycle phases in reports (0.8.0)
+0.7.2 to 0.8.0# Lifecycle phases in reports (0.8.0)
 
 The extension measures the lifecycle of a test, and the report lists it under **Time** with the commands of each phase:
 
@@ -161,7 +161,7 @@ several tests*, and its time is not added to the time of the test. JUnit offers 
 registered with `@ExtendWith` or in a `static` field, not to one in an instance field. `@AfterAll` and the end of the
 driver come after the report was written and are not in it.
 
-## Recovery-retry policy
+0.7.2 to 0.8.0 Recovery-retry policy
 
 Pass the policy through `lensOptions(...)`. If `finishPassed()` raises `RetryPolicyViolationException`, the extension fails that invocation after JSON/HTML and the optional failure screenshot are produced, then quits the driver. A quit failure is suppressed on the policy violation, and the session is not finalized a second time. Parameterized and repeated invocations each evaluate their own session summary.
 

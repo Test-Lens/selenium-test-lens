@@ -1,6 +1,6 @@
 # WebDriver command history architecture
 
-Status: implemented for 0.8.0, not released. User documentation: [WebDriver command history](../observability/command-history.md).
+Status: implemented for 0.8.0. User documentation: [WebDriver command history](../observability/command-history.md).
 
 ## Audit of 0.7.2
 
@@ -48,6 +48,7 @@ test code ─┬─ raw driver, PageFactory, WebDriverWait, Actions ─┐
 | Part | Module | Task |
 | --- | --- | --- |
 | `CommandTap` | selenium | Installs and removes the forwarding executor. |
+| `CallSites` | selenium | Reads the API call, the calling code and the waits from the call stack. |
 | `ProtocolCommands` | selenium | Describes a command from an allow-list of its parameters. |
 | `FacadeCommands` | selenium | Records facade calls when the executor cannot be observed. |
 | `CommandTimeline` | core | Attribution, limits, totals, losses. |
@@ -83,73 +84,90 @@ start and stop times. Test Lens follows it with set-up, test and tear-down phase
 in each test without being added to its time, and one session per attempt. Allure records what the test declares; Lens
 adds the commands and events that it observes. Lens does not turn commands into steps.
 
+### Call sites and waits
+
+The recorder walks the stack once for each command of the test. It skips Selenium, proxies of drivers and elements, overrides
+of `execute` in drivers of the project, and Lens itself, which it recognizes by its code source and not by its package.
+Places are cached, so names are built once for each place. A command below `FluentWait.until` belongs to the wait at the
+place where the test called it. Two waits are different when their places differ or when another command ran between them.
+
+### Page
+
+The page stores commands as tab-separated text, with tables for scopes, callers and threads. A script builds a list or
+the table when a reader opens it, with `textContent` only and in parts of 1000 rows. Without the script the text is visible.
+
 ## Consequences to know
 
 - `getCommandExecutor()` returns another type during a session. This is the only visible change for test code.
 - FAST reports of passed tests are larger, because FAST no longer drops data.
 - The history needs memory for each open session, at most `maxBytes`.
+- The public getter of the executor can be redirected by an agent while the protected setter is not. The tap therefore
+  reads the field of the driver and does not install itself when both answers differ.
 
 ## Verification
 
 | Subject | Evidence |
 | --- | --- |
-| Each command once, from every API | `CommandCaptureTest`, and `CommandHistoryIT` against a counter in the driver, Chrome |
+| Each command once, from every API | `CommandCaptureTest`; `CommandHistoryIT` and `MixedSeleniumJourneyIT` against a counter in the driver |
+| Classic Selenium, PageFactory, waits, Actions, Shadow DOM and Lens in one test, and what the report shows of it | `MixedSeleniumJourneyIT`, in FAST and DEFAULT |
 | No additional command, same results and exceptions | `CommandCaptureTest` compares the wire with capture on and off |
+| Attach and start repeatedly, retry, commands after the session, usual casts, parallel sessions | `CommandTapCompatibilityTest` |
 | Selenium Grid | `CommandHistoryIT` against Selenium Grid 4.53.0 on the same machine, with and without BiDi |
-| Decorators and proxies | `CommandCaptureTest`, `CommandHistoryIT` |
-| Parallel tests | `CommandTimelineTest`, `CommandReportTest`, `CommandHistoryIT` with three browsers |
-| Redaction | `CommandCaptureTest`, `CommandTimelineTest` with canary values in JSON and HTML |
+| Decorators and proxies | `CommandCaptureTest`, `CommandReportTest`, `CommandHistoryIT` |
+| Redaction | `RedactionPolicyTest`, `CommandCaptureTest`, `CommandTimelineTest` with canary values in JSON and HTML |
 | Lifecycle | `LifecyclePhasesTest` for JUnit 5 and TestNG |
-| Firefox | `CommandHistoryIT` (without its Grid tests) and `NativeSeleniumObservationIT` |
-| Selenium 4.55.0 | `CommandCaptureTest` and `CommandReportTest`, compiled against 4.39.0 and run with 4.55.0; no browser run |
-| BrowserStack SDK | **Not run.** The SDK and an account were not available. Foreign executors below and above the tap stand in for it. |
+| Selenium versions | The unit tests, compiled against 4.39.0, run with ten versions up to 4.55.0. See the [release record](production-release-0.8.0.md) |
+| BrowserStack SDK | **Not run.** See the [qualification scenario](browserstack-qualification-0.8.0.md) for what was simulated |
 
 Selenium 4.55.0 no longer has `NeedsLocalLogs` or `Response.getStatus()`, and closes an executor that is `Closeable`.
 The tap does not use the first two and forwards `close`.
 
 ## Measurements
 
-Before is 0.7.2, after is this change with the default options. Both ran in turn on the same Windows 11 machine with
+Before is 0.7.2, after is 0.8.0 with the default options. Both ran in turn on the same Windows 11 machine with
 Java 17, Selenium 4.39.0 and headless Chrome 159. The numbers are medians and describe this machine only.
 
-### Cost of a command
+### Size of a session
 
-A remote end that answers at once, 4000 native commands in a session without steps, three runs of 15 rounds for each
-version:
+Native commands without steps and a remote end that answers at once, so the whole time is time of the client. A command of a
+real browser takes milliseconds.
 
-| | Before | After |
-| --- | --- | --- |
-| Time per command, whole client | 3.4 to 4.2 µs | 3.6 to 4.8 µs |
-| Finish, including both exports | 8 ms | 63 to 73 ms |
-| Heap held by the open session | 5 KiB | 430 KiB |
-| `trace.json` | 6 KiB | 977 KiB |
-| `report.html` | 77 KiB | 2.4 MiB |
+| Commands | WebDriver commands sent | Test, ms | Finish with both exports, ms | Heap of the open session, KiB | `trace.json`, KiB | `report.html`, KiB |
+| --- | --- | --- | --- | --- | --- | --- |
+| 100 | 100 → 100 | 0.4 → 1.8 | 7 → 11 | 5 → 27 | 6 → 26 | 77 → 122 |
+| 1000 | 1000 → 1000 | 7 → 14 | 6 → 20 | 5 → 133 | 6 → 200 | 77 → 354 |
+| 4000 | 4000 → 4000 | 12 → 46 | 5 → 43 | 5 → 472 | 6 → 780 | 77 → 1134 |
+| 20,000 | 20,000 → 20,000 | 67 → 242 | 10 → 127 | 5 → 2290 | 6 → 3906 | 77 → 2589 |
 
-The difference per command is not larger than the spread between runs of one version. The cost is in the export and in
-the size of the files. A command takes about 110 bytes of heap and 250 bytes of JSON.
+Eight parallel sessions with 1000 commands each took 18 ms before and 49 ms after. Recording costs about 9 µs for a
+command, most of it for the call stack; `callSites(false)` saves that part.
+
+### Opening the report
+
+Headless Chrome, median of seven loads of the file, until the load event, and from opening the command axis to the second
+frame:
+
+| Commands | Load, ms | Open the axis, ms | Elements in the page |
+| --- | --- | --- | --- |
+| 0.7.2, 4000 (none shown) | 19 | – | 419 |
+| 100 | 25 | 25 | 2092 |
+| 1000 | 69 | 142 | 16,492 |
+| 4000 | 159 | 107 | 26,995 |
+| 20,000 | 204 | 151 | 26,997 |
+
+A first version of the page during development had a table row for each command: 2451 KiB, 270 ms to load and 266 ms to
+open the axis with 4000 commands.
 
 ### Browser workload
 
-`RuntimeWorkloadPerformanceIT`, two runs of three repetitions for each version:
+`RuntimeWorkloadPerformanceIT` with an earlier build of this change, two runs of three repetitions for each version.
+The sizes are now smaller; the number of commands is the result that matters:
 
-| Profile, passed test | Commands sent | Finish, ms | `report.html`, KiB | `trace.json`, KiB |
-| --- | --- | --- | --- | --- |
-| FAST | 87 → 87 | 7 → 17 | 73 → 385 | 5 → 133 |
-| DEFAULT | 176 → 176 | 29 → 27 | 384 → 500 | 129 → 189 |
-| DEBUG | 190 → 190 | 30 → 32 | 384 → 506 | 129 → 193 |
-
-FAST grows most because it used to drop the events of a passed test.
-
-Native Selenium actions with `observeDriver()`, two runs of ten repetitions for each version:
-
-| Profile | Before, ms | After, ms |
+| Profile, passed test | Commands sent | Finish, ms |
 | --- | --- | --- |
-| Selenium without Lens | 182 | 170 |
-| Observed, FAST | 194 | 213 |
-| Observed, DEFAULT | 652 | 603 |
-| Observed, DEBUG | 724 | 752 |
-
-The first row runs the same code in both versions and shows the noise. No difference in the table is clearly larger.
+| FAST | 87 → 87 | 7 → 17 |
+| DEFAULT | 176 → 176 | 29 → 27 |
+| DEBUG | 190 → 190 | 30 → 32 |
 
 With a controlled failure the number of commands varies by the number of polls that fit in the assertion timeout, in
 both versions. The last HUD clean-up runs after the report was written, so a report never contains it.

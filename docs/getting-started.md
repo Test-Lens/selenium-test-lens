@@ -10,24 +10,24 @@ Test Lens for Selenium works with the `WebDriver` your test framework already us
 
 This guide shows the shortest path from the Maven dependency to a working Lens session.
 
-## Requirements
+0.7.2 to 0.8.0 Requirements
 
 - Java 17 or newer
 - Maven 3.x or Gradle
 - A Selenium `WebDriver` created by your test project
 
-This guide targets **Test Lens 0.7.2**. When upgrading, see [Migrating from 0.7.1 to 0.7.2](migrating-0.7.1-to-0.7.2.md) and [What's new in 0.7.2](whats-new-0.7.2.md). The [Automatic Page Health Guard](features/page-health-guard.md) is enabled by default: when a page never loaded, Lens operations fail early with `PageHealthException` instead of an element timeout.
+This guide targets **Test Lens 0.8.0**. When upgrading, see [Migrating from 0.7.2 to 0.8.0](migrating-0.7.2-to-0.8.0.md) and [What's new in 0.8.0](whats-new-0.8.0.md). The [Automatic Page Health Guard](features/page-health-guard.md) is enabled by default: when a page never loaded, Lens operations fail early with `PageHealthException` instead of an element timeout.
 
 Since 0.5.2, Lens handles the BiDi binary changes introduced after Selenium 4.39.0. Consult the [compatibility matrix and browser limits](selenium-compatibility.md), and keep all Selenium modules on one version, preferably through `selenium-bom`. The minimum tested BiDi baseline remains 4.39.0; these results do not retroactively certify the 0.5.1 JAR.
 
-For Test Lens 0.7.2, Selenium **4.55.0** is the newest verified stable runtime (same-JAR matrix, see [Selenium compatibility](selenium-compatibility.md)); retain the verified 4.39.0 baseline when that meets the application's needs. BrowserStack still requires separate provider validation.
+For Test Lens 0.8.0, Selenium **4.55.0** is the newest verified stable runtime (same-JAR matrix, see [Selenium compatibility](selenium-compatibility.md)); retain the verified 4.39.0 baseline when that meets the application's needs. BrowserStack still requires separate provider validation.
 
 Looking to assess selectors across an existing project? The 0.4.0 source includes browser-free Selector Audit,
 stability-policy, Find Similar, and read-only Lab foundations. They are not yet exposed by a supported public 0.4.x
 launcher or published selector artifact; see [Selector Intelligence](features/selector-intelligence.md) for the
 implemented capability and availability boundary.
 
-## Installation
+0.7.2 to 0.8.0 Installation
 
 Add the main Test Lens for Selenium runtime to your Maven project:
 
@@ -35,7 +35,7 @@ Add the main Test Lens for Selenium runtime to your Maven project:
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens</artifactId>
-    <version>0.7.2</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -45,7 +45,7 @@ The same version can be used by Gradle.
 
     ```kotlin
     dependencies {
-        testImplementation("io.github.test-lens:selenium-test-lens:0.7.2")
+        testImplementation("io.github.test-lens:selenium-test-lens:0.8.0")
     }
     ```
 
@@ -53,7 +53,7 @@ The same version can be used by Gradle.
 
     ```groovy
     dependencies {
-        testImplementation 'io.github.test-lens:selenium-test-lens:0.7.2'
+        testImplementation 'io.github.test-lens:selenium-test-lens:0.8.0'
     }
     ```
 
@@ -77,7 +77,7 @@ Add the optional JUnit 5 integration as a test dependency. It brings the lifecyc
 <dependency>
     <groupId>io.github.test-lens</groupId>
     <artifactId>selenium-test-lens-junit5</artifactId>
-    <version>0.7.2</version>
+    <version>0.8.0</version>
     <scope>test</scope>
 </dependency>
 ```
@@ -86,7 +86,7 @@ See [JUnit 5 integration](integrations/junit5.md) for `@RegisterExtension` and p
 
 For TestNG, add `selenium-test-lens-testng` with test scope and register both `@Listeners(TestLensTestNgListener.class)` and `@TestLensTestNg(factory = YourFactory.class)`. The listener exposes the current driver, Lens, and session through `TestLensTestNgContext.current()` and owns driver shutdown. See [TestNG integration](integrations/testng.md).
 
-## Your first Lens session
+0.7.2 to 0.8.0 Your first Lens session
 
 Attach Lens after your project creates its driver. Start a session before using Lens operations, then finalize it with the test outcome.
 
@@ -120,7 +120,7 @@ Common form operations remain on the lazy locator abstraction: use `check()`/`un
 
 The main facade also exposes lazy semantic factories: `getByLabel`, `getByPlaceholder`, `getByAltText`, and named `getByRole`. Named roles and labels use the accessible name computed by WebDriver, so native labels, `aria-labelledby`, multiple references, and descendant image alt text follow the browser implementation rather than a partial `aria-label || text` approximation.
 
-## Observe ordinary Selenium calls
+0.7.2 to 0.8.0 Observe ordinary Selenium calls
 
 Release 0.4.0 can observe ordinary Selenium calls without changing a Page Object to `UiLocator`. Attach Lens to the driver your project already owns, then pass the explicit observed facade to Page Objects **before** constructing them:
 
@@ -196,7 +196,7 @@ Lens finalization writes the session diagnostics. Use `finishSkipped(reason)` fo
 
 For JUnit, TestNG and reporter lifecycle examples, see [Framework integration](framework-integration.md). The runner adapters are the recommended JUnit 5 and TestNG paths in 0.3.0.
 
-## Run your test
+0.7.2 to 0.8.0 Run your test
 
 Run the test with your existing Maven command:
 
@@ -206,7 +206,7 @@ mvn test
 
 When the session is finalized, Test Lens writes its HTML and JSON reports under `target/ui-test-lens` by default.
 
-## Optional: configure the HUD
+0.7.2 to 0.8.0 Optional: configure the HUD
 
 The default `COMPACT` HUD is enough to get started. Customize it through immutable `HudOptions` and pass it with `TestLensOptions`:
 
@@ -229,13 +229,13 @@ TestLens lens = TestLens.attach(driver, TestLensOptions.builder()
 
 The HUD is only a diagnostic aid and does not change test execution or assertions. [HUD Studio](observability/hud-studio.md) edits the same renderer and generates matching Java configuration. Legacy `OverlayConfig` HUD setters remain compatible; explicit `HudOptions` wins for overlapping values.
 
-## Next steps
+0.7.2 to 0.8.0 Next steps
 
 - [Integrate Lens with JUnit, TestNG, or an existing reporter](framework-integration.md)
 - [Use the JUnit 5 lifecycle extension](integrations/junit5.md)
 - [Use locators, actions, waits, and assertions](elements/index.md)
 - [Configure Test Lens](configuration.md)
-- [Review the 0.7.2 changes](whats-new-0.7.2.md)
+- [Review the 0.8.0 changes](whats-new-0.8.0.md)
 - [Migrate from 0.2.x](migrating-0.2-to-0.3.md)
 - [Migrate incrementally from raw Selenium](migration.md)
 - [Add the optional React/SPA helpers module](framework-integration.md#optional-reactspa-helpers-module)

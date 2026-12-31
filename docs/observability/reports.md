@@ -216,7 +216,7 @@ Every `TraceHtmlExportOptions` setting still applies:
 | `includeEventTypeSummary`, `includeFailureSummary` | The corresponding sections in Technical details. |
 | `compactTimeline` | Operations without the **Recorded attributes** disclosure. |
 | `packageArtifacts`, `embedArtifacts`, `maxPackagedArtifactBytes` | See [Report package and artifact integrity](#report-package-and-artifact-integrity-071). |
-| `maxCommandRows` | Since 0.8.0. Rows of the WebDriver command table, 5000 by default. The page says how many were left out; the JSON has all of them. |
+| `maxCommandRows` | Since 0.8.0. WebDriver commands stored in the page, 20,000 by default. The page says how many were left out; the JSON has all of them. |
 | `theme` | `LIGHT`, `DARK` or `AUTO`. |
 | `maxMessageLength` | Length of messages and the exception text in Why it failed. |
 

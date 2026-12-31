@@ -10,7 +10,7 @@ Use the **AI Integration Prompt Builder** to prepare one complete prompt for an 
 !!! tip "Start new integrations from latest"
     This page follows the current [`latest` documentation](https://test-lens.github.io/selenium-test-lens/latest/), which is the recommended starting point for a new integration. Older Test Lens versions and their documentation remain available and may still work correctly. They can produce a less complete or less effective integration because later releases may include fixes, improved APIs and lifecycle adapters, newer diagnostics and observability, or corrected integration patterns.
 
-The builder's selectable surface is the 0.7.2 runtime consumer boundary. Retain the selected release's compatibility limits. The [Automatic Page Health Guard](features/page-health-guard.md) is enabled by default since 0.6.0 and needs no builder choice; a generated integration can configure it through `TestLensOptions.Builder.pageHealth(...)`:
+The builder's selectable surface is the 0.8.0 runtime consumer boundary. Retain the selected release's compatibility limits. The [Automatic Page Health Guard](features/page-health-guard.md) is enabled by default since 0.6.0 and needs no builder choice; a generated integration can configure it through `TestLensOptions.Builder.pageHealth(...)`:
 
 | Choice | Public artifact/API |
 |---|---|
@@ -22,7 +22,7 @@ The builder's selectable surface is the 0.7.2 runtime consumer boundary. Retain 
 
 Compatibility analysis, migration tooling, and Selector Lab are not runtime-builder choices. CI vendors, Grid, and cloud providers remain discovered constraints rather than Test Lens runtime feature adapters.
 
-## AI Integration Prompt Builder
+0.7.2 to 0.8.0 AI Integration Prompt Builder
 
 The builder runs entirely in this page. It does not read or modify your repository and sends nothing to a server. Presets only change the selected capabilities; every result is the same full-detail integration prompt.
 
@@ -177,17 +177,17 @@ The page's build metadata supplies one concrete target release. Coordinates and 
 
 <script src="../javascripts/ai-integration-builder.js"></script>
 
-## How it works
+0.7.2 to 0.8.0 How it works
 
 The builder only generates text. It cannot inspect dependencies, edit code, run tests, contact a CI system, or enable browser capabilities. Paste the prompt into a coding agent that can work in the target repository. The agent is then instructed to discover the project facts that users should not have to enter manually: build system, Java, resolved Selenium, runner, WebDriver ownership, local/remote execution, Grid or cloud provider, retries, parallelism, reporters and CI.
 
 Presets are intentionally conservative. **Maximum diagnostics** selects the general diagnostic capabilities, including BiDi preflight, but does not assume that a project has Allure, an upload endpoint, managed authentication, managed state, or a React-specific problem. Those remain explicit choices.
 
-## Why the prompt is detailed
+0.7.2 to 0.8.0 Why the prompt is detailed
 
 Test Lens integration crosses WebDriver lifetime, runner callbacks, recovery and runner retries, parallel state, diagnostics, evidence, reporting and security. A short dependency snippet can compile while still finalizing too late, closing a driver twice, losing the original failure, sharing state across parallel invocations, or claiming unsupported network behavior. The builder therefore produces one complete instruction rather than “basic” and “advanced” variants.
 
-## Compatibility checks
+0.7.2 to 0.8.0 Compatibility checks
 
 Every generated prompt requires the effective Selenium Java dependency on the relevant test-runtime classpath, not merely the first version literal in a build file. The agent must inspect Maven parents, properties, dependency management and BOMs or Gradle catalogs, platforms and constraints, then confirm the resolved graph and detect mixed Selenium module versions where the build permits it.
 
@@ -195,7 +195,7 @@ The optional version field is only a user-entered early hint. It is never descri
 
 For Test Lens WebDriver BiDi/network integration, Selenium Java **4.39.0 is the minimum tested integration baseline**. A lower version blocks Lens BiDi configuration until a safe minimal upgrade is made. A numerically higher version only clears the dependency-version gate: it does not certify binary compatibility. Match the selected Lens release to its [tested Selenium matrix](selenium-compatibility.md), keep all Selenium artifacts aligned, then verify browser, driver, session capabilities, `webSocketUrl`/BiDi connection, Grid and cloud-provider transport. Published Lens 0.5.1 has a known size-getter binary incompatibility on Selenium 4.41.0+; the fix is included in prepared, unpublished 0.5.2 and requires that corrected Lens artifact. This boundary is not a claim that earlier Selenium versions have no BiDi functionality.
 
-## Integration invariants
+0.7.2 to 0.8.0 Integration invariants
 
 - The existing project owns its driver unless it deliberately adopts the JUnit 5 or TestNG adapter's documented ownership model.
 - Lens finalization and failure evidence happen before the owning cleanup calls `driver.quit()` exactly once.
@@ -205,7 +205,7 @@ For Test Lens WebDriver BiDi/network integration, Selenium Java **4.39.0 is the 
 - Central text redaction and screenshot masking defaults stay enabled; secrets are never embedded in source or prompts.
 - Integration changes remain minimal and avoid unrelated dependency updates or framework refactors.
 
-## What the agent should not do
+0.7.2 to 0.8.0 What the agent should not do
 
 - Do not rewrite the test framework, replace the driver factory, mass-migrate Page Objects or add another `quit()` without a proven need.
 - Do not enable Test Lens BiDi below its supported Selenium baseline or treat a compatible version as proof of a working session/provider.
@@ -216,7 +216,7 @@ For Test Lens WebDriver BiDi/network integration, Selenium Java **4.39.0 is the 
 - Do not use Selector Intelligence, Selector Lab, compatibility tooling, migration tooling or another internal/unpublished module as a consumer dependency.
 - Do not say validation passed unless the command was actually executed.
 
-## Version-matched integration guides
+0.7.2 to 0.8.0 Version-matched integration guides
 
 - [Getting Started](getting-started.md)
 - [Existing WebDriver integration](framework-integration.md)
