@@ -4,6 +4,8 @@ import io.github.testlens.core.trace.PassedTraceRetention;
 import io.github.testlens.core.trace.UiTestLensSession;
 import io.github.testlens.core.trace.command.CommandCaptureMode;
 import io.github.testlens.core.trace.command.CommandHistoryOptions;
+import io.github.testlens.core.trace.command.CommandScope;
+import io.github.testlens.core.trace.command.CommandScopeKind;
 import io.github.testlens.core.trace.export.TraceHtmlExportOptions;
 import io.github.testlens.core.trace.export.TraceHtmlExporter;
 import org.junit.jupiter.api.Test;
@@ -54,11 +56,13 @@ class CommandReportTest {
         assertFalse(flow.contains("No Test Lens operation was recorded inside this step"));
 
         String axis = axis(html);
-        assertTrue(axis.indexOf("<code>get</code>") < axis.indexOf("<code>clickElement</code>"));
-        assertTrue(axis.indexOf("<code>clickElement</code>") < axis.indexOf("<code>getTitle</code>"));
-        assertTrue(axis.contains("no such element"));
-        assertTrue(row(axis, "<code>getTitle</code>").contains("Outside every step"));
-        assertTrue(row(axis, "<code>clickElement</code>").contains("<td>Pay</td>"));
+        assertTrue(axis.indexOf("\tget\t") < axis.indexOf("\tclickElement\t"));
+        assertTrue(axis.indexOf("\tclickElement\t") < axis.indexOf("\tgetTitle\t"));
+        assertTrue(axis.contains("! no such element"));
+        assertEquals("", column(axis, "getTitle", 8), "outside every step");
+        String scope = column(axis, "clickElement", 8);
+        assertTrue(html.contains("\n" + scope + "\tSTEP\tPay\tPay") || html.contains(">" + scope + "\tSTEP\tPay\tPay"), scope);
+        assertEquals("WebElement.click", column(axis, "clickElement", 9));
         assertFalse(html.contains("id=\"tl-command-note\""), "nothing was lost");
     }
 
@@ -78,9 +82,9 @@ class CommandReportTest {
         lens.step("Many", () -> { for (int index = 0; index < 40; index++) driver.getTitle(); });
         TestLensFinalizationResult result = lens.finishPassed();
         String html = html(result.session(), TraceHtmlExportOptions.builder().maxCommandRows(10).build());
-        assertEquals(10, html.split("id=\"tl-cmd-", -1).length - 1);
-        assertTrue(html.contains("30 entries are not shown on this page"), axis(html));
-        assertTrue(html.contains("30 commands are not listed here: 30 omitted by the row limit of this page"));
+        assertEquals(10, axis(html).lines().filter(line -> line.contains("\tgetTitle\t")).count());
+        assertTrue(html.contains("30 entries in the middle are not in this page"), axis(html));
+        assertTrue(html.contains("30 commands are not listed here: omitted by the row limit of this page"));
         String json = Files.readString(result.jsonReport());
         assertEquals(40, json.split("\"name\" ?: ?\"getTitle\"", -1).length - 1);
         assertFalse(between(html, "<summary>Raw JSON</summary>", "</pre>").contains("commandHistory"),
@@ -116,7 +120,7 @@ class CommandReportTest {
         TestLens lens = start(CommandHistoryOptions.defaults());
         for (int index = 1; index <= 9; index++) driver.get("https://example.test/" + index);
         String html = html(lens.finishPassed().session(), TraceHtmlExportOptions.builder().maxCommandRows(4).build());
-        assertTrue(html.contains("5 native Selenium actions are not shown in the test flow"), html);
+        assertTrue(html.contains("5 native Selenium actions or waits are not shown in the test flow"), html);
         assertTrue(html.contains("id=\"tl-native-1\"") && html.contains("id=\"tl-native-9\""), "the first and the last are shown");
         assertFalse(html.contains("id=\"tl-native-5\""));
     }
@@ -127,7 +131,75 @@ class CommandReportTest {
         lens.step("Load", () -> { java.util.concurrent.CompletableFuture.supplyAsync(driver::getTitle).join(); });
         String html = html(lens.finishPassed().session(), TraceHtmlExportOptions.defaults());
         assertTrue(html.contains("No WebDriver command was sent on its thread either."), html);
-        assertTrue(html.contains("Outside every step"));
+        assertEquals("", column(axis(html), "getTitle", 8));
+    }
+
+    @Test
+    void aSeleniumWaitIsOneCollapsedOperationWithItsPolls() {
+        TestLens lens = start(CommandHistoryOptions.defaults());
+        lens.step("Open", () -> {
+            remote.missing = 3;
+            new org.openqa.selenium.support.ui.WebDriverWait(driver, java.time.Duration.ofSeconds(5))
+                    .pollingEvery(java.time.Duration.ofMillis(1))
+                    .until(org.openqa.selenium.support.ui.ExpectedConditions.visibilityOfElementLocated(By.id("late")));
+            driver.getTitle();
+        });
+        UiTestLensSession session = lens.finishPassed().session();
+        var history = session.commandHistory();
+        var wait = history.scopes().stream().filter(scope -> scope.kind() == CommandScopeKind.WAIT).findFirst().orElseThrow();
+        assertEquals(4, wait.polls(), "three misses and the hit");
+        assertEquals(3, wait.failedCommands());
+        assertEquals("Open", history.scopes().stream().filter(scope -> scope.id().equals(wait.parentId())).findFirst().orElseThrow().name());
+        assertTrue(wait.duration() != null && !wait.duration().isNegative());
+        assertEquals(1, history.entries().stream().filter(entry -> entry.name().equals("getTitle") && entry.scopeId().equals(wait.parentId())).count(),
+                "the command after the wait is not part of it");
+        assertTrue(history.entries().stream().filter(entry -> entry.scopeId().equals(wait.id()))
+                .allMatch(entry -> entry.caller().contains("aSeleniumWaitIsOneCollapsedOperationWithItsPolls:")));
+
+        String html = html(session, TraceHtmlExportOptions.defaults());
+        String node = between(html, "data-kind=\"wait\"", "</li>");
+        assertTrue(node.contains("4 polls") && node.contains("FluentWait.until :: "), node);
+        assertTrue(node.startsWith("data-kind=\"wait\" data-failed=\"false\""), "misses of a poll are not a failure");
+        assertTrue(between(html, "tl-node is-step", ">").contains("data-failed=\"false\""), "the step passed");
+    }
+
+    @Test
+    void repeatedWaitsOfDifferentPlacesAreSeparateAndSharedPlacesDoNotInventAPollCount() {
+        TestLens lens = start(CommandHistoryOptions.defaults());
+        waitFor("a");
+        waitFor("b");
+        for (String id : List.of("c", "d")) waitFor(id);
+        var waits = lens.finishPassed().session().commandHistory().scopes().stream()
+                .filter(scope -> scope.kind() == CommandScopeKind.WAIT).toList();
+        assertEquals(3, waits.size(), "a, b, and the loop, whose waits come from one place");
+        assertEquals(List.of(1L, 1L, 0L), waits.stream().map(CommandScope::polls).toList());
+    }
+
+    private void waitFor(String id) {
+        new org.openqa.selenium.support.ui.WebDriverWait(driver, java.time.Duration.ofSeconds(5))
+                .until(current -> current.findElement(By.id(id)));
+    }
+
+    @Test
+    void theHistoryNamesTheCallTheComponentAndThePageObjectAndCanBeToldNotTo() {
+        TestLens lens = start(CommandHistoryOptions.defaults());
+        CommandCaptureTest.Page page = new CommandCaptureTest.Page();
+        org.openqa.selenium.support.PageFactory.initElements(driver, page);
+        page.save.click();
+        new org.openqa.selenium.interactions.Actions(driver).moveByOffset(1, 1).perform();
+        lens.locator(By.id("lens")).click();
+        var entries = lens.finishPassed().session().commandHistory().entries();
+        var find = entries.stream().filter(entry -> entry.target().contains("save")).findFirst().orElseThrow();
+        assertEquals("PageFactory", find.via());
+        assertTrue(find.caller().startsWith("CommandReportTest.theHistoryNames"), find.caller());
+        assertEquals("Actions.perform", entries.stream().filter(entry -> entry.name().equals("actions")).findFirst().orElseThrow().api());
+        assertTrue(entries.stream().filter(entry -> entry.origin() != io.github.testlens.core.trace.command.CommandOrigin.TEST)
+                .allMatch(entry -> entry.caller().isEmpty() && entry.api().isEmpty()), "only the test has a place in the test");
+
+        TestLens without = start(CommandHistoryOptions.builder().callSites(false).build());
+        driver.getTitle();
+        assertTrue(without.finishPassed().session().commandHistory().entries().stream()
+                .allMatch(entry -> entry.api().isEmpty() && entry.caller().isEmpty()));
     }
 
     @Test
@@ -149,7 +221,7 @@ class CommandReportTest {
         driver.getTitle();
         UiTestLensSession two = second.finishPassed().session();
         String html = new TraceHtmlExporter().exportSuite(List.of(one, two));
-        List<String> ids = java.util.regex.Pattern.compile("id=\"([^\"]*tl-cmd-\\d+)\"").matcher(html).results()
+        List<String> ids = java.util.regex.Pattern.compile("id=\"([^\"]*tl-command-data)\"").matcher(html).results()
                 .map(match -> match.group(1)).toList();
         assertEquals(2, ids.size());
         assertEquals(2, ids.stream().distinct().count());
@@ -197,11 +269,11 @@ class CommandReportTest {
         return new TraceHtmlExporter().export(session, options);
     }
 
-    private static String axis(String html) { return between(html, "id=\"tl-commands\"", "</table>"); }
+    private static String axis(String html) { return between(html, "<pre data-part=\"rows\"", "</pre>"); }
 
-    private static String row(String table, String command) {
-        int at = table.indexOf(command);
-        return table.substring(table.lastIndexOf("<tr", at), table.indexOf("</tr>", at));
+    private static String column(String rows, String command, int index) {
+        String[] columns = rows.lines().filter(line -> line.contains("\t" + command + "\t")).findFirst().orElseThrow().split("\t", -1);
+        return index < columns.length ? columns[index] : "";
     }
 
     private static String between(String text, String start, String end) {

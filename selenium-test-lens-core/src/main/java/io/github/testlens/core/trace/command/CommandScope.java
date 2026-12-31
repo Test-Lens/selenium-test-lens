@@ -23,9 +23,11 @@ import java.time.Instant;
  * @param commands commands sent directly in this scope
  * @param failedCommands how many of them failed
  * @param commandTime time spent waiting for them
+ * @param polls how often a {@link CommandScopeKind#WAIT} checked its condition, or {@code 0} when that is not known
  * @since 0.8.0
  */
 public record CommandScope(String id, String parentId, CommandScopeKind kind, TestPhase phase, boolean shared,
                            String name, long threadId, Instant startedAt, Duration offset, Duration duration,
-                           TraceStatus status, long commands, long failedCommands, Duration commandTime) {
+                           TraceStatus status, long commands, long failedCommands, Duration commandTime,
+                           long polls) {
 }

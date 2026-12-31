@@ -126,9 +126,8 @@ final class ProtocolCommands {
     private String locator(Map<String, ?> values) {
         String using = scalar(values.get("using"));
         Object value = values.get("value");
-        String text = value instanceof CharSequence ? redaction.redact(value.toString())
-                : value == null ? "" : "complex locator";
-        return using.isEmpty() ? text : using + ": " + text;
+        String text = value instanceof CharSequence ? value.toString() : value == null ? "" : "complex locator";
+        return redaction.redactSelector(using.isEmpty() ? text : using + ": " + text);
     }
 
     private String element(Object reference) {

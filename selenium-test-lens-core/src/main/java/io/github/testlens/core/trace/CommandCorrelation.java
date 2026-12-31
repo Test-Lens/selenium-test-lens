@@ -4,6 +4,7 @@ import io.github.testlens.core.logging.UiTestLensEventType;
 import io.github.testlens.core.trace.command.CommandScopeKind;
 import io.github.testlens.core.trace.command.CommandTimeline;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 
@@ -36,7 +37,8 @@ final class CommandCorrelation {
                 timeline.openScope(id, kind, name(event, kind), kind != CommandScopeKind.STEP
                         && !action.startsWith("selenium.") && !runsTestCode(kind, attributes));
             } else if (closes(type, event.status())) {
-                timeline.closeScope(id, event.status());
+                // An event can carry the time at which the operation ended, which is earlier than its report.
+                timeline.closeScope(id, event.status(), Duration.between(event.timestamp(), Instant.now()));
             }
         } catch (RuntimeException ignored) {
             // Correlation is diagnostic; the event itself is recorded in any case.

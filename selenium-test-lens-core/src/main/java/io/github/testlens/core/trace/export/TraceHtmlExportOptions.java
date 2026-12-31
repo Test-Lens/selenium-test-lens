@@ -175,7 +175,7 @@ public final class TraceHtmlExportOptions {
         private boolean packageArtifacts = true;
         private boolean embedArtifacts = false;
         private long maxPackagedArtifactBytes = 64L * 1024L * 1024L;
-        private int maxCommandRows = 5_000;
+        private int maxCommandRows = 20_000;
 
         private Builder() {
         }

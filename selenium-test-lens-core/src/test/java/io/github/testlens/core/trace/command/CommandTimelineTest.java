@@ -58,6 +58,30 @@ class CommandTimelineTest {
     }
 
     @Test
+    void aScopeClosedByAnotherThreadCollectsNothingLater() throws Exception {
+        CommandTimeline timeline = timeline(CommandHistoryOptions.defaults());
+        timeline.openScope("step", CommandScopeKind.STEP, "Pay", false);
+        Thread other = new Thread(() -> timeline.closeScope("step", TraceStatus.PASSED));
+        other.start();
+        other.join();
+        run(timeline, "after");
+        assertEquals("", timeline.history().entries().get(0).scopeId());
+    }
+
+    @Test
+    void theTimeOfAScopeEndsWhereItsWorkEnded() throws Exception {
+        CommandTimeline timeline = timeline(CommandHistoryOptions.defaults());
+        timeline.openScope("wait", CommandScopeKind.OPERATION, "locator.waitUntilVisible", true);
+        Thread.sleep(60);
+        timeline.closeScope("wait", TraceStatus.FAILED, Duration.ofMillis(50));
+        Duration measured = timeline.history().scopes().get(0).duration();
+        assertTrue(measured.toMillis() >= 5 && measured.toMillis() < 60, measured.toString());
+        timeline.openScope("short", CommandScopeKind.OPERATION, "x", true);
+        timeline.closeScope("short", TraceStatus.PASSED, Duration.ofHours(1));
+        assertEquals(Duration.ZERO, timeline.history().scopes().get(1).duration(), "never negative");
+    }
+
+    @Test
     void anUnreportedInnerScopeEndsWithItsParentAndCollectsNothingLater() {
         CommandTimeline timeline = timeline(CommandHistoryOptions.defaults());
         timeline.openScope("step", CommandScopeKind.STEP, "Pay", false);

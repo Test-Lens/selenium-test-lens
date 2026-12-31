@@ -49,6 +49,7 @@ public final class CommandTimeline {
     private CommandCoverage coverage;
     private long sequence;
     private long phaseSequence;
+    private long waitSequence;
     private long bytes;
     private long evictedByCount;
     private long evictedByBytes;
@@ -101,19 +102,35 @@ public final class CommandTimeline {
         action.run();
     }
 
+    /** Whether {@link #begin} would use the call site of a command sent now; reading the call stack has a cost. */
+    public boolean wantsCallSite() {
+        if (!options.callSites() || CommandContext.current() != null) return false;
+        Scope scope = top();
+        return scope == null || !scope.lensOperation;
+    }
+
+    /** Reports a command that is about to be sent from an unknown place. */
+    public Pending begin(CommandDescription command) {
+        return begin(command, CommandCallSite.UNKNOWN);
+    }
+
     /**
      * Reports a command that is about to be sent. The measured time starts when this method returns.
      *
+     * @param site where the test sent it; ignored for a command of Lens
      * @return a handle for {@link #finish}, or {@code null} when nothing is recorded
      */
-    public Pending begin(CommandDescription command) {
+    public Pending begin(CommandDescription command, CommandCallSite site) {
         try {
             if (command == null) return null;
             CommandContext.Mark mark = CommandContext.current();
-            Scope scope = top();
+            Scope top = top();
+            Scope scope = top != null && top.kind == CommandScopeKind.WAIT ? top.parent : top;
             CommandOrigin origin = mark != null ? mark.origin
                     : scope != null && scope.lensOperation ? CommandOrigin.LENS_OPERATION : CommandOrigin.TEST;
-            Pending pending = new Pending(origin, mark == null ? "" : mark.via, scope, Thread.currentThread(),
+            CommandCallSite from = site == null || origin != CommandOrigin.TEST ? CommandCallSite.UNKNOWN : site;
+            if (origin == CommandOrigin.TEST) scope = waitScope(top, scope, command, from);
+            Pending pending = new Pending(origin, mark == null ? from.via() : mark.via, scope, Thread.currentThread(),
                     threadName(Thread.currentThread()));
             synchronized (this) {
                 if (closed) {
@@ -121,6 +138,9 @@ public final class CommandTimeline {
                     return null;
                 }
                 describe(pending, command);
+                pending.api = text(from.api());
+                pending.caller = text(from.caller());
+                if (scope != null && scope.kind == CommandScopeKind.WAIT) scope.polled(from.path(), pending.target);
                 append(pending);
                 countByOrigin[origin.ordinal()]++;
                 if (scope != null) scope.commands++;
@@ -156,9 +176,45 @@ public final class CommandTimeline {
             if (failed) failedCommands++;
             if (pending.scope != null) {
                 pending.scope.commandNanos += nanos;
+                if (pending.scope.kind == CommandScopeKind.WAIT) pending.scope.finishedNanos = finishedNanos;
                 if (failed) pending.scope.failedCommands++;
             }
         }
+    }
+
+    /**
+     * The scope for a command of the test: the running Selenium wait, or the scope around it. Consecutive commands from
+     * the same place of the same waiting code are one wait; every other command of the thread ends it.
+     */
+    private Scope waitScope(Scope top, Scope around, CommandDescription command, CommandCallSite site) {
+        boolean waiting = top != null && top.kind == CommandScopeKind.WAIT;
+        if (waiting && top.waitId == site.waitId()) return top;
+        if (waiting) endWait(top);
+        if (site.waitId() == 0L) return around;
+        Deque<Scope> stack = openScopes.get();
+        Scope scope;
+        synchronized (this) {
+            if (closed) return around;
+            String target = text(command.target());
+            scope = new Scope("wait:" + (++waitSequence), CommandScopeKind.WAIT, null,
+                    target.isEmpty() ? "FluentWait.until" : "FluentWait.until :: " + target, around,
+                    Thread.currentThread().getId(), false);
+            scope.waitId = site.waitId();
+            scope.status = TraceStatus.INFO;
+            if (scopes.size() < MAX_SCOPES) scopes.put(scope.id, scope); else { scope.recorded = false; scopesNotRecorded++; }
+        }
+        if (stack == null) {
+            stack = new ArrayDeque<>();
+            openScopes.set(stack);
+        }
+        stack.push(scope);
+        return scope;
+    }
+
+    /** Called on the thread of the wait, which is its innermost scope. */
+    private void endWait(Scope scope) {
+        synchronized (this) { scope.finished = true; }
+        top();
     }
 
     /** The entry exists already, so a text that cannot be redacted is replaced and the entry is not lost. */
@@ -236,12 +292,17 @@ public final class CommandTimeline {
     private void open(String id, CommandScopeKind kind, TestPhase phase, String name, boolean lensOperation) {
         if (id == null || id.isBlank()) return;
         try {
+            Scope parent = top();
+            if (parent != null && parent.kind == CommandScopeKind.WAIT) {
+                endWait(parent);
+                parent = top();
+            }
             Deque<Scope> stack = openScopes.get();
             Scope scope;
             synchronized (this) {
                 if (closed || scopes.containsKey(id)) return;
                 threadName(Thread.currentThread());
-                scope = new Scope(id, kind, phase, text(name), stack == null ? null : stack.peek(),
+                scope = new Scope(id, kind, phase, text(name), parent,
                         Thread.currentThread().getId(), lensOperation);
                 // Kept on the stack in either case, so the commands inside are not attributed to the parent.
                 if (scopes.size() < MAX_SCOPES) scopes.put(id, scope); else { scope.recorded = false; scopesNotRecorded++; }
@@ -262,9 +323,19 @@ public final class CommandTimeline {
      * they cannot collect later commands.
      */
     public void closeScope(String id, TraceStatus status) {
+        closeScope(id, status, Duration.ZERO);
+    }
+
+    /**
+     * Closes a scope whose work ended before its end is reported, for example because Lens collected diagnostics in
+     * between.
+     *
+     * @param ago how long ago the work ended; a negative value counts as zero
+     */
+    public void closeScope(String id, TraceStatus status, Duration ago) {
         if (id == null || id.isBlank()) return;
         try {
-            long now = System.nanoTime();
+            long now = System.nanoTime() - (ago == null || ago.isNegative() ? 0L : ago.toNanos());
             Deque<Scope> stack = openScopes.get();
             boolean mine = false;
             if (stack != null) for (Scope scope : stack) if (scope.id.equals(id)) { mine = true; break; }
@@ -288,7 +359,12 @@ public final class CommandTimeline {
     }
 
     private static void end(Scope scope, long now, TraceStatus status) {
-        scope.finishedNanos = now;
+        if (scope.kind == CommandScopeKind.WAIT) {
+            // It ended with the last answer it received.
+            scope.finished = true;
+            return;
+        }
+        scope.finishedNanos = Math.max(scope.startedNanos, now);
         scope.finished = true;
         scope.status = status == null ? TraceStatus.STARTED : status;
     }
@@ -354,7 +430,10 @@ public final class CommandTimeline {
 
     private Scope top() {
         Deque<Scope> stack = openScopes.get();
-        return stack == null ? null : stack.peek();
+        if (stack == null) return null;
+        // A scope that another thread closed is over; it must not collect the later commands of this one.
+        while (!stack.isEmpty() && stack.peek().finished) stack.pop();
+        return stack.peek();
     }
 
     private synchronized void recorderFailed() { recorderFailures++; }
@@ -424,7 +503,7 @@ public final class CommandTimeline {
         long started = !pending.observed ? pending.startedNanos
                 : Math.max(startedNanos, Math.min(pending.startedNanos, pending.finishedNanos + eventDelayNanos));
         return new CommandEntry(pending.sequence, pending.origin, pending.name, pending.category, pending.target,
-                pending.detail, pending.via, pending.scope == null || !pending.scope.recorded ? "" : pending.scope.id,
+                pending.detail, pending.via, pending.api, pending.caller, pending.scope == null || !pending.scope.recorded ? "" : pending.scope.id,
                 pending.threadId, pending.threadName, at(started), offset(started),
                 measured ? Duration.ofNanos(Math.max(0L, pending.finishedNanos - pending.startedNanos)) : null,
                 pending.outcome, pending.error, pending.resultType);
@@ -433,8 +512,9 @@ public final class CommandTimeline {
     private CommandScope scope(Scope scope) {
         return new CommandScope(scope.id, scope.parentId, scope.kind, scope.phase, scope.shared, scope.name,
                 scope.threadId, at(scope.startedNanos), offset(scope.startedNanos),
-                scope.finished ? Duration.ofNanos(scope.finishedNanos - scope.startedNanos) : null, scope.status,
-                scope.commands, scope.failedCommands, Duration.ofNanos(scope.commandNanos));
+                (scope.kind == CommandScopeKind.WAIT ? scope.finishedNanos == 0L : !scope.finished) ? null
+                        : Duration.ofNanos(scope.finishedNanos - scope.startedNanos), scope.status,
+                scope.commands, scope.failedCommands, Duration.ofNanos(scope.commandNanos), scope.mixed ? 0L : scope.polls);
     }
 
     private Duration offset(long nanos) { return Duration.ofNanos(nanos - startedNanos); }
@@ -455,6 +535,8 @@ public final class CommandTimeline {
         private CommandCategory category = CommandCategory.OTHER;
         private String target = "";
         private String detail = "";
+        private String api = "";
+        private String caller = "";
         private volatile long startedNanos;
         /** For an event with {@link #observed}: the time the browser reported, on the axis of this timeline. */
         private long finishedNanos;
@@ -476,6 +558,7 @@ public final class CommandTimeline {
     private static final class Scope {
         private final String id;
         private final String parentId;
+        private final Scope parent;
         private final CommandScopeKind kind;
         private final TestPhase phase;
         private final String name;
@@ -485,21 +568,38 @@ public final class CommandTimeline {
         private boolean shared;
         private volatile long startedNanos = System.nanoTime();
         private long finishedNanos;
-        private boolean finished;
+        private volatile boolean finished;
         private TraceStatus status = TraceStatus.STARTED;
         private long commands;
         private long failedCommands;
         private long commandNanos;
+        // Of a WAIT.
+        private long waitId;
+        private long firstPath;
+        private String firstTarget = "";
+        private long polls;
+        private boolean mixed;
 
         private Scope(String id, CommandScopeKind kind, TestPhase phase, String name, Scope parent, long threadId,
                       boolean lensOperation) {
             this.id = id;
             this.parentId = parent == null || !parent.recorded ? "" : parent.id;
+            this.parent = parent;
             this.kind = kind;
             this.phase = phase;
             this.name = name;
             this.threadId = threadId;
             this.lensOperation = lensOperation;
+        }
+
+        /** A wait repeats its first command in every poll. With several targets there it could also be several waits. */
+        private void polled(long path, String target) {
+            if (commands == 0L) {
+                firstPath = path;
+                firstTarget = target;
+            }
+            if (path != firstPath) return;
+            if (target.equals(firstTarget)) polls++; else mixed = true;
         }
     }
 }

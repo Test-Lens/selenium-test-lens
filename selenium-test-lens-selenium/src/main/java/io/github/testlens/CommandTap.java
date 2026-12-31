@@ -1,6 +1,7 @@
 package io.github.testlens;
 
 import io.github.testlens.core.redaction.RedactionPolicy;
+import io.github.testlens.core.trace.command.CommandCallSite;
 import io.github.testlens.core.trace.command.CommandCaptureMode;
 import io.github.testlens.core.trace.command.CommandDescription;
 import io.github.testlens.core.trace.command.CommandOutcome;
@@ -174,6 +175,7 @@ final class CommandTap {
     private static final class Recorder {
         private final CommandTimeline timeline;
         private final ProtocolCommands commands;
+        private final CallSites sites = new CallSites();
 
         private Recorder(CommandTimeline timeline, ProtocolCommands commands) {
             this.timeline = timeline;
@@ -188,7 +190,8 @@ final class CommandTap {
                 description = new CommandDescription(command.getName(), ProtocolCommands.category(command.getName()),
                         "", "parameters could not be described");
             }
-            return new Sent(command.getName(), description, timeline.begin(description));
+            return new Sent(command.getName(), description, timeline.begin(description,
+                    timeline.wantsCallSite() ? sites.current() : CommandCallSite.UNKNOWN));
         }
 
         private void answered(Sent sent, long finished, Response response) {

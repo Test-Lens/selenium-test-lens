@@ -361,6 +361,40 @@ class RedactionPolicyTest {
     }
 
     @Test
+    void personalDataIsRemovedFromSelectorsWhereverTheyAppear() {
+        RedactionPolicy policy = RedactionPolicy.defaults();
+        String selector = "xpath: //tr[td='jan.kowalski+x@example.com' and td='+48 600 700 800']//a[@id='open-90010112345']";
+        String safe = policy.redactSelector(selector);
+        assertEquals("xpath: //tr[td='[REDACTED]' and td='+[REDACTED]']//a[@id='open-[REDACTED]']", safe);
+        assertEquals(safe, policy.redactSelector(safe), "idempotent");
+        for (String key : List.of("selector", "target.selector", "metadata.locator", "retryLocator", "selectorObservation.locator.value")) {
+            assertEquals(safe, policy.redact(key, selector), key);
+        }
+        String message = "Expected condition failed: By.xpath: //td[text()='jan@example.com'] (tried for 5 second(s))\n"
+                + "no such element: {\"method\":\"xpath\",\"selector\":\"//td[.='4111 1111 1111 1111']\"}";
+        String cleaned = policy.redact(message);
+        assertFalse(cleaned.contains("jan@") || cleaned.contains("4111"), cleaned);
+        assertTrue(cleaned.contains("(tried for 5 second(s))"), cleaned);
+        assertEquals("https://example.com/users/[REDACTED]?q=[REDACTED]",
+                policy.redactUrl("https://example.com/users/jan@example.com?q=jan%40example.com"));
+        for (String harmless : List.of("css selector: #row-12345678 > a[href='/x']", "xpath: //input[@name='email']", "id: late")) {
+            assertEquals(harmless, policy.redactSelector(harmless));
+        }
+        assertEquals("order 1234567890 of jan@example.com", policy.redact("order 1234567890 of jan@example.com"),
+                "other text keeps the rules it always had");
+    }
+
+    @Test
+    void selectorLiteralsCanBeMaskedCompletely() {
+        RedactionPolicy policy = RedactionPolicy.builder().maskSelectorLiterals(true).build();
+        assertEquals("xpath: //td[text()='[REDACTED]']", policy.redactSelector("xpath: //td[text()='Jan Kowalski']"));
+        assertEquals("link text: [REDACTED]", policy.redactSelector("link text: Jan Kowalski"));
+        assertFalse(policy.redact("failed for By.linkText: Jan Kowalski").contains("Kowalski"));
+        assertFalse(policy.redact("no such element: {\"method\":\"xpath\",\"selector\":\"//td[.='Jan Kowalski']\"}").contains("Kowalski"));
+        assertEquals("id: save", policy.redactSelector("id: save"));
+    }
+
+    @Test
     void oneImmutableInstanceIsSafeForConcurrentUse() throws Exception {
         RedactionPolicy policy = RedactionPolicy.builder().secret(SECRET).build();
         var executor = Executors.newFixedThreadPool(8);

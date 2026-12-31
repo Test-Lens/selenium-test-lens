@@ -7,7 +7,6 @@ import io.github.testlens.core.trace.TraceEvent;
 import io.github.testlens.core.trace.TraceFailure;
 import io.github.testlens.core.trace.TraceStatus;
 import io.github.testlens.core.trace.UiTestLensSession;
-import io.github.testlens.core.trace.command.CommandEntry;
 import io.github.testlens.core.trace.export.StepTimelineModel.Kind;
 import io.github.testlens.core.trace.export.StepTimelineModel.Row;
 
@@ -110,7 +109,7 @@ final class FlowRenderer {
 
     /** Lens rows and the native actions of the same step in the order they started. */
     private List<Object> items(List<Row> rows, String stepId) {
-        List<CommandEntry> natives = commands.nativeActions(stepId);
+        List<CommandReport.Native> natives = commands.nativeActions(stepId);
         List<Object> items = new ArrayList<>(rows.size() + natives.size());
         int next = 0;
         for (Row row : rows) {
@@ -131,7 +130,7 @@ final class FlowRenderer {
     private void appendItem(StringBuilder out, UiTestLensSession session, StepTimelineModel model, Object item, Row focus,
                             List<ReportArtifacts.Entry> failureShots, String whyAnchor) {
         if (item instanceof Row row) appendNode(out, session, model, row, focus, failureShots, whyAnchor);
-        else commands.appendNativeAction(out, (CommandEntry) item, model);
+        else commands.appendNative(out, (CommandReport.Native) item, model);
     }
 
     private void appendToolbar(StringBuilder out, StepTimelineModel model) {
@@ -161,11 +160,11 @@ final class FlowRenderer {
                                   String position, int number, Row focus, List<ReportArtifacts.Entry> failureShots,
                                   String whyAnchor) {
         boolean failed = items.stream().anyMatch(item -> item instanceof Row row && row.subtreeFailed());
-        boolean commandFailed = items.stream().anyMatch(item -> item instanceof CommandEntry entry && entry.failed());
+        boolean commandFailed = items.stream().anyMatch(item -> item instanceof CommandReport.Native action && action.failed());
         StringBuilder search = new StringBuilder("unassigned actions ");
         for (Object item : items) {
             search.append(item instanceof Row row ? searchText(row)
-                    : CommandReport.actionName((CommandEntry) item).toLowerCase(Locale.ROOT)).append(' ');
+                    : ((CommandReport.Native) item).name().toLowerCase(Locale.ROOT)).append(' ');
         }
         out.append("<li class=\"tl-node is-group ").append(failed ? "failed" : "passed").append("\" id=\"").append(scope)
                 .append("tl-group-").append(number).append("\" data-kind=\"group\" data-failed=\"").append(failed)
@@ -254,6 +253,7 @@ final class FlowRenderer {
         TraceFailure failure = row.terminal == null ? null : row.terminal.failure();
         if (row.failed()) appendError(out, row, failure);
         if (row == focus) appendFailureShots(out, failureShots, whyAnchor);
+        out.append("<p class=\"tl-diag-note\">Started ").append(escape(ReportFormat.offset(commands.offset(row)))).append("</p>");
         List<Object> children = children(row);
         if (children.isEmpty()) {
             out.append("<p class=\"tl-node-empty\">No Test Lens operation was recorded inside this ")

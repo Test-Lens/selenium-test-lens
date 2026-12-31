@@ -3,7 +3,6 @@ package io.github.testlens.core.trace.export;
 import io.github.testlens.core.trace.TraceStatus;
 import io.github.testlens.core.trace.UiTestLensSession;
 import io.github.testlens.core.trace.command.CommandCaptureMode;
-import io.github.testlens.core.trace.command.CommandCategory;
 import io.github.testlens.core.trace.command.CommandEntry;
 import io.github.testlens.core.trace.command.CommandHistory;
 import io.github.testlens.core.trace.command.CommandHistoryOptions;
@@ -33,56 +32,76 @@ import static io.github.testlens.core.trace.export.ReportFormat.escape;
  * including those that ran outside every step.
  *
  * <p>A command is placed by the scope recorded with it, never by its time.
+ *
+ * <p>Each command is in the page once, as one line of plain text that can be read without the script. The script
+ * builds the lists and the table from it when a reader opens them.
  */
 final class CommandReport {
-    /** Largest list under one step or operation; the axis and trace.json hold the rest. */
-    private static final int MAX_NODE_ROWS = 500;
+    /** Native actions and waits shown as nodes of the test flow; the axis of the page lists all of them. */
+    private static final int MAX_FLOW_NODES = 1_000;
 
     private final CommandHistory history;
     private final CommandHistoryOptions options;
     private final String prefix;
     private final int maxRows;
-    private int nodeRows;
     private final int omittedActions;
     private final Map<String, CommandScope> scopes = new HashMap<>();
-    private final Map<String, List<CommandEntry>> direct = new HashMap<>();
+    private final Map<String, Integer> kept = new HashMap<>();
+    private final Map<String, Integer> scopeNumbers = new HashMap<>();
     private final Map<String, Long> totals = new HashMap<>();
-    /** Native actions by the step that shows them; the empty key holds those that ran outside every step. */
-    private final Map<String, List<CommandEntry>> promoted = new HashMap<>();
+    /** Native actions and waits by the step that shows them; the empty key holds those outside every step. */
+    private final Map<String, List<Native>> promoted = new HashMap<>();
     /** Entries that have a row on the axis and can be linked. */
     private final Set<Long> onAxis = new HashSet<>();
+
+    /** A command or a Selenium wait of the test that no Lens operation describes. */
+    record Native(CommandEntry entry, CommandScope poll) {
+        Duration offset() { return poll == null ? entry.offset() : poll.offset(); }
+
+        /** A wait that never got its answer is not a failure that Selenium reported. */
+        boolean failed() { return poll == null && entry.failed(); }
+
+        String name() { return poll == null ? actionName(entry) : poll.name(); }
+    }
 
     private CommandReport(CommandHistory history, CommandHistoryOptions options, String prefix, int maxRows) {
         this.history = history;
         this.options = options;
         this.prefix = prefix == null ? "" : prefix;
         this.maxRows = maxRows;
-        for (CommandScope scope : history.scopes()) scopes.put(scope.id(), scope);
+        for (CommandScope scope : history.scopes()) {
+            scopes.put(scope.id(), scope);
+            scopeNumbers.putIfAbsent(scope.id(), scopeNumbers.size() + 1);
+        }
+        List<Native> actions = new ArrayList<>();
         for (CommandScope scope : history.scopes()) {
             // Every scope adds its direct commands to itself and to each scope around it.
             Set<String> visited = new HashSet<>();
             for (CommandScope at = scope; at != null && visited.add(at.id()); at = scopes.get(at.parentId())) {
                 totals.merge(at.id(), scope.commands(), Long::sum);
             }
+            if (scope.kind() == CommandScopeKind.WAIT) actions.add(new Native(null, scope));
         }
-        List<CommandEntry> actions = new ArrayList<>();
-        for (CommandEntry entry : history.entries()) {
-            if (entry.event()) continue;
-            direct.computeIfAbsent(entry.scopeId(), ignored -> new ArrayList<>()).add(entry);
-            CommandScope scope = scopes.get(entry.scopeId());
-            boolean inOperation = scope != null && scope.kind() == CommandScopeKind.OPERATION;
-            if (entry.origin() == CommandOrigin.TEST && !inOperation && actionLike(entry)) actions.add(entry);
-        }
-        for (int index = 0; index < actions.size(); index++) {
-            if (!shown(index, actions.size())) continue;
-            CommandScope step = step(actions.get(index));
-            promoted.computeIfAbsent(step == null ? "" : step.id(), ignored -> new ArrayList<>()).add(actions.get(index));
-        }
-        omittedActions = Math.max(0, actions.size() - maxRows);
         int size = history.entries().size();
         for (int index = 0; index < size; index++) {
-            if (shown(index, size)) onAxis.add(history.entries().get(index).sequence());
+            CommandEntry entry = history.entries().get(index);
+            if (shown(index, size, maxRows)) onAxis.add(entry.sequence());
+            if (entry.event()) continue;
+            if (onAxis.contains(entry.sequence())) kept.merge(entry.scopeId(), 1, Integer::sum);
+            CommandScope scope = scopes.get(entry.scopeId());
+            boolean described = scope != null
+                    && (scope.kind() == CommandScopeKind.OPERATION || scope.kind() == CommandScopeKind.WAIT);
+            if (entry.origin() == CommandOrigin.TEST && !described && actionLike(entry)) actions.add(new Native(entry, null));
         }
+        actions.sort(java.util.Comparator.comparing(Native::offset));
+        int limit = Math.min(maxRows, MAX_FLOW_NODES);
+        for (int index = 0; index < actions.size(); index++) {
+            if (!shown(index, actions.size(), limit)) continue;
+            Native action = actions.get(index);
+            CommandScope step = step(action.poll() == null ? action.entry().scopeId() : action.poll().parentId());
+            promoted.computeIfAbsent(step == null ? "" : step.id(), ignored -> new ArrayList<>()).add(action);
+        }
+        omittedActions = Math.max(0, actions.size() - limit);
     }
 
     static CommandReport of(UiTestLensSession session, String prefix, int maxRows) {
@@ -110,16 +129,17 @@ final class CommandReport {
         return scope == null ? row.offset : scope.offset();
     }
 
-    /** Native actions of the test that no Lens operation describes, for the step with this id or outside every step. */
-    List<CommandEntry> nativeActions(String stepId) {
+    /** Native actions and waits that no Lens operation describes, for the step with this id or outside every step. */
+    List<Native> nativeActions(String stepId) {
         return enabled() ? promoted.getOrDefault(stepId, List.of()) : List.of();
     }
 
     /** The flow leaves out actions between the first and the last ones, and says so. */
     void appendOmittedActions(StringBuilder out) {
         if (!enabled() || omittedActions == 0) return;
-        out.append("<p class=\"tl-diag-note\">").append(escape(ReportFormat.plural(omittedActions, "native Selenium action is", "native Selenium actions are")))
-                .append(" not shown in the test flow because of the row limit of this page. They are recorded in the JSON trace.</p>");
+        out.append("<p class=\"tl-diag-note\">").append(escape(ReportFormat.plural(omittedActions, "native Selenium action or wait is", "native Selenium actions or waits are")))
+                .append(" not shown in the test flow, to keep it short. <a href=\"#").append(escape(prefix))
+                .append("tl-commands\">WebDriver commands</a> lists them in order.</p>");
     }
 
     private static boolean actionLike(CommandEntry entry) {
@@ -145,17 +165,19 @@ final class CommandReport {
         return null;
     }
 
-    private CommandScope step(CommandEntry entry) {
+    private CommandScope step(CommandEntry entry) { return step(entry.scopeId()); }
+
+    private CommandScope step(String scopeId) {
         Set<String> visited = new HashSet<>();
-        for (CommandScope at = scopes.get(entry.scopeId()); at != null && visited.add(at.id()); at = scopes.get(at.parentId())) {
+        for (CommandScope at = scopes.get(scopeId); at != null && visited.add(at.id()); at = scopes.get(at.parentId())) {
             if (at.kind() == CommandScopeKind.STEP || at.kind() == CommandScopeKind.STAGE) return at;
         }
         return null;
     }
 
-    private CommandScope phase(CommandEntry entry) {
+    private CommandScope phase(String scopeId) {
         Set<String> visited = new HashSet<>();
-        for (CommandScope at = scopes.get(entry.scopeId()); at != null && visited.add(at.id()); at = scopes.get(at.parentId())) {
+        for (CommandScope at = scopes.get(scopeId); at != null && visited.add(at.id()); at = scopes.get(at.parentId())) {
             if (at.kind() == CommandScopeKind.PHASE) return at;
         }
         return null;
@@ -176,7 +198,6 @@ final class CommandReport {
         if (scope == null) return;
         long total = total(row);
         if (total == 0) return;
-        List<CommandEntry> own = direct.getOrDefault(scope.id(), List.of());
         long nested = total - scope.commands();
         out.append("<details class=\"tl-diag tl-commands\" data-diag=\"commands\"><summary>WebDriver commands <span class=\"tl-diag-count\">")
                 .append(escape(ReportFormat.plural(total, "command", "commands")));
@@ -187,63 +208,67 @@ final class CommandReport {
             out.append("<p class=\"tl-diag-note\">All of them belong to the operations above, which list them.</p></details>");
             return;
         }
-        int limit = Math.max(0, Math.min(Math.min(own.size(), MAX_NODE_ROWS), maxRows - nodeRows));
-        nodeRows += limit;
-        if (limit > 0) {
-            out.append("<ol class=\"tl-net-list tl-command-list\">");
-            for (CommandEntry entry : own.subList(0, limit)) appendLine(out, entry);
-            out.append("</ol>");
-        }
-        long missing = scope.commands() - limit;
-        if (missing > 0) {
-            long cut = own.size() - limit;
-            out.append("<p class=\"tl-diag-note\">").append(escape(ReportFormat.plural(missing, "command is", "commands are")))
-                    .append(" not listed here");
-            if (cut > 0) out.append(": ").append(cut).append(" omitted by the row limit of this page");
-            if (missing - cut > 0) out.append(cut > 0 ? ", " : ": ").append(missing - cut).append(" not kept in the history");
-            out.append(". See <a href=\"#").append(escape(prefix)).append("tl-commands\">WebDriver commands</a>.</p>");
-        }
+        appendList(out, scope);
         out.append("</details>");
     }
 
-    private void appendLine(StringBuilder out, CommandEntry entry) {
-        out.append("<li class=\"tl-net\" data-failed=\"").append(entry.failed()).append("\"><span class=\"tl-net-time\">")
-                .append(escape(ReportFormat.offset(entry.offset()))).append("</span>");
-        appendCommand(out, entry);
-        out.append("<span class=\"tl-net-note\">").append(escape(duration(entry.duration()))).append("</span>");
-        appendOutcome(out, entry);
-        if (entry.origin() == CommandOrigin.LENS_DIAGNOSTIC) {
-            out.append("<span class=\"tl-net-note\">").append(escape(origin(entry))).append("</span>");
+    /** Filled by the script from the commands of the page; without it the reader is sent to them. */
+    private void appendList(StringBuilder out, CommandScope scope) {
+        int listed = kept.getOrDefault(scope.id(), 0);
+        if (listed > 0) {
+            out.append("<ol class=\"tl-net-list tl-command-list\" data-command-scope=\"").append(scopeNumbers.get(scope.id()))
+                    .append("\" data-command-source=\"").append(escape(prefix)).append("tl-command-data\"><li>Listed in <a href=\"#")
+                    .append(escape(prefix)).append("tl-commands\">WebDriver commands</a> under s").append(scopeNumbers.get(scope.id()))
+                    .append(".</li></ol>");
         }
-        appendAxisLink(out, entry);
-        out.append("</li>");
+        long missing = scope.commands() - listed;
+        if (missing > 0) {
+            out.append("<p class=\"tl-diag-note\">").append(escape(ReportFormat.plural(missing, "command is", "commands are")))
+                    .append(" not listed here: ").append(onAxis.size() < history.entries().size()
+                            ? "omitted by the row limit of this page or not kept in the history" : "not kept in the history")
+                    .append(".</p>");
+        }
     }
 
-    /** A native action as a node of the flow, next to the Lens operations around it. */
-    void appendNativeAction(StringBuilder out, CommandEntry entry, StepTimelineModel model) {
-        String status = entry.failed() ? "failed" : entry.outcome() == CommandOutcome.UNFINISHED ? "started" : "passed";
-        double left = 100.0d * Math.max(0L, entry.offset().toNanos()) / model.total.toNanos();
-        double width = entry.duration() == null ? 0.0d
-                : Math.min(100.0d - Math.min(100.0d, left), 100.0d * entry.duration().toNanos() / model.total.toNanos());
-        out.append("<li class=\"tl-node is-op is-native ").append(status).append("\" id=\"").append(escape(prefix)).append("tl-native-")
-                .append(entry.sequence()).append("\" data-kind=\"command\" data-failed=\"").append(entry.failed())
-                .append("\" data-retried=\"false\" data-search=\"").append(escape(search(entry)))
-                .append("\"><details><summary class=\"tl-node-sum\"><span class=\"tl-node-main\">").append(ReportParts.ICON_CHEVRON)
-                .append("<span class=\"tl-kind\">Selenium</span><span class=\"tl-node-name tl-op-name\">").append(escape(actionName(entry)))
-                .append("</span></span><span class=\"tl-node-meta\"><span class=\"tl-status ").append(status).append("\">")
-                .append(entry.failed() ? "Command failed" : status.equals("started") ? "Not finished" : "Sent")
-                .append("</span><span class=\"tl-time\">").append(escape(duration(entry.duration())))
+    /** A native action or wait as a node of the flow, next to the Lens operations around it. */
+    void appendNative(StringBuilder out, Native action, StepTimelineModel model) {
+        CommandEntry entry = action.entry();
+        CommandScope wait = action.poll();
+        String status = wait != null ? "started" : entry.failed() ? "failed"
+                : entry.outcome() == CommandOutcome.UNFINISHED ? "started" : "passed";
+        Duration length = wait == null ? entry.duration() : wait.duration();
+        double left = 100.0d * Math.max(0L, action.offset().toNanos()) / model.total.toNanos();
+        double width = length == null ? 0.0d
+                : Math.min(100.0d - Math.min(100.0d, left), 100.0d * length.toNanos() / model.total.toNanos());
+        out.append("<li class=\"tl-node is-op is-native ").append(status).append("\" id=\"").append(escape(prefix));
+        if (wait == null) out.append("tl-native-").append(entry.sequence());
+        else out.append("tl-wait-").append(scopeNumbers.get(wait.id()));
+        out.append("\" data-kind=\"").append(wait == null ? "command" : "wait").append("\" data-failed=\"").append(action.failed())
+                .append("\"><details><summary class=\"tl-node-sum\"><span class=\"tl-node-main\"><i class=\"tl-chev tl-chev-mask\"></i>")
+                .append("<span class=\"tl-kind\">").append(wait == null ? "Selenium" : "Wait")
+                .append("</span><span class=\"tl-node-name tl-op-name\">").append(escape(action.name()))
+                .append("</span></span><span class=\"tl-node-meta\">");
+        if (wait != null) {
+            out.append("<span class=\"tl-counter\">").append(escape(wait.polls() > 0 ? ReportFormat.plural(wait.polls(), "poll", "polls")
+                    : ReportFormat.plural(wait.commands(), "command", "commands"))).append("</span>");
+        }
+        out.append("<span class=\"tl-status ").append(status).append("\">")
+                .append(wait != null ? "Ended" : entry.failed() ? "Command failed" : status.equals("started") ? "Not finished" : "Sent")
+                .append("</span><span class=\"tl-time\">").append(escape(duration(length)))
                 .append("</span><span class=\"tl-track\" aria-hidden=\"true\"><span class=\"tl-bar ").append(status).append("\" style=\"left:")
                 .append(ReportFormat.percent(left)).append(";width:").append(ReportFormat.percent(width))
-                .append("\"></span></span></span></summary><div class=\"tl-node-body\"><dl class=\"tl-op-facts\">");
-        fact(out, "Command", entry.name(), true);
-        fact(out, "Target", entry.target(), true);
-        fact(out, "Parameters", entry.detail(), false);
-        fact(out, "Error", entry.error(), true);
-        fact(out, "Started", ReportFormat.offset(entry.offset()), false);
-        fact(out, "Thread", thread(entry), false);
-        out.append("</dl>");
-        appendAxisLink(out, entry);
+                .append("\"></span></span></span></summary><div class=\"tl-node-body\">");
+        if (wait == null) {
+            // The name and the result are on the line above; the script adds the facts of the command when it is opened.
+            out.append("<div data-command-number=\"").append(entry.sequence()).append("\" data-command-source=\"")
+                    .append(escape(prefix)).append("tl-command-data\"></div>");
+        } else {
+            out.append("<p class=\"tl-diag-note\">Started ").append(escape(ReportFormat.offset(wait.offset()))).append(". ")
+                    .append(escape(ReportFormat.plural(wait.commands(), "command", "commands"))).append(", ")
+                    .append(escape(duration(wait.commandTime()))).append(" waiting for the browser. Selenium does not report whether ")
+                    .append("a wait was satisfied. A lookup that found nothing is a normal poll, not a failure.</p>");
+            appendList(out, wait);
+        }
         out.append("</div></details></li>");
     }
 
@@ -286,36 +311,116 @@ final class CommandReport {
                     : "The individual entries were not kept; the totals above include them.").append("</p></div></details>");
             return;
         }
-        boolean threads = entries.stream().filter(entry -> !entry.event()).map(CommandEntry::threadId).distinct().count() > 1;
+        String source = prefix + "tl-command-data";
         appendFilters(out, entries, tableId);
-        out.append("<div class=\"tl-table-scroll\"><table class=\"tl-table tl-command-table\" id=\"").append(escape(tableId))
-                .append("\"><caption class=\"tl-sr\">WebDriver commands and browser events in chronological order</caption><thead><tr>")
-                .append("<th scope=\"col\">Time</th><th scope=\"col\">Command</th><th scope=\"col\">Result</th><th scope=\"col\">Duration</th>")
-                .append("<th scope=\"col\">Sent by</th><th scope=\"col\">Where</th>").append(threads ? "<th scope=\"col\">Thread</th>" : "")
-                .append("</tr></thead><tbody>");
-        int columns = threads ? 7 : 6;
+        out.append("<div class=\"tl-table-scroll tl-js-only\" data-command-table=\"").append(escape(tableId))
+                .append("\" data-command-source=\"").append(escape(source)).append("\" data-command-prefix=\"").append(escape(prefix))
+                .append("\"></div>");
         int omitted = entries.size() - onAxis.size();
-        boolean gap = false;
-        for (CommandEntry entry : entries) {
-            if (!onAxis.contains(entry.sequence())) {
-                if (!gap) {
-                    gap = true;
-                    out.append("<tr class=\"tl-command-gap\"><td colspan=\"").append(columns).append("\"><strong>").append(omitted)
-                            .append(" entries are not shown on this page</strong> because of its row limit. ")
-                            .append("They are recorded in the JSON trace.</td></tr>");
-                }
-                continue;
-            }
-            appendRow(out, entry, threads);
+        if (omitted > 0) {
+            out.append("<p class=\"tl-diag-note tl-command-gap\"><strong>").append(omitted)
+                    .append(" entries in the middle are not in this page</strong> because of its row limit. ")
+                    .append("They are recorded in the JSON trace.</p>");
         }
-        out.append("</tbody></table></div></div></details>");
+        appendData(out, entries, source);
+        out.append("</div></details>");
+    }
+
+    /**
+     * The commands as text, one line each with tab-separated columns. Steps, calling code and threads are numbered,
+     * because many commands share them.
+     */
+    private void appendData(StringBuilder out, List<CommandEntry> entries, String source) {
+        Map<String, Integer> callers = new java.util.LinkedHashMap<>();
+        Map<String, Integer> threads = new java.util.LinkedHashMap<>();
+        Set<String> used = new HashSet<>();
+        StringBuilder rows = new StringBuilder(entries.size() * 96);
+        for (CommandEntry entry : entries) {
+            if (!onAxis.contains(entry.sequence())) continue;
+            for (CommandScope at = scopes.get(entry.scopeId()); at != null && used.add(at.id()); at = scopes.get(at.parentId())) { }
+            String origin = switch (entry.origin()) {
+                case TEST -> "Test";
+                case LENS_OPERATION -> "Lens";
+                case LENS_DIAGNOSTIC -> "Diagnostics";
+                case BROWSER -> "Browser";
+            };
+            String result = entry.failed() ? "! " + (entry.error().isEmpty() ? "error" : entry.error())
+                    : entry.outcome() == CommandOutcome.UNFINISHED ? "?" : entry.resultType();
+            Integer scope = scopeNumbers.get(entry.scopeId());
+            rows.append(entry.sequence());
+            column(rows, millis(entry.offset()));
+            column(rows, entry.duration() == null ? "" : millis(entry.duration()));
+            column(rows, entry.name());
+            column(rows, entry.target());
+            column(rows, entry.detail());
+            column(rows, result);
+            column(rows, origin + (entry.via().isEmpty() ? "" : ": " + entry.via()));
+            column(rows, scope == null ? "" : "s" + scope);
+            column(rows, entry.api());
+            column(rows, entry.caller().isEmpty() ? "" : "c" + number(callers, entry.caller()));
+            column(rows, entry.event() ? "" : "t" + number(threads, thread(entry)));
+            while (rows.charAt(rows.length() - 1) == '\t') rows.setLength(rows.length() - 1);
+            rows.append('\n');
+        }
+        out.append("<div class=\"tl-command-data\" id=\"").append(escape(source)).append("\">");
+        StringBuilder legend = new StringBuilder();
+        for (CommandScope scope : history.scopes()) {
+            if (!used.contains(scope.id())) continue;
+            legend.append('s').append(scopeNumbers.get(scope.id()));
+            column(legend, scope.kind().name());
+            column(legend, scope.kind() == CommandScopeKind.PHASE ? phaseLabel(scope) + " " + scope.name() : scope.name());
+            column(legend, where(scope));
+            column(legend, step(scope.id()) == null ? "outside" : "");
+            legend.append('\n');
+        }
+        part(out, "scopes", "Steps, operations and waits", legend);
+        part(out, "callers", "Calling code, the nearest method first", numbered(callers, 'c'));
+        part(out, "threads", "Threads", numbered(threads, 't'));
+        part(out, "rows", "Number, start in ms, duration in ms, command, target, parameters, result, sent by, step or operation, "
+                + "API call, calling code, thread", rows);
+        out.append("</div>");
+    }
+
+    private static void part(StringBuilder out, String name, String title, StringBuilder lines) {
+        if (lines.isEmpty()) return;
+        out.append("<p class=\"tl-diag-note\">").append(escape(title)).append("</p><pre data-part=\"").append(name).append("\">")
+                .append(escape(lines.toString())).append("</pre>");
+    }
+
+    private static StringBuilder numbered(Map<String, Integer> values, char letter) {
+        StringBuilder out = new StringBuilder();
+        values.forEach((value, number) -> {
+            out.append(letter).append(number);
+            column(out, value);
+            out.append('\n');
+        });
+        return out;
+    }
+
+    private static int number(Map<String, Integer> values, String value) {
+        Integer known = values.get(value);
+        if (known == null) values.put(value, known = values.size() + 1);
+        return known;
+    }
+
+    private static void column(StringBuilder out, String value) {
+        out.append('\t');
+        for (int index = 0; index < value.length(); index++) {
+            char current = value.charAt(index);
+            out.append(current < ' ' ? ' ' : current);
+        }
+    }
+
+    private static String millis(Duration duration) {
+        long micros = duration.toNanos() / 1_000L;
+        return micros % 1_000L == 0L ? String.valueOf(micros / 1_000L) : String.format(Locale.ROOT, "%.1f", micros / 1_000.0d);
     }
 
     /** The first and the last rows are kept: how the session began and how it ended. */
-    private boolean shown(int index, int size) {
-        if (size <= maxRows) return true;
-        int head = maxRows / 2;
-        return index < head || index >= size - (maxRows - head);
+    private static boolean shown(int index, int size, int limit) {
+        if (size <= limit) return true;
+        int head = limit / 2;
+        return index < head || index >= size - (limit - head);
     }
 
     private void appendFilters(StringBuilder out, List<CommandEntry> entries, String tableId) {
@@ -330,15 +435,16 @@ final class CommandReport {
         chip(out, tableId, "lens-operation", "Lens operations", counts.getOrDefault("lens-operation", 0), false);
         chip(out, tableId, "lens-diagnostic", "Lens diagnostics", counts.getOrDefault("lens-diagnostic", 0), false);
         chip(out, tableId, "event", "Browser events", counts.getOrDefault("event", 0), false);
+        chip(out, tableId, "poll", "Polling", counts.getOrDefault("poll", 0), false);
         chip(out, tableId, "outside", "Outside steps", counts.getOrDefault("outside", 0), false);
         chip(out, tableId, "error", "Errors", counts.getOrDefault("error", 0), false);
-        out.append("<label class=\"tl-search\"><span class=\"tl-sr\">Search commands</span><input type=\"search\" data-telemetry-search=\"")
-                .append(escape(tableId)).append("\" placeholder=\"Search command, element, error\" autocomplete=\"off\"></label></div>");
+        out.append("<label class=\"tl-search\"><span class=\"tl-sr\">Search commands</span><input type=\"search\" data-command-search=\"")
+                .append(escape(tableId)).append("\" placeholder=\"Search command, element, code, error\" autocomplete=\"off\"></label></div>");
     }
 
     private static void chip(StringBuilder out, String tableId, String filter, String label, int count, boolean pressed) {
-        out.append("<button type=\"button\" class=\"tl-chip\" data-telemetry=\"").append(escape(tableId))
-                .append("\" data-telemetry-filter=\"").append(filter).append("\" aria-pressed=\"").append(pressed).append('"')
+        out.append("<button type=\"button\" class=\"tl-chip\" data-commands=\"").append(escape(tableId))
+                .append("\" data-command-filter=\"").append(filter).append("\" aria-pressed=\"").append(pressed).append('"')
                 .append(count == 0 ? " disabled" : "").append('>').append(label).append(" <span class=\"tl-count\">").append(count)
                 .append("</span></button>");
     }
@@ -350,72 +456,20 @@ final class CommandReport {
             case LENS_DIAGNOSTIC -> "lens-diagnostic";
             case BROWSER -> "event";
         };
-        return origin + (!entry.event() && step(entry) == null ? " outside" : "") + (entry.failed() ? " error" : "");
+        CommandScope scope = scopes.get(entry.scopeId());
+        return origin + (scope != null && scope.kind() == CommandScopeKind.WAIT ? " poll" : "")
+                + (!entry.event() && step(entry) == null ? " outside" : "") + (entry.failed() ? " error" : "");
     }
 
-    private void appendRow(StringBuilder out, CommandEntry entry, boolean threads) {
-        out.append("<tr id=\"").append(escape(prefix)).append("tl-cmd-").append(entry.sequence()).append("\" data-failed=\"")
-                .append(entry.failed()).append("\" data-tags=\"").append(tags(entry)).append("\" data-search=\"")
-                .append(escape(search(entry))).append("\"><td class=\"tl-time\">").append(escape(ReportFormat.offset(entry.offset())))
-                .append("</td><td>");
-        appendCommand(out, entry);
-        out.append("</td><td>");
-        appendOutcome(out, entry);
-        out.append("</td><td class=\"tl-time\">").append(entry.duration() == null ? "&mdash;" : escape(duration(entry.duration())))
-                .append("</td><td>").append(escape(origin(entry))).append("</td><td>").append(escape(where(entry))).append("</td>");
-        if (threads) out.append("<td>").append(entry.event() ? "" : escape(thread(entry))).append("</td>");
-        out.append("</tr>");
-    }
-
-    private static void appendCommand(StringBuilder out, CommandEntry entry) {
-        out.append("<code>").append(escape(entry.name())).append("</code>");
-        if (!entry.target().isEmpty()) out.append(" <code class=\"tl-command-target\">").append(escape(entry.target())).append("</code>");
-        if (!entry.detail().isEmpty()) out.append(" <span class=\"tl-net-note\">").append(escape(entry.detail())).append("</span>");
-    }
-
-    private static void appendOutcome(StringBuilder out, CommandEntry entry) {
-        if (entry.failed()) {
-            // A lookup that found nothing is how a wait polls; only other errors stand out.
-            boolean lookup = entry.category() == CommandCategory.FIND;
-            out.append("<span class=\"tl-status ").append(lookup ? "started" : "failed").append("\">")
-                    .append(escape(entry.error().isEmpty() ? "error" : entry.error())).append("</span>");
-        } else if (entry.outcome() == CommandOutcome.UNFINISHED) {
-            out.append("<span class=\"tl-status started\">no answer recorded</span>");
-        } else if (!entry.resultType().isEmpty()) {
-            out.append("<span class=\"tl-net-note\">").append(escape(entry.resultType())).append("</span>");
-        }
-    }
-
-    private void appendAxisLink(StringBuilder out, CommandEntry entry) {
-        if (!onAxis.contains(entry.sequence())) return;
-        out.append("<a class=\"tl-ref\" href=\"#").append(escape(prefix)).append("tl-cmd-").append(entry.sequence()).append("\">on the time axis</a>");
-    }
-
-    private static String origin(CommandEntry entry) {
-        String name = switch (entry.origin()) {
-            case TEST -> "Test";
-            case LENS_OPERATION -> "Lens operation";
-            case LENS_DIAGNOSTIC -> "Lens diagnostics";
-            case BROWSER -> "Browser (BiDi)";
-        };
-        return entry.via().isEmpty() ? name : name + ": " + entry.via();
-    }
-
-    private String where(CommandEntry entry) {
-        if (entry.event()) return "Not attributed";
-        CommandScope step = step(entry);
+    private String where(CommandScope scope) {
+        CommandScope step = step(scope.id());
         if (step != null) return step.kind() == CommandScopeKind.STAGE ? "Managed Auth State: " + step.name() : step.name();
-        CommandScope phase = phase(entry);
+        CommandScope phase = phase(scope.id());
         return phase == null ? "Outside every step" : "Outside every step, in " + phaseLabel(phase);
     }
 
     private static String thread(CommandEntry entry) {
         return entry.threadName().isEmpty() ? "Thread " + entry.threadId() : entry.threadName();
-    }
-
-    private static String search(CommandEntry entry) {
-        return (entry.name() + " " + actionName(entry) + " " + entry.detail() + " " + entry.error()).toLowerCase(Locale.ROOT)
-                .replaceAll("\\s+", " ").trim();
     }
 
     // --- Time and completeness ------------------------------------------------------------------------------------

@@ -46,6 +46,14 @@ public final class RedactionPolicy {
             "(?im)(^|[?&;,\\s{])([A-Za-z0-9_.%_-]+)(\\s*[:=]\\s*)([^&;,}\\r\\n]+)");
     private static final Pattern QUOTED_JSON_KEY = Pattern.compile(
             "\"([A-Za-z0-9_.%_-]+)\"\\s*:");
+    private static final Pattern EMAIL = Pattern.compile(
+            "[A-Za-z0-9._%+-]{1,64}(?:@|%40)[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){1,8}");
+    /** Phone, identity, card and account numbers: nine or more digits, also in groups. */
+    private static final Pattern LONG_NUMBER = Pattern.compile("(?<!\\d)\\d(?:[ -]?\\d){8,63}");
+    /** Where a Selenium selector starts inside another text, up to the end of its line. */
+    private static final Pattern EMBEDDED_SELECTOR = Pattern.compile("(By\\.[A-Za-z]{1,40}: |\"selector\"\\s?:\\s?)([^\\r\\n]*)");
+    private static final Pattern LINK_TEXT = Pattern.compile("(?i)((?:partial )?link text: |(?:partial)?linkText: )([^\\r\\n]*)");
+    private static final Pattern QUOTED = Pattern.compile("'[^'\\r\\n]*'|\"[^\"\\r\\n]*\"");
     private static final Set<String> SAFE_DIAGNOSTIC_PATH_SEGMENTS = Set.of(
             "schemaVersion", "result", "resultType", "payload", "header", "status", "evidence", "limitations",
             "confidence", "scenarioId", "sourcePatch", "selectorAccessPolicy", "pageObjectApisUsed",
@@ -56,6 +64,7 @@ public final class RedactionPolicy {
     private final Set<String> sensitiveKeys;
     private final List<String> literalSecrets;
     private final int additionalSensitiveKeyCount;
+    private final boolean maskSelectorLiterals;
 
     private RedactionPolicy(Builder builder) {
         this.enabled = builder.enabled;
@@ -67,6 +76,7 @@ public final class RedactionPolicy {
                 .sorted((left, right) -> Integer.compare(right.length(), left.length()))
                 .toList();
         this.additionalSensitiveKeyCount = builder.sensitiveKeys.size();
+        this.maskSelectorLiterals = builder.maskSelectorLiterals;
     }
 
     public static RedactionPolicy defaults() { return builder().build(); }
@@ -363,11 +373,54 @@ public final class RedactionPolicy {
         }
     }
 
+    /**
+     * Redacts a selector. In addition to the rules for every text, e-mail addresses and numbers with nine or more
+     * digits are removed, because tests build selectors from the data they look for. With
+     * {@link Builder#maskSelectorLiterals(boolean)} every quoted literal and link text is removed.
+     *
+     * @since 0.8.0
+     */
+    public String redactSelector(String selector) {
+        if (selector == null || !enabled) return selector;
+        try {
+            return maskSelector(redact(selector));
+        } catch (RuntimeException failure) {
+            return FAILURE_REPLACEMENT;
+        }
+    }
+
+    private String maskSelector(String selector) {
+        String safe = Matcher.quoteReplacement(replacement);
+        String result = EMAIL.matcher(selector).replaceAll(safe);
+        result = LONG_NUMBER.matcher(result).replaceAll(safe);
+        if (!maskSelectorLiterals) return result;
+        result = LINK_TEXT.matcher(result).replaceAll("$1" + safe);
+        return QUOTED.matcher(result).replaceAll(match -> {
+            String quote = match.group().substring(0, 1);
+            return Matcher.quoteReplacement(quote + replacement + quote);
+        });
+    }
+
+    /** Selenium and Lens name the selector in messages, for example of a timeout or of a missing element. */
+    private String redactEmbeddedSelectors(String input) {
+        if (!input.contains("By.") && !input.contains("\"selector\"")) return input;
+        return EMBEDDED_SELECTOR.matcher(input).replaceAll(match -> Matcher.quoteReplacement(
+                match.group().startsWith("By.") ? maskSelector(match.group()) : match.group(1) + maskSelector(match.group(2))));
+    }
+
+    /** Diagnostics name fields with a selector {@code selector}, {@code retryLocator}, {@code locator.value} and similar. */
+    private static boolean isSelectorKey(String key) {
+        if (key == null) return false;
+        String name = key.toLowerCase(Locale.ROOT);
+        return name.endsWith("selector") || name.endsWith("locator") || name.endsWith("locator.value")
+                || name.endsWith("locator.display");
+    }
+
     public String redact(String key, String value) {
         if (value == null || !enabled) return value;
         try {
             if (value.equals(replacement) || value.equals("***")) return value;
-            return isSensitiveKey(key) ? replacement : redact(value);
+            return isSensitiveKey(key) ? replacement : isSelectorKey(key) ? redactSelector(value) : redact(value);
         } catch (RuntimeException failure) {
             return FAILURE_REPLACEMENT;
         }
@@ -388,7 +441,8 @@ public final class RedactionPolicy {
             if (authority != null) safe.append("//").append(authority);
             if (uri.getRawPath() != null) safe.append(uri.getRawPath());
             if (query != null) safe.append('?').append(query);
-            return redactPlainTextWithoutEmbeddedUrls(safe.toString());
+            return EMAIL.matcher(redactPlainTextWithoutEmbeddedUrls(safe.toString()))
+                    .replaceAll(Matcher.quoteReplacement(replacement));
         } catch (URISyntaxException | RuntimeException failure) {
             return "url[length=" + url.length() + "]";
         }
@@ -401,7 +455,7 @@ public final class RedactionPolicy {
     }
 
     private String redactPlainText(String input) {
-        return redactPlainTextWithoutEmbeddedUrls(redactEmbeddedAbsoluteUrls(input));
+        return redactEmbeddedSelectors(redactPlainTextWithoutEmbeddedUrls(redactEmbeddedAbsoluteUrls(input)));
     }
 
     private String redactPlainTextWithoutEmbeddedUrls(String input) {
@@ -701,6 +755,7 @@ public final class RedactionPolicy {
         private String replacement = DEFAULT_REPLACEMENT;
         private final LinkedHashSet<String> sensitiveKeys = new LinkedHashSet<>();
         private final List<String> literalSecrets = new ArrayList<>();
+        private boolean maskSelectorLiterals;
 
         private Builder() {}
 
@@ -722,6 +777,17 @@ public final class RedactionPolicy {
             if (literalSecret != null && !literalSecret.isEmpty() && !literalSecrets.contains(literalSecret)) {
                 literalSecrets.add(literalSecret);
             }
+            return this;
+        }
+
+        /**
+         * Removes every quoted literal and link text from recorded selectors, for tests that select elements by names
+         * or other data that no pattern recognises. Default: {@code false}.
+         *
+         * @since 0.8.0
+         */
+        public Builder maskSelectorLiterals(boolean value) {
+            maskSelectorLiterals = value;
             return this;
         }
 

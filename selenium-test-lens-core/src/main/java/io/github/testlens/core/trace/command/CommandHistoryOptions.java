@@ -18,6 +18,7 @@ public final class CommandHistoryOptions {
     private final int maxEntries;
     private final long maxBytes;
     private final PassedTraceRetention passedSessionRetention;
+    private final boolean callSites;
 
     private CommandHistoryOptions(Builder builder) {
         if (builder.maxEntries <= 0) throw new IllegalArgumentException("maxEntries must be greater than zero");
@@ -27,6 +28,7 @@ public final class CommandHistoryOptions {
         this.maxBytes = builder.maxBytes;
         this.passedSessionRetention = Objects.requireNonNull(
                 builder.passedSessionRetention, "passedSessionRetention must not be null");
+        this.callSites = builder.callSites;
     }
 
     /** Session-wide capture with the full history kept for passed and failed sessions. */
@@ -46,12 +48,16 @@ public final class CommandHistoryOptions {
     /** Returns what is kept when the session passes. Totals, phases and steps are kept in either case. */
     public PassedTraceRetention passedSessionRetention() { return passedSessionRetention; }
 
+    /** Returns whether commands of the test are recorded with the API call and the test code they came from. */
+    public boolean callSites() { return callSites; }
+
     /** Builder for immutable command-history options. @since 0.8.0 */
     public static final class Builder {
         private CommandCaptureMode captureMode = CommandCaptureMode.SESSION;
         private int maxEntries = DEFAULT_MAX_ENTRIES;
         private long maxBytes = DEFAULT_MAX_BYTES;
         private PassedTraceRetention passedSessionRetention = PassedTraceRetention.RETAIN_TRACE;
+        private boolean callSites = true;
 
         private Builder() { }
 
@@ -62,6 +68,11 @@ public final class CommandHistoryOptions {
             passedSessionRetention = value;
             return this;
         }
+        /**
+         * Records class, method and line of the test code that sent a command, and groups the polls of a Selenium wait.
+         * They are read from the call stack. Default: {@code true}.
+         */
+        public Builder callSites(boolean value) { callSites = value; return this; }
         public CommandHistoryOptions build() { return new CommandHistoryOptions(this); }
     }
 }
