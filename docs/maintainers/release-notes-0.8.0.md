@@ -25,6 +25,7 @@ one report. It follows 0.7.2 directly. The public API changed by additions only.
 
 - `ObservabilityMode.FAST` saves the live presentation and keeps the data.
 - `UiLocatorOptions.Builder.postTimeoutSampleDelay(Duration)` checks a timed-out wait once more. Disabled by default.
+- Session ids, access keys and command parameters are removed from the exception messages of Selenium. Earlier versions stored them.
 - E-mail addresses and long numbers are removed from selectors; `maskSelectorLiterals(true)` removes all literals.
 
 ## Compatibility

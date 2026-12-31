@@ -174,8 +174,8 @@ final class FlowRenderer {
                 .append("<span class=\"tl-node-name\">Unassigned actions</span><span class=\"tl-node-note\">")
                 .append(escape(position)).append(" &middot; outside every step</span></span><span class=\"tl-node-meta\">")
                 .append("<span class=\"tl-counter\">").append(escape(ReportFormat.plural(items.size(), "operation", "operations")))
-                .append("</span><span class=\"tl-status ").append(failed ? "failed" : "passed").append("\">")
-                .append(failed ? "Failed" : "Passed").append("</span></span></summary><div class=\"tl-node-body\"><ol class=\"tl-tree\">");
+                .append("</span><span class=\"tl-status ").append(failed ? "failed" : commandFailed ? "warning" : "passed").append("\">")
+                .append(failed ? "Failed" : commandFailed ? "Command failed" : "Passed").append("</span></span></summary><div class=\"tl-node-body\"><ol class=\"tl-tree\">");
         for (Object item : items) appendItem(out, session, model, item, focus, failureShots, whyAnchor);
         out.append("</ol></div></details></li>");
     }
@@ -260,7 +260,7 @@ final class FlowRenderer {
                     .append(row.kind == Kind.STAGE ? "stage" : "step").append(".");
             if (commands.total(row) > 0) {
                 out.append(" The WebDriver commands sent in it are listed below.");
-            } else if (commands.complete()) {
+            } else if (commands.observed(row)) {
                 out.append(" No WebDriver command was sent on its thread either.");
             } else if (row.failed()) {
                 out.append(" The failing command ran outside the Lens observability boundary, for example through the raw WebDriver.");

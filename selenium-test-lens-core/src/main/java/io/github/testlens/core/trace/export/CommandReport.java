@@ -127,6 +127,11 @@ final class CommandReport {
         return enabled() ? totals.getOrDefault(row.operationId(), 0L) : 0L;
     }
 
+    /** Whether the commands sent inside this row are known. A step reported by another tool has no recorded scope. */
+    boolean observed(Row row) {
+        return complete() && scopes.containsKey(row.operationId());
+    }
+
     /** Position on the session axis; the monotonic one when the row has a recorded scope. */
     Duration offset(Row row) {
         CommandScope scope = scopes.get(row.operationId());

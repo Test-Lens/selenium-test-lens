@@ -1,5 +1,6 @@
 package io.github.testlens.react;
 
+import io.github.testlens.core.trace.command.CommandContext;
 import org.openqa.selenium.By;
 import org.openqa.selenium.ElementClickInterceptedException;
 import org.openqa.selenium.NoSuchElementException;
@@ -57,7 +58,12 @@ public class ReactSafeExecutor {
     public <T> T doWithRetry(By locator,
                              String actionDescription,
                              Function<WebElement, T> op) {
+        try (CommandContext.Mark ignored = CommandContext.operation("react")) {
+            return retry(locator, actionDescription, op);
+        }
+    }
 
+    private <T> T retry(By locator, String actionDescription, Function<WebElement, T> op) {
         StaleElementReferenceException lastStale = null;
         NoSuchElementException lastNse = null;
 

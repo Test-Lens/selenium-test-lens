@@ -9,9 +9,11 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiPredicate;
@@ -33,7 +35,7 @@ public final class RedactionPolicy {
             "api-key", "apikey", "password", "passwd", "pwd", "secret", "client-secret",
             "client_secret", "token", "access-token", "access_token", "refresh-token",
             "refresh_token", "id-token", "id_token", "session", "sessionid", "jsessionid",
-            "csrf", "xsrf");
+            "csrf", "xsrf", "access-key", "access_key", "accesskey");
     private static final Pattern CREDENTIAL = Pattern.compile(
             "(?i)\\b(Bearer|Basic)(\\s+)[A-Za-z0-9._~+/-]+=*");
     private static final Pattern JWT = Pattern.compile(
@@ -44,16 +46,20 @@ public final class RedactionPolicy {
             "(?im)^(\\s*)([A-Za-z0-9_.%_-]+)(\\s*:\\s*)([^\\r\\n]*)$");
     private static final Pattern PLAIN_PAIR = Pattern.compile(
             "(?im)(^|[?&;,\\s{])([A-Za-z0-9_.%_-]+)(\\s*[:=]\\s*)([^&;,}\\r\\n]+)");
+    /** The first key of a map inside a map, which the pair of the outer key covers, as in capabilities. */
+    private static final Pattern NESTED_PAIR = Pattern.compile(
+            "(\\{)([A-Za-z0-9_.%_-]+)(\\s*[:=]\\s*)([^&;,}\\r\\n]+)");
     private static final Pattern QUOTED_JSON_KEY = Pattern.compile(
             "\"([A-Za-z0-9_.%_-]+)\"\\s*:");
-    private static final Pattern EMAIL = Pattern.compile(
-            "[A-Za-z0-9._%+-]{1,64}(?:@|%40)[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){1,8}");
+    private static final Pattern EMAIL_AT = Pattern.compile("(?:@|%40)[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){1,8}");
+    private static final int EMAIL_NAME = 64;
     /** Phone, identity, card and account numbers: nine or more digits, also in groups. */
     private static final Pattern LONG_NUMBER = Pattern.compile("(?<!\\d)\\d(?:[ -]?\\d){8,63}");
-    /** Where a Selenium selector starts inside another text, up to the end of its line. */
-    private static final Pattern EMBEDDED_SELECTOR = Pattern.compile("(By\\.[A-Za-z]{1,40}: |\"selector\"\\s?:\\s?)([^\\r\\n]*)");
-    private static final Pattern LINK_TEXT = Pattern.compile("(?i)((?:partial )?link text: |(?:partial)?linkText: )([^\\r\\n]*)");
-    private static final Pattern QUOTED = Pattern.compile("'[^'\\r\\n]*'|\"[^\"\\r\\n]*\"");
+    /** Where a Selenium selector starts inside another text. It ends with the JSON string, or with the line. */
+    private static final Pattern EMBEDDED_SELECTOR = Pattern.compile("By\\.[A-Za-z]{1,40}: |\"selector\"\\s?:\\s?|-> [a-z][a-z ]{1,20}: ");
+    private static final Pattern DRIVER_SESSION = Pattern.compile("(Session ID: |RemoteWebDriver: [^()\\r\\n]{1,80} \\()[A-Za-z0-9_-]{8,128}");
+    private static final String COMMAND = "Command: [";
+    private static final Pattern LINK_TEXT = Pattern.compile("(?i)((?:partial )?link text: |(?:partial)?linkText: |using=(?:partial )?link text, value=)([^\\r\\n]*)");
     private static final Set<String> SAFE_DIAGNOSTIC_PATH_SEGMENTS = Set.of(
             "schemaVersion", "result", "resultType", "payload", "header", "status", "evidence", "limitations",
             "confidence", "scenarioId", "sourcePatch", "selectorAccessPolicy", "pageObjectApisUsed",
@@ -366,7 +372,8 @@ public final class RedactionPolicy {
     public String redact(String input) {
         if (input == null || !enabled) return input;
         try {
-            String json = JsonRedactor.redact(input, this::isSensitiveKey, this::redactPlainText, replacement);
+            String json = JsonRedactor.redact(input, this::isSensitiveKey, (path, value) -> isSelectorKey(path)
+                    ? maskSelector(redactPlainText(value)) : redactPlainText(value), replacement);
             return json == null ? redactPlainText(input) : json;
         } catch (RuntimeException failure) {
             return FAILURE_REPLACEMENT;
@@ -391,21 +398,111 @@ public final class RedactionPolicy {
 
     private String maskSelector(String selector) {
         String safe = Matcher.quoteReplacement(replacement);
-        String result = EMAIL.matcher(selector).replaceAll(safe);
+        String result = maskEmails(selector);
         result = LONG_NUMBER.matcher(result).replaceAll(safe);
         if (!maskSelectorLiterals) return result;
         result = LINK_TEXT.matcher(result).replaceAll("$1" + safe);
-        return QUOTED.matcher(result).replaceAll(match -> {
-            String quote = match.group().substring(0, 1);
-            return Matcher.quoteReplacement(quote + replacement + quote);
-        });
+        return maskQuoted(result);
+    }
+
+    /** Starts at every separator, so a long text without an address costs one search. */
+    private String maskEmails(String text) {
+        if (text.indexOf('@') < 0 && !text.contains("%40")) return text;
+        Matcher at = EMAIL_AT.matcher(text);
+        StringBuilder out = new StringBuilder(text.length());
+        int copied = 0;
+        while (at.find()) {
+            int start = at.start();
+            while (start > copied && at.start() - start < EMAIL_NAME && isEmailName(text.charAt(start - 1))) start--;
+            if (start == at.start()) continue;
+            out.append(text, copied, start).append(replacement);
+            copied = at.end();
+        }
+        return out.append(text, copied, text.length()).toString();
+    }
+
+    private static boolean isEmailName(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || "._%+-".indexOf(c) >= 0;
+    }
+
+    /** Replaces the content of quoted literals. A literal that was cut off ends with its line. */
+    private String maskQuoted(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char quote = text.charAt(i);
+            out.append(quote);
+            if (quote != '\'' && quote != '"') continue;
+            out.append(replacement).append(quote);
+            i = quotedEnd(text, i) - 1;
+        }
+        return out.toString();
+    }
+
+    /** The position after the closing quote, or the end of the line when there is none. A backslash escapes. */
+    private static int quotedEnd(String text, int open) {
+        for (int i = open + 1; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\r' || c == '\n') return i;
+            if (c == '\\') i++;
+            else if (c == text.charAt(open)) return i + 1;
+        }
+        return text.length();
+    }
+
+    /**
+     * Selenium adds the failed command with the id of the browser session and all parameters to its messages, for
+     * example the arguments of a script. Only the name and a redacted selector are kept.
+     */
+    private String redactSeleniumDetails(String input) {
+        String text = input;
+        int at = text.indexOf(COMMAND);
+        if (at >= 0) {
+            StringBuilder out = new StringBuilder(text.length());
+            int copied = 0;
+            while (at >= 0) {
+                int separator = text.indexOf(", ", at);
+                int lineEnd = text.indexOf('\n', at);
+                if (separator < 0 || lineEnd >= 0 && separator > lineEnd) {
+                    at = text.indexOf(COMMAND, at + COMMAND.length());
+                    continue;
+                }
+                // The parameters can contain line breaks. The capabilities of the driver follow them.
+                int end = text.indexOf("\nCapabilities {", separator);
+                if (end < 0) end = lineEnd < 0 ? text.length() : lineEnd;
+                String command = text.substring(separator + 2, end);
+                int parameters = command.indexOf(" {");
+                String name = parameters < 0 ? "" : command.substring(0, parameters);
+                out.append(text, copied, at).append(COMMAND).append(replacement).append(", ").append(name)
+                        .append(name.startsWith("find") ? maskSelector(command.substring(parameters))
+                                : " {parameters not recorded}]");
+                copied = end;
+                at = text.indexOf(COMMAND, end);
+            }
+            text = out.append(text, copied, text.length()).toString();
+        }
+        return text.contains("Session ID: ") || text.contains("RemoteWebDriver: ")
+                ? DRIVER_SESSION.matcher(text).replaceAll("$1" + Matcher.quoteReplacement(replacement)) : text;
     }
 
     /** Selenium and Lens name the selector in messages, for example of a timeout or of a missing element. */
     private String redactEmbeddedSelectors(String input) {
-        if (!input.contains("By.") && !input.contains("\"selector\"")) return input;
-        return EMBEDDED_SELECTOR.matcher(input).replaceAll(match -> Matcher.quoteReplacement(
-                match.group().startsWith("By.") ? maskSelector(match.group()) : match.group(1) + maskSelector(match.group(2))));
+        if (!input.contains("By.") && !input.contains("\"selector\"") && !input.contains("-> ")) return input;
+        Matcher marker = EMBEDDED_SELECTOR.matcher(input);
+        StringBuilder out = new StringBuilder(input.length());
+        int copied = 0;
+        while (marker.find(copied)) {
+            boolean json = input.charAt(marker.start()) == '"';
+            int from = json ? marker.end() : marker.start();
+            int end = marker.end();
+            if (json && end < input.length() && input.charAt(end) == '"') {
+                end = quotedEnd(input, end);
+            } else {
+                while (end < input.length() && input.charAt(end) != '\n' && input.charAt(end) != '\r') end++;
+            }
+            out.append(input, copied, from).append(maskSelector(input.substring(from, end)));
+            copied = end;
+        }
+        return out.append(input, copied, input.length()).toString();
     }
 
     /** Diagnostics name fields with a selector {@code selector}, {@code retryLocator}, {@code locator.value} and similar. */
@@ -426,6 +523,26 @@ public final class RedactionPolicy {
         }
     }
 
+    /**
+     * Redacts named values that belong together, in their order. The text of a link locator is recognised by the
+     * strategy next to it, so {@link Builder#maskSelectorLiterals(boolean)} covers it as well.
+     *
+     * @since 0.8.0
+     */
+    public Map<String, String> redactValues(Map<String, String> values) {
+        Map<String, String> safe = new LinkedHashMap<>();
+        if (values == null) return safe;
+        values.forEach((key, value) -> {
+            String redacted = redact(key, value);
+            if (enabled && maskSelectorLiterals && redacted != null && key != null && key.endsWith("locator.value")) {
+                String strategy = values.get(key.substring(0, key.length() - "value".length()) + "strategy");
+                if (strategy != null && strategy.endsWith("link text")) redacted = replacement;
+            }
+            safe.put(key, redacted);
+        });
+        return safe;
+    }
+
     public String redactUrl(String url) {
         if (url == null || !enabled) return url;
         try {
@@ -441,8 +558,7 @@ public final class RedactionPolicy {
             if (authority != null) safe.append("//").append(authority);
             if (uri.getRawPath() != null) safe.append(uri.getRawPath());
             if (query != null) safe.append('?').append(query);
-            return EMAIL.matcher(redactPlainTextWithoutEmbeddedUrls(safe.toString()))
-                    .replaceAll(Matcher.quoteReplacement(replacement));
+            return maskEmails(redactPlainTextWithoutEmbeddedUrls(safe.toString()));
         } catch (URISyntaxException | RuntimeException failure) {
             return "url[length=" + url.length() + "]";
         }
@@ -451,11 +567,12 @@ public final class RedactionPolicy {
     private String replaceSensitivePairs(String input) {
         String headers = replacePairs(input, HEADER_PAIR);
         String quoted = replaceJsonLikeSensitivePairs(headers);
-        return replacePairs(quoted, PLAIN_PAIR);
+        return replacePairs(replacePairs(quoted, PLAIN_PAIR), NESTED_PAIR);
     }
 
     private String redactPlainText(String input) {
-        return redactEmbeddedSelectors(redactPlainTextWithoutEmbeddedUrls(redactEmbeddedAbsoluteUrls(input)));
+        return redactEmbeddedSelectors(redactPlainTextWithoutEmbeddedUrls(
+                redactEmbeddedAbsoluteUrls(redactSeleniumDetails(input))));
     }
 
     private String redactPlainTextWithoutEmbeddedUrls(String input) {

@@ -1,6 +1,6 @@
 # Generated stable/advanced API compatibility manifest. Do not edit by hand.
-# Types: 321
-# Public callable methods/constructors: 2513
+# Types: 322
+# Public callable methods/constructors: 2532
 # Regenerate: mvn -DskipTests compile; ./scripts/check-public-api.ps1 -Update
 
 MODULE selenium-test-lens-core
@@ -243,6 +243,7 @@ TYPE io.github.testlens.core.redaction.RedactionPolicy$Builder
   public io.github.testlens.core.redaction.RedactionPolicy$Builder replacement(java.lang.String)
   public io.github.testlens.core.redaction.RedactionPolicy$Builder sensitiveKey(java.lang.String)
   public io.github.testlens.core.redaction.RedactionPolicy$Builder secret(java.lang.String)
+  public io.github.testlens.core.redaction.RedactionPolicy$Builder maskSelectorLiterals(boolean)
   public io.github.testlens.core.redaction.RedactionPolicy build()
 TYPE io.github.testlens.core.redaction.RedactionPolicy$SensitiveContentFinding
   public io.github.testlens.core.redaction.RedactionPolicy$SensitiveContentFinding(io.github.testlens.core.redaction.RedactionPolicy$SensitiveContentRule, java.lang.String)
@@ -281,7 +282,9 @@ TYPE io.github.testlens.core.redaction.RedactionPolicy
   public java.util.List<io.github.testlens.core.redaction.RedactionPolicy$StructuredRedactionFinding> inspectStructuredAgentOutput(java.lang.String, java.util.Set<java.lang.String>, java.util.function.BiPredicate<java.lang.String, java.lang.String>)
   public java.util.List<io.github.testlens.core.redaction.RedactionPolicy$SensitiveContentFinding> inspectGeneratedSource(java.lang.String)
   public java.lang.String redact(java.lang.String)
+  public java.lang.String redactSelector(java.lang.String)
   public java.lang.String redact(java.lang.String, java.lang.String)
+  public java.util.Map<java.lang.String, java.lang.String> redactValues(java.util.Map<java.lang.String, java.lang.String>)
   public java.lang.String redactUrl(java.lang.String)
 TYPE io.github.testlens.core.trace.PassedTraceRetention
   public static final io.github.testlens.core.trace.PassedTraceRetention RETAIN_TRACE
@@ -697,6 +700,17 @@ TYPE io.github.testlens.core.trace.UiTestLensSession
   public java.nio.file.Path exportHtml(java.nio.file.Path, io.github.testlens.core.trace.export.TraceHtmlExportOptions)
   public java.nio.file.Path exportHtmlReport()
   public java.nio.file.Path exportHtmlReport(io.github.testlens.core.trace.export.TraceHtmlExportOptions)
+TYPE io.github.testlens.core.trace.command.CommandCallSite
+  public static final io.github.testlens.core.trace.command.CommandCallSite UNKNOWN
+  public io.github.testlens.core.trace.command.CommandCallSite(java.lang.String, java.lang.String, java.lang.String, long, long)
+  public final java.lang.String toString()
+  public final int hashCode()
+  public final boolean equals(java.lang.Object)
+  public java.lang.String api()
+  public java.lang.String via()
+  public java.lang.String caller()
+  public long waitId()
+  public long path()
 TYPE io.github.testlens.core.trace.command.CommandCaptureMode
   public static final io.github.testlens.core.trace.command.CommandCaptureMode SESSION
   public static final io.github.testlens.core.trace.command.CommandCaptureMode FACADE
@@ -728,7 +742,7 @@ TYPE io.github.testlens.core.trace.command.CommandCoverage
   public io.github.testlens.core.trace.command.CommandCaptureMode effective()
   public java.lang.String reason()
 TYPE io.github.testlens.core.trace.command.CommandEntry
-  public io.github.testlens.core.trace.command.CommandEntry(long, io.github.testlens.core.trace.command.CommandOrigin, java.lang.String, io.github.testlens.core.trace.command.CommandCategory, java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, java.lang.String, java.time.Instant, java.time.Duration, java.time.Duration, io.github.testlens.core.trace.command.CommandOutcome, java.lang.String, java.lang.String)
+  public io.github.testlens.core.trace.command.CommandEntry(long, io.github.testlens.core.trace.command.CommandOrigin, java.lang.String, io.github.testlens.core.trace.command.CommandCategory, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, java.lang.String, java.time.Instant, java.time.Duration, java.time.Duration, io.github.testlens.core.trace.command.CommandOutcome, java.lang.String, java.lang.String)
   public boolean event()
   public boolean failed()
   public final java.lang.String toString()
@@ -741,6 +755,8 @@ TYPE io.github.testlens.core.trace.command.CommandEntry
   public java.lang.String target()
   public java.lang.String detail()
   public java.lang.String via()
+  public java.lang.String api()
+  public java.lang.String caller()
   public java.lang.String scopeId()
   public long threadId()
   public java.lang.String threadName()
@@ -765,6 +781,7 @@ TYPE io.github.testlens.core.trace.command.CommandHistoryOptions$Builder
   public io.github.testlens.core.trace.command.CommandHistoryOptions$Builder maxEntries(int)
   public io.github.testlens.core.trace.command.CommandHistoryOptions$Builder maxBytes(long)
   public io.github.testlens.core.trace.command.CommandHistoryOptions$Builder passedSessionRetention(io.github.testlens.core.trace.PassedTraceRetention)
+  public io.github.testlens.core.trace.command.CommandHistoryOptions$Builder callSites(boolean)
   public io.github.testlens.core.trace.command.CommandHistoryOptions build()
 TYPE io.github.testlens.core.trace.command.CommandHistoryOptions
   public static io.github.testlens.core.trace.command.CommandHistoryOptions defaults()
@@ -773,6 +790,7 @@ TYPE io.github.testlens.core.trace.command.CommandHistoryOptions
   public int maxEntries()
   public long maxBytes()
   public io.github.testlens.core.trace.PassedTraceRetention passedSessionRetention()
+  public boolean callSites()
 TYPE io.github.testlens.core.trace.command.CommandLoss
   public io.github.testlens.core.trace.command.CommandLoss(long, long, long, long, long, long)
   public long lostEntries()
@@ -801,7 +819,7 @@ TYPE io.github.testlens.core.trace.command.CommandOutcome
   public static io.github.testlens.core.trace.command.CommandOutcome[] values()
   public static io.github.testlens.core.trace.command.CommandOutcome valueOf(java.lang.String)
 TYPE io.github.testlens.core.trace.command.CommandScope
-  public io.github.testlens.core.trace.command.CommandScope(java.lang.String, java.lang.String, io.github.testlens.core.trace.command.CommandScopeKind, io.github.testlens.core.trace.command.TestPhase, boolean, java.lang.String, long, java.time.Instant, java.time.Duration, java.time.Duration, io.github.testlens.core.trace.TraceStatus, long, long, java.time.Duration)
+  public io.github.testlens.core.trace.command.CommandScope(java.lang.String, java.lang.String, io.github.testlens.core.trace.command.CommandScopeKind, io.github.testlens.core.trace.command.TestPhase, boolean, java.lang.String, long, java.time.Instant, java.time.Duration, java.time.Duration, io.github.testlens.core.trace.TraceStatus, long, long, java.time.Duration, long)
   public final java.lang.String toString()
   public final int hashCode()
   public final boolean equals(java.lang.Object)
@@ -819,11 +837,13 @@ TYPE io.github.testlens.core.trace.command.CommandScope
   public long commands()
   public long failedCommands()
   public java.time.Duration commandTime()
+  public long polls()
 TYPE io.github.testlens.core.trace.command.CommandScopeKind
   public static final io.github.testlens.core.trace.command.CommandScopeKind PHASE
   public static final io.github.testlens.core.trace.command.CommandScopeKind STEP
   public static final io.github.testlens.core.trace.command.CommandScopeKind STAGE
   public static final io.github.testlens.core.trace.command.CommandScopeKind OPERATION
+  public static final io.github.testlens.core.trace.command.CommandScopeKind WAIT
   public static io.github.testlens.core.trace.command.CommandScopeKind[] values()
   public static io.github.testlens.core.trace.command.CommandScopeKind valueOf(java.lang.String)
 TYPE io.github.testlens.core.trace.command.CommandTiming
@@ -2593,6 +2613,7 @@ TYPE io.github.testlens.selenium.locator.UiLocatorOptions$Builder
   public io.github.testlens.selenium.locator.UiLocatorOptions$Builder retryOnNotInteractable(boolean)
   public io.github.testlens.selenium.locator.UiLocatorOptions$Builder highlightBeforeAction(boolean)
   public io.github.testlens.selenium.locator.UiLocatorOptions$Builder javascriptClickFallback(boolean)
+  public io.github.testlens.selenium.locator.UiLocatorOptions$Builder postTimeoutSampleDelay(java.time.Duration)
   public io.github.testlens.selenium.locator.UiLocatorOptions build()
 TYPE io.github.testlens.selenium.locator.UiLocatorOptions
   public static io.github.testlens.selenium.locator.UiLocatorOptions defaults()
@@ -2606,6 +2627,7 @@ TYPE io.github.testlens.selenium.locator.UiLocatorOptions
   public boolean retryOnNotInteractable()
   public boolean highlightBeforeAction()
   public boolean javascriptClickFallback()
+  public java.time.Duration postTimeoutSampleDelay()
 TYPE io.github.testlens.selenium.network.NetworkAssertionError
   public io.github.testlens.selenium.network.NetworkAssertionError(java.lang.String, io.github.testlens.selenium.network.NetworkSummary)
   public io.github.testlens.selenium.network.NetworkAssertionError(java.lang.String, io.github.testlens.selenium.network.NetworkSummary, io.github.testlens.selenium.network.NetworkWaitResult)

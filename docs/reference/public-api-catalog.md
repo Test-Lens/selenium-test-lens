@@ -7,7 +7,7 @@ search:
 
 This generated catalog is the optional binary-surface reference for every published public type, constructor, method, and field. Start with [Capabilities](../capabilities.md) and the functional navigation for behavior, workflows, and examples. Internal-style types appear only because Java consumers can currently access them.
 
-Inventory: **854 public types** and **6166 public callable methods/constructors** (including public nested types and compiler-generated record/enum members).
+Inventory: **855 public types** and **6188 public callable methods/constructors** (including public nested types and compiler-generated record/enum members).
 
 Classifications: USER_API is the normal consumer path; ADVANCED_API is supported specialized functionality; LOW_LEVEL_API exposes legacy lower abstractions; INTERNAL_STYLE_PUBLIC is the legacy binary-public implementation surface; TOOLING and INTERNAL are published implementation surfaces without a compatibility promise.
 
@@ -83,6 +83,7 @@ Signature details are split by published artifact and Java package to keep indiv
 | io.github.testlens.core.trace.TraceTimeline | io.github.testlens.core.trace | ADVANCED_API | class | [signatures](public-api/selenium-test-lens-core-io-github-testlens-core-trace.md#io-github-testlens-core-trace-tracetimeline) |
 | io.github.testlens.core.trace.UiTestLensSession$DiagnosticStepScope | io.github.testlens.core.trace | INTERNAL_STYLE_PUBLIC | class | [signatures](public-api/selenium-test-lens-core-io-github-testlens-core-trace.md#io-github-testlens-core-trace-uitestlenssession-diagnosticstepscope) |
 | io.github.testlens.core.trace.UiTestLensSession | io.github.testlens.core.trace | ADVANCED_API | class | [signatures](public-api/selenium-test-lens-core-io-github-testlens-core-trace.md#io-github-testlens-core-trace-uitestlenssession) |
+| io.github.testlens.core.trace.command.CommandCallSite | io.github.testlens.core.trace.command | ADVANCED_API | record | [signatures](public-api/selenium-test-lens-core-io-github-testlens-core-trace-command.md#io-github-testlens-core-trace-command-commandcallsite) |
 | io.github.testlens.core.trace.command.CommandCaptureMode | io.github.testlens.core.trace.command | USER_API | enum | [signatures](public-api/selenium-test-lens-core-io-github-testlens-core-trace-command.md#io-github-testlens-core-trace-command-commandcapturemode) |
 | io.github.testlens.core.trace.command.CommandCategory | io.github.testlens.core.trace.command | USER_API | enum | [signatures](public-api/selenium-test-lens-core-io-github-testlens-core-trace-command.md#io-github-testlens-core-trace-command-commandcategory) |
 | io.github.testlens.core.trace.command.CommandContext$Mark | io.github.testlens.core.trace.command | LOW_LEVEL_API | class | [signatures](public-api/selenium-test-lens-core-io-github-testlens-core-trace-command.md#io-github-testlens-core-trace-command-commandcontext-mark) |

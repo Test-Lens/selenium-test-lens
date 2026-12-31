@@ -43,7 +43,8 @@ The commands that `WebDriverWait` and `FluentWait` send from one place of the te
 polls and the time from its first command to its last answer. The sleep after the last poll is not included, because no
 command marks its end. Selenium does not tell whether the condition was met, so the entry says **Ended**, and an exception
 of the wait appears at the step it left. When a loop waits several times at the same place without another command in
-between, those waits are one entry without a number of polls.
+between, those waits are one entry without a number of polls. A condition can call Lens; its operations are listed separately and
+the wait stays one entry.
 
 ## In the report
 

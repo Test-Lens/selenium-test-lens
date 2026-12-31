@@ -14,7 +14,7 @@ A report shows the whole test, whichever API it uses. The public API changed by 
 - `CommandHistoryOptions` (`TestLensOptions.Builder.commandHistory(...)`, `testLens.commandCapture`, `testLens.commandRetention`) configures the capture mode, limits and the retention for passed sessions independently of FAST and of `traceRetention`. `CommandHistory.loss()` counts everything that was observed and dropped.
 - The HTML report shows the commands of each step and operation, native actions in the test flow, a chronological axis of all commands and browser events with filters, and a **Time** section with the fixtures and the test body. `trace.json` has the additive object `commandHistory`.
 - Commands of the test carry the API call and the code they came from (`CommandEntry.api()`, `caller()`, `via()`), for example `WebElement.click` and `LoginPage.signIn:42 < LoginTest.customer:18`. The commands of a `WebDriverWait` form one collapsed entry with its number of polls. `CommandHistoryOptions.Builder.callSites(false)` turns both off.
-- `RedactionPolicy.redactSelector(String)`, and `RedactionPolicy.Builder.maskSelectorLiterals(boolean)` (default `false`), which removes every quoted literal and link text from selectors.
+- `RedactionPolicy.redactValues(Map)`, `RedactionPolicy.redactSelector(String)`, and `RedactionPolicy.Builder.maskSelectorLiterals(boolean)` (default `false`), which removes every quoted literal and link text from selectors.
 - JUnit 5 and TestNG integrations measure fixtures, test body and creation of the browser as lifecycle phases.
 - `UiLocatorOptions.Builder.postTimeoutSampleDelay(Duration)` (default `Duration.ZERO`, disabled) checks the condition of a timed-out `UiLocator` wait exactly once more after the delay and records the result as `postTimeoutSample`, `postTimeoutState`, `postTimeoutElapsedMs` and `postTimeoutMatchedElements` or `postTimeoutMatchedElementsAtLeast` in the wait event, and with the prefix `operation.` in `TraceFailure.details()`. A trace can then tell a wrong locator from an element that appeared shortly after the timeout. The wait still fails with the same exception, and its own fields and times do not include the delay. The option makes every wait that times out longer by the delay, including a timeout the test handles on purpose, and it detects only elements that are late by at most the delay. A failure screenshot is taken after the check and can already show the late element.
 
@@ -24,6 +24,12 @@ A report shows the whole test, whichever API it uses. The public API changed by 
 - During a session `RemoteWebDriver.getCommandExecutor()` returns a forwarding executor. A cast to `HttpCommandExecutor` works as before; a cast to a more specific class needs `CommandCaptureMode.FACADE` or `OFF`.
 - E-mail addresses and numbers with nine or more digits are removed from selectors in reports, logs and stored exception messages, and e-mail addresses from URLs. Tests select elements by the data they look for, and that data was stored.
 - A failure of native Selenium inside a step names the failed WebDriver command instead of stating that it ran outside the observability boundary.
+- `accessKey`, `access-key` and `access_key` are sensitive keys by default, also inside nested maps such as the `bstack:options` that Selenium prints with the capabilities.
+- Commands of the React module are marked as Lens operations.
+
+### Security
+
+- The line `Command: [...]` that Selenium adds to its exception messages no longer reaches reports, logs or failure bundles with the WebDriver session id and the parameters, for example script arguments. Earlier versions stored it. The name of the command and a redacted selector remain.
 
 ## [0.7.2] - 2026-12-30
 

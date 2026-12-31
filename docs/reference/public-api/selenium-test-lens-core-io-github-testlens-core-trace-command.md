@@ -7,6 +7,27 @@ search:
 
 Generated binary-surface details. For behavior and examples, return to the [functional reference](../index.md) or follow the mapped documentation link.
 
+## `io.github.testlens.core.trace.command.CommandCallSite` {#io-github-testlens-core-trace-command-commandcallsite}
+
+- Artifact/module: `selenium-test-lens-core`
+- Package: `io.github.testlens.core.trace.command`
+- Classification: `ADVANCED_API`
+- Type kind: `record`
+- Functional documentation: [docs/observability/command-history.md](../../observability/command-history.md)
+
+```java
+public static final io.github.testlens.core.trace.command.CommandCallSite UNKNOWN
+public io.github.testlens.core.trace.command.CommandCallSite(java.lang.String, java.lang.String, java.lang.String, long, long)
+public final java.lang.String toString()
+public final int hashCode()
+public final boolean equals(java.lang.Object)
+public java.lang.String api()
+public java.lang.String via()
+public java.lang.String caller()
+public long waitId()
+public long path()
+```
+
 ## `io.github.testlens.core.trace.command.CommandCaptureMode` {#io-github-testlens-core-trace-command-commandcapturemode}
 
 - Artifact/module: `selenium-test-lens-core`
@@ -120,7 +141,7 @@ public java.lang.String detail()
 - Functional documentation: [docs/observability/command-history.md](../../observability/command-history.md)
 
 ```java
-public io.github.testlens.core.trace.command.CommandEntry(long, io.github.testlens.core.trace.command.CommandOrigin, java.lang.String, io.github.testlens.core.trace.command.CommandCategory, java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, java.lang.String, java.time.Instant, java.time.Duration, java.time.Duration, io.github.testlens.core.trace.command.CommandOutcome, java.lang.String, java.lang.String)
+public io.github.testlens.core.trace.command.CommandEntry(long, io.github.testlens.core.trace.command.CommandOrigin, java.lang.String, io.github.testlens.core.trace.command.CommandCategory, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, java.lang.String, long, java.lang.String, java.time.Instant, java.time.Duration, java.time.Duration, io.github.testlens.core.trace.command.CommandOutcome, java.lang.String, java.lang.String)
 public boolean event()
 public boolean failed()
 public final java.lang.String toString()
@@ -133,6 +154,8 @@ public io.github.testlens.core.trace.command.CommandCategory category()
 public java.lang.String target()
 public java.lang.String detail()
 public java.lang.String via()
+public java.lang.String api()
+public java.lang.String caller()
 public java.lang.String scopeId()
 public long threadId()
 public java.lang.String threadName()
@@ -177,6 +200,7 @@ public io.github.testlens.core.trace.command.CommandHistoryOptions$Builder captu
 public io.github.testlens.core.trace.command.CommandHistoryOptions$Builder maxEntries(int)
 public io.github.testlens.core.trace.command.CommandHistoryOptions$Builder maxBytes(long)
 public io.github.testlens.core.trace.command.CommandHistoryOptions$Builder passedSessionRetention(io.github.testlens.core.trace.PassedTraceRetention)
+public io.github.testlens.core.trace.command.CommandHistoryOptions$Builder callSites(boolean)
 public io.github.testlens.core.trace.command.CommandHistoryOptions build()
 ```
 
@@ -195,6 +219,7 @@ public io.github.testlens.core.trace.command.CommandCaptureMode captureMode()
 public int maxEntries()
 public long maxBytes()
 public io.github.testlens.core.trace.PassedTraceRetention passedSessionRetention()
+public boolean callSites()
 ```
 
 ## `io.github.testlens.core.trace.command.CommandLoss` {#io-github-testlens-core-trace-command-commandloss}
@@ -263,7 +288,7 @@ public static io.github.testlens.core.trace.command.CommandOutcome valueOf(java.
 - Functional documentation: [docs/observability/command-history.md](../../observability/command-history.md)
 
 ```java
-public io.github.testlens.core.trace.command.CommandScope(java.lang.String, java.lang.String, io.github.testlens.core.trace.command.CommandScopeKind, io.github.testlens.core.trace.command.TestPhase, boolean, java.lang.String, long, java.time.Instant, java.time.Duration, java.time.Duration, io.github.testlens.core.trace.TraceStatus, long, long, java.time.Duration)
+public io.github.testlens.core.trace.command.CommandScope(java.lang.String, java.lang.String, io.github.testlens.core.trace.command.CommandScopeKind, io.github.testlens.core.trace.command.TestPhase, boolean, java.lang.String, long, java.time.Instant, java.time.Duration, java.time.Duration, io.github.testlens.core.trace.TraceStatus, long, long, java.time.Duration, long)
 public final java.lang.String toString()
 public final int hashCode()
 public final boolean equals(java.lang.Object)
@@ -281,6 +306,7 @@ public io.github.testlens.core.trace.TraceStatus status()
 public long commands()
 public long failedCommands()
 public java.time.Duration commandTime()
+public long polls()
 ```
 
 ## `io.github.testlens.core.trace.command.CommandScopeKind` {#io-github-testlens-core-trace-command-commandscopekind}
@@ -296,6 +322,7 @@ public static final io.github.testlens.core.trace.command.CommandScopeKind PHASE
 public static final io.github.testlens.core.trace.command.CommandScopeKind STEP
 public static final io.github.testlens.core.trace.command.CommandScopeKind STAGE
 public static final io.github.testlens.core.trace.command.CommandScopeKind OPERATION
+public static final io.github.testlens.core.trace.command.CommandScopeKind WAIT
 public static io.github.testlens.core.trace.command.CommandScopeKind[] values()
 public static io.github.testlens.core.trace.command.CommandScopeKind valueOf(java.lang.String)
 ```
@@ -325,7 +352,9 @@ public io.github.testlens.core.trace.command.CommandHistoryOptions options()
 public synchronized void coverage(io.github.testlens.core.trace.command.CommandCaptureMode, java.lang.String)
 public synchronized io.github.testlens.core.trace.command.CommandCoverage coverage()
 public void onClose(java.lang.Runnable)
+public boolean wantsCallSite()
 public io.github.testlens.core.trace.command.CommandTimeline$Pending begin(io.github.testlens.core.trace.command.CommandDescription)
+public io.github.testlens.core.trace.command.CommandTimeline$Pending begin(io.github.testlens.core.trace.command.CommandDescription, io.github.testlens.core.trace.command.CommandCallSite)
 public void finish(io.github.testlens.core.trace.command.CommandTimeline$Pending, long, io.github.testlens.core.trace.command.CommandOutcome, java.lang.String, java.lang.String)
 public synchronized void describeTarget(io.github.testlens.core.trace.command.CommandTimeline$Pending, java.lang.String)
 public void event(java.lang.String, java.lang.String, java.lang.String, java.time.Instant, boolean)
@@ -333,6 +362,7 @@ public void openScope(java.lang.String, io.github.testlens.core.trace.command.Co
 public java.lang.String openPhase(io.github.testlens.core.trace.command.TestPhase, java.lang.String)
 public synchronized void addPhase(io.github.testlens.core.trace.command.TestPhase, java.lang.String, java.time.Instant, java.time.Instant, io.github.testlens.core.trace.TraceStatus, boolean)
 public void closeScope(java.lang.String, io.github.testlens.core.trace.TraceStatus)
+public void closeScope(java.lang.String, io.github.testlens.core.trace.TraceStatus, java.time.Duration)
 public void close(io.github.testlens.core.trace.TraceStatus)
 public synchronized io.github.testlens.core.trace.command.CommandHistory history()
 public void lost()

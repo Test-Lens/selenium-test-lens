@@ -70,6 +70,8 @@ public final class CommandTimeline {
     private Runnable onClose;
     /** Smallest delay between an event at the browser and its arrival here; includes a difference of the clocks. */
     private long eventDelayNanos = Long.MAX_VALUE;
+    /** A wait whose condition called Lens. The next poll of the same wait continues it. */
+    private final ThreadLocal<Scope> interruptedWait = new ThreadLocal<>();
     /** Names of threads as seen outside a command, because Selenium renames a thread while it sends one. */
     private final Map<Long, String> threadNames = new LinkedHashMap<>(16, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<Long, String> eldest) {
@@ -195,6 +197,20 @@ public final class CommandTimeline {
         boolean waiting = top != null && top.kind == CommandScopeKind.WAIT;
         if (waiting && top.waitId == site.waitId()) return top;
         if (waiting) endWait(top);
+        Scope interrupted = interruptedWait.get();
+        if (interrupted != null && interrupted.parent == around) {
+            interruptedWait.remove();
+            if (interrupted.waitId == site.waitId()) {
+                synchronized (this) { interrupted.finished = false; }
+                Deque<Scope> stack = openScopes.get();
+                if (stack == null) {
+                    stack = new ArrayDeque<>();
+                    openScopes.set(stack);
+                }
+                stack.push(interrupted);
+                return interrupted;
+            }
+        }
         if (site.waitId() == 0L) return around;
         Deque<Scope> stack = openScopes.get();
         Scope scope;
@@ -220,6 +236,12 @@ public final class CommandTimeline {
     private void endWait(Scope scope) {
         synchronized (this) { scope.finished = true; }
         top();
+    }
+
+    /** Whether the condition of a Selenium wait is running, and not code after the wait. */
+    private static boolean insideWait() {
+        return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame -> frame.getMethodName().equals("until")
+                && frame.getClassName().equals("org.openqa.selenium.support.ui.FluentWait")));
     }
 
     /** The entry exists already, so a text that cannot be redacted is replaced and the entry is not lost. */
@@ -300,6 +322,7 @@ public final class CommandTimeline {
             Scope parent = top();
             if (parent != null && parent.kind == CommandScopeKind.WAIT) {
                 endWait(parent);
+                if (insideWait()) interruptedWait.set(parent);
                 parent = top();
             }
             Deque<Scope> stack = openScopes.get();

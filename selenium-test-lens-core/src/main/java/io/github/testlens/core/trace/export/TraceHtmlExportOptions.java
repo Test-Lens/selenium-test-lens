@@ -150,7 +150,7 @@ public final class TraceHtmlExportOptions {
      * Returns how many WebDriver commands and browser events the time axis of the page lists. A suite report divides
      * the number between its sessions. The page states how many entries it leaves out; the JSON trace holds them all.
      *
-     * @return the row limit, 5000 by default
+     * @return the row limit, 20,000 by default
      * @since 0.8.0
      */
     public int maxCommandRows() {

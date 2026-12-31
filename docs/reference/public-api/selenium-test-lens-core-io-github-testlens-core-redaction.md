@@ -20,6 +20,7 @@ public io.github.testlens.core.redaction.RedactionPolicy$Builder enabled(boolean
 public io.github.testlens.core.redaction.RedactionPolicy$Builder replacement(java.lang.String)
 public io.github.testlens.core.redaction.RedactionPolicy$Builder sensitiveKey(java.lang.String)
 public io.github.testlens.core.redaction.RedactionPolicy$Builder secret(java.lang.String)
+public io.github.testlens.core.redaction.RedactionPolicy$Builder maskSelectorLiterals(boolean)
 public io.github.testlens.core.redaction.RedactionPolicy build()
 ```
 
@@ -98,6 +99,8 @@ public java.util.List<io.github.testlens.core.redaction.RedactionPolicy$Structur
 public java.util.List<io.github.testlens.core.redaction.RedactionPolicy$StructuredRedactionFinding> inspectStructuredAgentOutput(java.lang.String, java.util.Set<java.lang.String>, java.util.function.BiPredicate<java.lang.String, java.lang.String>)
 public java.util.List<io.github.testlens.core.redaction.RedactionPolicy$SensitiveContentFinding> inspectGeneratedSource(java.lang.String)
 public java.lang.String redact(java.lang.String)
+public java.lang.String redactSelector(java.lang.String)
 public java.lang.String redact(java.lang.String, java.lang.String)
+public java.util.Map<java.lang.String, java.lang.String> redactValues(java.util.Map<java.lang.String, java.lang.String>)
 public java.lang.String redactUrl(java.lang.String)
 ```

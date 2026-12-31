@@ -1,6 +1,9 @@
 package io.github.testlens;
 
 import io.github.testlens.core.trace.PassedTraceRetention;
+import io.github.testlens.core.trace.TraceEvent;
+import io.github.testlens.core.trace.TraceEventType;
+import io.github.testlens.core.trace.TraceStatus;
 import io.github.testlens.core.trace.UiTestLensSession;
 import io.github.testlens.core.trace.command.CommandCaptureMode;
 import io.github.testlens.core.trace.command.CommandHistoryOptions;
@@ -14,9 +17,11 @@ import org.openqa.selenium.By;
 import org.openqa.selenium.ImmutableCapabilities;
 import org.openqa.selenium.NoSuchElementException;
 import org.openqa.selenium.remote.RemoteWebDriver;
+import org.openqa.selenium.support.ui.WebDriverWait;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -64,6 +69,36 @@ class CommandReportTest {
         assertTrue(html.contains("\n" + scope + "\tSTEP\tPay\tPay") || html.contains(">" + scope + "\tSTEP\tPay\tPay"), scope);
         assertEquals("WebElement.click", column(axis, "clickElement", 9));
         assertFalse(html.contains("id=\"tl-command-note\""), "nothing was lost");
+    }
+
+    @Test
+    void aWaitWhoseConditionCallsLensStaysOneWait() {
+        TestLens lens = start(CommandHistoryOptions.defaults());
+        for (int round = 0; round < 2; round++) {
+            int[] polls = {0};
+            new WebDriverWait(driver, Duration.ofSeconds(5)).pollingEvery(Duration.ofMillis(2)).until(any -> {
+                lens.locator(By.id("busy")).isVisible();
+                driver.findElement(By.id("row"));
+                return ++polls[0] == 4;
+            });
+            lens.locator(By.id("next")).isVisible();
+            driver.getTitle();
+        }
+        List<CommandScope> waits = lens.finishPassed().session().commandHistory().scopes().stream()
+                .filter(scope -> scope.kind() == CommandScopeKind.WAIT).toList();
+        assertEquals(2, waits.size(), waits.toString());
+        waits.forEach(wait -> assertEquals(4, wait.commands(), wait.toString()));
+    }
+
+    @Test
+    void aStepReportedByAnotherToolMakesNoClaimAboutItsCommands() {
+        TestLens lens = start(CommandHistoryOptions.defaults());
+        lens.session().orElseThrow().addEvent(TraceEvent.builder(TraceEventType.STEP_STARTED, TraceStatus.STARTED, "Foreign").attribute("metadata.operationId", "foreign-1").build());
+        driver.getTitle();
+        lens.session().orElseThrow().addEvent(TraceEvent.builder(TraceEventType.STEP_PASSED, TraceStatus.PASSED, "Foreign").attribute("metadata.operationId", "foreign-1").build());
+        String html = html(lens.finishPassed().session(), TraceHtmlExportOptions.defaults());
+        assertTrue(html.contains("Foreign"));
+        assertFalse(html.contains("No WebDriver command was sent on its thread either."));
     }
 
     @Test

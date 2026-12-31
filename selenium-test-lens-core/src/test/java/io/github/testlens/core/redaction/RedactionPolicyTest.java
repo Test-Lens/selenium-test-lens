@@ -10,6 +10,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.function.UnaryOperator;
 
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RedactionPolicyTest {
@@ -382,6 +383,47 @@ class RedactionPolicyTest {
         }
         assertEquals("order 1234567890 of jan@example.com", policy.redact("order 1234567890 of jan@example.com"),
                 "other text keeps the rules it always had");
+    }
+
+    @Test
+    void literalsBehindEscapedQuotesAndCutOffLiteralsAreMasked() {
+        RedactionPolicy policy = RedactionPolicy.builder().maskSelectorLiterals(true).build();
+        String chrome = policy.redact("no such element: {\"method\":\"xpath\",\"selector\":\"//a[text()=\\\"Jan Canary\\\"]\"} (Session info: chrome=143)");
+        assertFalse(chrome.contains("Canary"), chrome);
+        assertTrue(chrome.contains("(Session info: chrome=143)"), chrome);
+        assertEquals("xpath: //td[.='[REDACTED]']", policy.redactSelector("xpath: //td[.='Jan \\' Canary']"));
+        assertEquals("xpath: //td[.='[REDACTED]'", policy.redactSelector("xpath: //td[.='Jan Can..."));
+    }
+
+    @Test
+    void aLongLineAroundASelectorKeepsItsTextAndIsRedactedQuickly() {
+        String data = "QUJD".repeat(500_000);
+        String line = "{\"selector\":\"//a[.='jan@example.com']\",\"mail\":\"other@example.com\",\"image\":\"" + data + "\"}";
+        // The first text is JSON, the second only looks like it.
+        assertEquals(line.replace("jan@example.com", "[REDACTED]"), RedactionPolicy.defaults().redact(line));
+        String message = "no such element: " + line;
+        String safe = assertTimeout(Duration.ofSeconds(5), () -> RedactionPolicy.defaults().redact(message));
+        assertEquals(message.replace("jan@example.com", "[REDACTED]"), safe);
+        assertTimeout(Duration.ofSeconds(5), () -> RedactionPolicy.defaults().redactUrl("https://example.com/" + data + "@"));
+    }
+
+    @Test
+    void theCommandThatSeleniumAddsToItsMessagesKeepsNoParameters() {
+        RedactionPolicy policy = RedactionPolicy.defaults();
+        String message = "javascript error: boom\nBuild info: version: '4.39.0'\nDriver info: org.openqa.selenium.chrome.ChromeDriver\n"
+                + "Command: [0123456789abcdef, executeScript {script=login('canary-a');\nreturn 1, args=[canary-b]}]\n"
+                + "Capabilities {browserName: chrome, bstack:options: {accessKey: canary-c}}\n"
+                + "Element: [[RemoteWebDriver: chrome on windows (0123456789abcdef)] -> xpath: //td[.='canary@example.com']]\n"
+                + "Session ID: 0123456789abcdef";
+        String safe = policy.redact(message);
+        assertFalse(safe.contains("canary") || safe.contains("0123456789abcdef"), safe);
+        assertTrue(safe.contains("Command: [[REDACTED], executeScript {parameters not recorded}]\nCapabilities {browserName: chrome"), safe);
+        assertTrue(safe.startsWith("javascript error: boom\nBuild info: version: '4.39.0'"), safe);
+        assertEquals(safe, policy.redact(safe), "idempotent");
+        String find = policy.redact("no such element\nCommand: [0123456789abcdef, findElement {using=id, value=save}]\nCapabilities {}");
+        assertTrue(find.contains("findElement {using=id, value=save}]"), find);
+        assertEquals("Command: [unfinished", policy.redact("Command: [unfinished"));
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> policy.redact("Command: [a, b {c}] -> x: ".repeat(200_000)));
     }
 
     @Test

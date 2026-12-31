@@ -540,8 +540,7 @@ public final class UiTestLensSession {
     }
 
     private TraceEvent redactEvent(TraceEvent event) {
-        Map<String, String> attributes = new java.util.LinkedHashMap<>();
-        event.attributes().forEach((key, value) -> attributes.put(key, redactionPolicy.redact(key, value)));
+        Map<String, String> attributes = redactionPolicy.redactValues(event.attributes());
         TraceEvent.Builder builder = event.toBuilder()
                 .name(redactionPolicy.redact(event.name()))
                 .message(redactionPolicy.redact(event.message()))

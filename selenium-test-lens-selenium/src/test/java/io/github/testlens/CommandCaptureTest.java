@@ -430,7 +430,7 @@ class CommandCaptureTest {
                 case "getElementText", "getAlertText", "getElementAttribute" -> response.setValue("canary-read");
                 case "isElementDisplayed", "isElementEnabled" -> response.setValue(true);
                 case "executeScript" -> response.setValue(scriptResult);
-                case "findElement" -> {
+                case "findElement", "findChildElement" -> {
                     if (missing > 0) {
                         missing--;
                         response.setState("no such element");

@@ -122,9 +122,7 @@ public final class UiTestLensLogger {
 
     private Map<String, String> redactMap(Map<String, String> values) {
         if (values == null || values.isEmpty()) return Map.of();
-        Map<String, String> safe = new LinkedHashMap<>();
-        values.forEach((key, value) -> safe.put(key, redact(key, value)));
-        return safe;
+        return redactionPolicy.redactValues(values);
     }
 
     private String redact(String value) {

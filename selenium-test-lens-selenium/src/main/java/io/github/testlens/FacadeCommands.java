@@ -67,6 +67,7 @@ final class FacadeCommands {
             String name = commandName(receiver, method);
             if (name == null) return null;
             CommandDescription protocol = new ProtocolCommands(redaction).describe(name, parameters(name, method, args));
+            element = redaction.redactSelector(element);
             boolean search = name.startsWith("find");
             String target = !search && !element.isEmpty() ? element : protocol.target();
             String detail = search ? element.isEmpty() ? "" : "within " + element : protocol.detail();

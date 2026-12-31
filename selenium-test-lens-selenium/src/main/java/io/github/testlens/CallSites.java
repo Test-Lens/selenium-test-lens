@@ -177,6 +177,8 @@ final class CallSites {
         if (name.startsWith("org.openqa.selenium.") && api(type, name)) return Kind.API;
         if (name.startsWith("com.browserstack.")) return Kind.BROWSERSTACK;
         for (String prefix : INFRASTRUCTURE) if (name.startsWith(prefix)) return Kind.INFRASTRUCTURE;
+        // Tests and Lens can be in one jar, and a test can use the package name of Lens.
+        if (!name.startsWith("io.github.testlens.")) return Kind.USER;
         ProtectionDomain domain = type.getProtectionDomain();
         return domain != null && domain.getCodeSource() != null && LENS.contains(domain.getCodeSource())
                 ? Kind.INFRASTRUCTURE : Kind.USER;

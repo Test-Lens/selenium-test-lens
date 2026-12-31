@@ -669,6 +669,8 @@ public final class JsOverlayDebug {
                              TargetDescriptor target,
                              Throwable failure) {
         try {
+            description = description == null ? null : redactObservationLabel(description);
+            target = redactObservationTarget(target);
             ConsumerOperationState operation = consumerOperation.get();
             if (status == UiTestLensStatus.STARTED || operation == null) {
                 operation = new ConsumerOperationState(consumerOperationSession + ":"
@@ -702,6 +704,8 @@ public final class JsOverlayDebug {
                              Map<String, String> observationMetadata) {
         if (!observationActive()) return;
         try {
+            description = description == null ? null : redactObservationLabel(description);
+            target = redactObservationTarget(target);
             UiTestLensLogEntry.Builder builder = UiTestLensLogEntry.builder()
                     .level(UiTestLensLogLevel.DEBUG)
                     .eventType(UiTestLensEventType.LOCATOR_RESOLVE_PASSED)
@@ -1486,7 +1490,17 @@ public final class JsOverlayDebug {
     }
 
     String redactObservationLabel(String value) {
-        return redact(value == null ? "" : value);
+        return redactionPolicy().redactSelector(value == null ? "" : value);
+    }
+
+    /** The label, the scope and the description of an observed element can all contain its selector. */
+    private TargetDescriptor redactObservationTarget(TargetDescriptor target) {
+        if (target == null) return null;
+        Map<String, String> metadata = new java.util.LinkedHashMap<>(target.metadata());
+        metadata.replaceAll((key, value) -> redactObservationLabel(value));
+        return new TargetDescriptor(target.selector() == null ? null : redactObservationLabel(target.selector()),
+                target.label() == null ? null : redactObservationLabel(target.label()), target.tagName(),
+                target.text() == null ? null : redactObservationLabel(target.text()), metadata);
     }
 
     /** Draws a border around the direct parent of the given element. */

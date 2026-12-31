@@ -30,6 +30,7 @@ was created in 0.7.2 as well. Read the executor before `startSession`, or set
 | The size of reports of passed tests with `FAST` | A summary | The full history. See the next section |
 | `trace.json` | No commands | The additional object `commandHistory`. Other fields are unchanged |
 | Selectors in reports, logs and exceptions stored in the trace | E-mail addresses and long numbers were kept | They are replaced by `[REDACTED]` |
+| `Command: [...]`, session ids and access keys in Selenium messages | Stored with script arguments and parameters | Only the command name and a redacted selector are stored |
 | E-mail addresses in the path or query of a URL | Kept, except in sensitive parameters | Replaced by `[REDACTED]` |
 | The message about a native Selenium failure inside a step | "outside the Lens observability boundary" | The failed command |
 
