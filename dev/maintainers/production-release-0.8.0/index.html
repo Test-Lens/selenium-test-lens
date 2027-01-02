@@ -98,7 +98,7 @@
     <meta name="test-lens-docs-public-root" content="https://test-lens.github.io/selenium-test-lens/">
     <meta name="test-lens-docs-source-kind" content="development">
     <meta name="test-lens-docs-release-status" content="published">
-    <meta name="test-lens-docs-source-revision" content="88a79a070805099811be5f6faca7b73b1b902f53">
+    <meta name="test-lens-docs-source-revision" content="2122ff4cd1f9301f971d7d719830cfb02341a321">
   
 
   </head>
@@ -3860,6 +3860,39 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#corrections-after-the-merge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Corrections after the merge
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#publication-receipts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Publication receipts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-release-consumer-smoke-2027-01-02" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-release consumer smoke (2027-01-02)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -5032,6 +5065,39 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#corrections-after-the-merge" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Corrections after the merge
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#publication-receipts" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Publication receipts
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#post-release-consumer-smoke-2027-01-02" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Post-release consumer smoke (2027-01-02)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -5065,7 +5131,10 @@
 <h1 id="test-lens-080-production-release">Test Lens 0.8.0 production release<a class="headerlink" href="#test-lens-080-production-release" title="Permanent link">&para;</a></h1>
 <p>This document records the release process and the pre-publication evidence for <strong>Selenium Test Lens 0.8.0 —
 The whole test in one report</strong>. 0.8.0 follows 0.7.2 directly.</p>
-<p><strong>Status: release candidate. Nothing was published.</strong> Publication to Maven Central needs the approval of the owner.</p>
+<p><strong>Status: published on 2027-01-02.</strong> The owner published the deployment of the release source <code>88a79a07</code>. Three
+corrections were merged between the release pull request and the release source; they are described in
+<a href="#corrections-after-the-merge">Corrections after the merge</a>. The publication receipts are listed at the end of this
+document.</p>
 <h2 id="scope">Scope<a class="headerlink" href="#scope" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -5122,7 +5191,8 @@ The whole test in one report</strong>. 0.8.0 follows 0.7.2 directly.</p>
    consumer projects against Maven Central with empty local repositories.</li>
 <li>Pull request with the receipts, which also refreshes the Pages deployment.</li>
 </ol>
-<p>Steps 2 to 7 have not started.</p>
+<p>Steps 2 to 4 were run twice. The consumer projects of step 4 found a defect in the first deployment, which was not
+published; see <a href="#corrections-after-the-merge">Corrections after the merge</a>.</p>
 <h2 id="pre-publication-evidence">Pre-publication evidence<a class="headerlink" href="#pre-publication-evidence" title="Permanent link">&para;</a></h2>
 <p>Local qualification on Windows 11 with Chrome 159 and Firefox 162, on the code of the pull request. Production classes
 were compiled with JDK 17 against Selenium 4.39.0. Hosted runs are those of
@@ -5225,6 +5295,167 @@ body afterwards. Test Lens repeats such a release once after 400 ms. A read does
 <li>A browser without WebDriver BiDi data collectors was simulated only.</li>
 <li>No test ran against a production system.</li>
 </ul>
+<h3 id="corrections-after-the-merge">Corrections after the merge<a class="headerlink" href="#corrections-after-the-merge" title="Permanent link">&para;</a></h3>
+<p>The release pull request was merged as <code>f22ec6c9</code>. Three pull requests followed before the release source.</p>
+<table>
+<thead>
+<tr>
+<th>Pull request</th>
+<th>Kind</th>
+<th>What it corrected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/Test-Lens/selenium-test-lens/pull/14">PR #14</a>, merged as <code>530506c3</code></td>
+<td>Tests only</td>
+<td>CI of <code>f22ec6c9</code> failed on Windows with Selenium 4.51.0 in <code>NetworkBodyCaptureTest.redirectsAreFollowedToTheFinalResponse</code>. An observation gets the content of a body before the redacted copy is listed, and two unit tests and four places of <code>NetworkBodyCaptureBrowserIT</code> read <code>capturedBodies()</code> directly after <code>await()</code>. They wait for the copy now.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Test-Lens/selenium-test-lens/pull/15">PR #15</a>, merged as <code>065ecbf7</code></td>
+<td>Product</td>
+<td>The command history recorded the lookups of visual masks with their locator. <a href="../../security/visual-redaction/">Visual redaction</a> has stated since 0.7.2 that this locator is never reported, because it can contain the sensitive value. Such a lookup is recorded with its strategy and <code>locator not recorded</code>.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/Test-Lens/selenium-test-lens/pull/16">PR #16</a>, merged as <code>88a79a07</code></td>
+<td>Tests only</td>
+<td>CI of <code>065ecbf7</code> failed in two jobs in <code>NetworkBodyCaptureTest.resourcesAreReleased</code>. The scripted browser of the test did not wait in <code>awaitIdle()</code> for the answer that was being handled, as the real channel does, so the test could stop the capture before the copy of a body was listed.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The defect of #15 was found by a consumer project, after the first deployment.</strong> Deployment
+<code>68aaf193-b800-4952-af10-0ada0b749878</code> was built from <code>530506c3</code> and validated. Its bundle passed the checks of
+signatures, checksums, POMs and bytecode. Against its staged files, the check
+<code>maskThatCannotBeAppliedWithholdsTheImagesAndIsNamed</code> of the consumer project for TestNG without the adapter failed
+with Selenium 4.39.0 and 4.55.0: the report contained the locator of the mask. The deployment was not published, and
+the owner was asked to drop it. No test of the reactor had compared the command history with a mask locator; #15 adds
+a unit test for configured masks, supplied masks and the lookups of a provider, and an assertion in
+<code>FailureEvidenceContextIT</code>.</p>
+<p>After #15 the reactor has 2375 unit tests (0 failures, 39 skipped, JDK 17). The browser tests of failure evidence,
+full-page capture, command history, the mixed journey and body capture passed on Chrome 159 and Firefox 162, and the
+public API check reports 875 types and 6355 callables.</p>
+<p>The race corrected by #16 did not occur locally: not in 300 runs of the test class in one JVM with 20 busy threads,
+and not in 140 new JVMs limited to one or two processor cores. It was confirmed another way: with a body of 250 KB in
+the test, the previous version fails at the assertion that failed in CI, and the corrected version passes. With
+publication delayed by 150 ms in a local build, the 148 network unit tests pass, and so do <code>NetworkBodyCaptureBrowserIT</code>
+and <code>NetworkBiDiBrowserIT</code> on Chrome 159.</p>
+<p>One more failure was seen once and not again: <code>TestEngineeringStudioBrowserIT</code> exceeded its 30 s limit in the Firefox
+job of <code>f22ec6c9</code>. The test starts Chrome in a child process without Test Lens, the Studio module is unchanged in
+0.8.0, and the test passed in every later run.</p>
+<h3 id="publication-receipts">Publication receipts<a class="headerlink" href="#publication-receipts" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Receipt</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Release source</td>
+<td><code>88a79a070805099811be5f6faca7b73b1b902f53</code>, the merge of <a href="https://github.com/Test-Lens/selenium-test-lens/pull/16">PR #16</a>. Its tree is identical to the PR head <code>6e936aaa</code>.</td>
+</tr>
+<tr>
+<td>Hosted checks on the release pull request</td>
+<td>CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53002203496">53002203496</a> and Documentation <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53002203486">53002203486</a> on the head <code>109ae9bf</code> of <a href="https://github.com/Test-Lens/selenium-test-lens/pull/13">PR #13</a>: success.</td>
+</tr>
+<tr>
+<td>Hosted checks on the heads of the corrections</td>
+<td>#14: CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53044518621">53044518621</a>; #15: CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53273502010">53273502010</a>; #16: CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53280170546">53280170546</a>. Every blocking job passed. One non-blocking Chrome 158 canary failed in the runs of #14 and #15; both passed in the run of #16.</td>
+</tr>
+<tr>
+<td>Hosted checks on the release source</td>
+<td>CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53282218536">53282218536</a>, Documentation <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53282218576">53282218576</a> and Release Check <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53282222585">53282222585</a>: success, including both non-blocking Chrome 158 canaries.</td>
+</tr>
+<tr>
+<td>Failed hosted runs before the release source</td>
+<td>CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53042270629">53042270629</a> on <code>f22ec6c9</code> and CI <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53275487683">53275487683</a> on <code>065ecbf7</code>; see the corrections above.</td>
+</tr>
+<tr>
+<td>Signing</td>
+<td>Built with JDK 17.0.20 and the <code>central-release</code> profile from a clean worktree at the release source, with key <code>7C21B14451B2C876E87796C2723272178ED7A876</code> (gpg-agent and pinentry; no passphrase stored)</td>
+</tr>
+<tr>
+<td>Central deployment</td>
+<td><code>b9125949-7c40-4d60-9dc5-4f7e350f4c99</code>: VALIDATED with <code>autoPublish=false</code>, then published by the owner in the Central Portal</td>
+</tr>
+<tr>
+<td>Superseded deployment</td>
+<td><code>68aaf193-b800-4952-af10-0ada0b749878</code>, bundle SHA-256 <code>839592f162a560b73b2a99ee25896756e2a62d6b4329a019987cea21199d4d55</code>: validated, not published. The published main JAR differs from the JAR of this bundle.</td>
+</tr>
+<tr>
+<td>Uploaded bundle</td>
+<td>SHA-256 <code>c6fcbfcc6ec029f8a2e29446c6c14dbd87a4bd418070948ab85050f4d61e68e5</code></td>
+</tr>
+<tr>
+<td>Public artifacts</td>
+<td>16 coordinates under <code>io.github.test-lens</code>, the same set as 0.7.2. All 366 files downloaded from <code>repo1.maven.org</code> are byte-identical with the uploaded bundle.</td>
+</tr>
+<tr>
+<td>Artifact checks</td>
+<td>61/61 signatures valid against the full fingerprint; 244/244 checksums valid; 16/16 POMs at 0.8.0; 46 files byte-identical with the build of the release source; 15 JARs with maximum class-file major 61 (Java 17); <code>maven-metadata.xml</code> reports <code>release</code> 0.8.0 for all 16 coordinates</td>
+</tr>
+<tr>
+<td>Tag</td>
+<td>Signed annotated tag <a href="https://github.com/Test-Lens/selenium-test-lens/tree/v0.8.0"><code>v0.8.0</code></a> on the release source. Its signature is valid for the full fingerprint above. GitHub shows <code>unknown_key</code>, as for the previous releases, because the public key is not registered there.</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td>Documentation run <a href="https://github.com/Test-Lens/selenium-test-lens/actions/runs/53289284392">53289284392</a> published <code>/0.8.0/</code> with the <code>latest</code> alias (<code>gh-pages</code> <code>fe5377af</code>).</td>
+</tr>
+<tr>
+<td>Pages deployment</td>
+<td>As with the previous releases, the Pages deployment of the tag run reused a build version that had already been deployed from <code>main</code>, and <code>/0.8.0/</code> returned 404 afterwards. The next deployment from <code>main</code> serves the complete <code>gh-pages</code> tree.</td>
+</tr>
+<tr>
+<td>GitHub Release</td>
+<td><a href="https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.8.0">Selenium Test Lens 0.8.0 — The whole test in one report</a></td>
+</tr>
+<tr>
+<td>Post-release consumer smoke</td>
+<td>See the next section</td>
+</tr>
+</tbody>
+</table>
+<h3 id="post-release-consumer-smoke-2027-01-02">Post-release consumer smoke (2027-01-02)<a class="headerlink" href="#post-release-consumer-smoke-2027-01-02" title="Permanent link">&para;</a></h3>
+<p>The four consumer projects resolved 0.8.0 from Maven Central only: an empty local repository per Maven run, an empty
+<code>GRADLE_USER_HOME</code> per Gradle run, no mirrors and no local installation. All 76 resolved Test Lens JAR and POM files are
+byte-identical with the published bundle. Tests ran on Windows with JDK 17 and local headless Chrome 159.</p>
+<table>
+<thead>
+<tr>
+<th>Consumer</th>
+<th>Selenium 4.39.0</th>
+<th>Selenium 4.55.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Maven, TestNG without the adapter</td>
+<td>5/5 PASS</td>
+<td>5/5 PASS</td>
+</tr>
+<tr>
+<td>Maven, JUnit 5 extension and Allure</td>
+<td>17/17 PASS</td>
+<td>17/17 PASS</td>
+</tr>
+<tr>
+<td>Maven, TestNG listener and factory</td>
+<td>2/2 PASS</td>
+<td>2/2 PASS</td>
+</tr>
+<tr>
+<td>Gradle 8.10.2, JUnit 5 and Allure</td>
+<td>17/17 PASS</td>
+<td>17/17 PASS</td>
+</tr>
+</tbody>
+</table>
+<p>The checks of 0.7.2 were kept. Two checks are new in the JUnit 5 projects: native Selenium commands of a test appear in
+the command history and in the report, and a response body is asserted through an observation and is published
+redacted. The three Maven consumers also passed against the staged files of the published deployment before
+publication.</p>
 
 
 
