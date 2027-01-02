@@ -91,6 +91,8 @@ public void close()
 
 ```java
 public static io.github.testlens.core.trace.command.CommandContext$Mark diagnostic(java.lang.String)
+public static io.github.testlens.core.trace.command.CommandContext$Mark withheldLocators(java.lang.String)
+public static boolean locatorsWithheld()
 public static io.github.testlens.core.trace.command.CommandContext$Mark operation(java.lang.String)
 ```
 

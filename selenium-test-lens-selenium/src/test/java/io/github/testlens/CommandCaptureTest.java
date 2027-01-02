@@ -9,6 +9,9 @@ import io.github.testlens.core.trace.command.CommandOrigin;
 import io.github.testlens.core.trace.command.CommandOutcome;
 import io.github.testlens.core.trace.PassedTraceRetention;
 import io.github.testlens.core.redaction.RedactionPolicy;
+import io.github.testlens.selenium.evidence.VisualMaskMode;
+import io.github.testlens.selenium.evidence.VisualMaskRule;
+import io.github.testlens.selenium.evidence.VisualRedactionOptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openqa.selenium.By;
@@ -341,6 +344,44 @@ class CommandCaptureTest {
     }
 
     @Test
+    void theLocatorOfAVisualMaskNeverReachesTheHistoryOrTheReport() throws Exception {
+        for (boolean present : new boolean[]{false, true}) {
+            RemoteEnd remote = new RemoteEnd();
+            remote.found = present ? 2 : 0;
+            RemoteWebDriver driver = new RemoteWebDriver(remote, new ImmutableCapabilities());
+            List<String> askedByTheProvider = new ArrayList<>();
+            TestLens lens = TestLens.attach(driver, options()
+                    .visualRedaction(VisualRedactionOptions.builder()
+                            .mask(By.cssSelector("[data-iban='canary-configured']"), VisualMaskMode.SOLID)
+                            .build())
+                    .maskProvider(page -> {
+                        // A provider can look at the page itself before it names its masks.
+                        askedByTheProvider.add(page.findElements(By.name("canary-provider")).size() + " found");
+                        return List.of(new VisualMaskRule(By.xpath("//td[text()='canary-supplied']"), VisualMaskMode.SOLID)
+                                .named("account number"));
+                    }).build());
+            lens.startSession("mask " + present);
+            driver.findElement(By.id("visible-locator")).click();
+            TestLensFinalizationResult result = lens.finishFailed(new AssertionError("failed"));
+
+            CommandHistory history = result.session().commandHistory();
+            List<CommandEntry> lookups = history.entries().stream()
+                    .filter(entry -> entry.target().contains(ProtocolCommands.WITHHELD_LOCATOR)).toList();
+            assertFalse(askedByTheProvider.isEmpty(), "the masks were looked up");
+            assertTrue(lookups.stream().anyMatch(entry -> entry.target().equals("css selector: locator not recorded")),
+                    history.toString());
+            assertTrue(lookups.stream().anyMatch(entry -> entry.target().equals("xpath: locator not recorded")),
+                    history.toString());
+            assertTrue(lookups.stream().noneMatch(entry -> entry.origin() == CommandOrigin.TEST), history.toString());
+            assertFalse(history.toString().contains("canary"), history.toString());
+            assertFalse(Files.readString(result.jsonReport()).contains("canary"));
+            assertFalse(Files.readString(result.htmlReport()).contains("canary"));
+            // Locators of the test are recorded as before.
+            assertTrue(history.entries().stream().anyMatch(entry -> entry.target().equals("id: visible-locator")));
+        }
+    }
+
+    @Test
     void fastKeepsTheHistoryAndRetentionIsConfiguredSeparately() {
         assertEquals(1, titleHistory(options().observabilityMode(ObservabilityMode.FAST).build()).entries().size());
         CommandHistory summary = titleHistory(options().observabilityMode(ObservabilityMode.DEFAULT)
@@ -416,6 +457,7 @@ class CommandCaptureTest {
         volatile int missing;
         volatile IOException failure;
         volatile Object scriptResult;
+        volatile int found;
         private final AtomicInteger ids = new AtomicInteger();
 
         @Override public Response execute(Command command) throws IOException {
@@ -430,6 +472,13 @@ class CommandCaptureTest {
                 case "getElementText", "getAlertText", "getElementAttribute" -> response.setValue("canary-read");
                 case "isElementDisplayed", "isElementEnabled" -> response.setValue(true);
                 case "executeScript" -> response.setValue(scriptResult);
+                case "findElements" -> {
+                    List<Object> elements = new ArrayList<>();
+                    for (int i = 0; i < found; i++) {
+                        elements.add(Map.of("element-6066-11e4-a52e-4f735466cecf", "id-" + ids.incrementAndGet()));
+                    }
+                    response.setValue(elements);
+                }
                 case "findElement", "findChildElement" -> {
                     if (missing > 0) {
                         missing--;

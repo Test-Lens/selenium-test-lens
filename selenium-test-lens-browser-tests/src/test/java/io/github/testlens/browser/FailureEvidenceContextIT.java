@@ -171,6 +171,12 @@ class FailureEvidenceContextIT {
                         assertEquals(0, count(image, PERSONAL_DATA), "personal data in " + image);
                         assertTrue(count(image, MASK) > 5_000, "mask in " + image);
                     }
+                    // The lookups of the masks are recorded without their locators, which can contain personal data.
+                    String history = result.session().commandHistory().toString();
+                    assertTrue(history.contains("id: locator not recorded"), history);
+                    assertFalse(history.contains("not-on-this-page"), history);
+                    assertFalse(Files.readString(result.htmlReport()).contains("not-on-this-page"), name);
+                    assertFalse(Files.readString(result.jsonReport()).contains("not-on-this-page"), name);
                 }
             }
         } finally {

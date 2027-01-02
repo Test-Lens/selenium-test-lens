@@ -4,7 +4,7 @@ All notable changes to Test Lens for Selenium will be documented in this file.
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-31
+## [0.8.0] - 2027-01-02
 
 A report shows the whole test, whichever API it uses. The public API changed by additions only.
 
@@ -34,6 +34,7 @@ A report shows the whole test, whichever API it uses. The public API changed by 
 ### Security
 
 - The line `Command: [...]` that Selenium adds to its exception messages no longer reaches reports, logs or failure bundles with the WebDriver session id and the parameters, for example script arguments. Earlier versions stored it. The name of the command and a redacted selector remain.
+- The command history records the lookups of visual masks with the locator strategy only (`CommandContext.withheldLocators(...)`). The locator of a mask can contain the value the mask hides and stays out of every report, as in 0.7.2.
 
 ## [0.7.2] - 2026-12-30
 

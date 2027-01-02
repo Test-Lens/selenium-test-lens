@@ -170,6 +170,11 @@ TestLensOptions.builder()
 `//td[text()='Jan Kowalski']` is then stored as `//td[text()='[REDACTED]']`. The names of test classes and methods in
 `caller` are kept.
 
+The locator of a [visual mask](../security/visual-redaction.md) is never stored, whatever the policy is, because it
+can contain the value the mask hides. The lookup of a mask is recorded with its strategy only, for example
+`css selector: locator not recorded`, and so are the lookups a `VisualMaskProvider` makes itself and the later
+commands on the elements these lookups found.
+
 ## Compatibility
 
 While a session is open, Lens replaces the command executor of the `RemoteWebDriver` with one that forwards the same

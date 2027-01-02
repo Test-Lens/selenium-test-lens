@@ -116,6 +116,34 @@ class CommandTimelineTest {
     }
 
     @Test
+    void aLookupWithWithheldLocatorsKeepsTheEnclosingOriginAndCoversInnerMarks() {
+        CommandTimeline timeline = timeline(CommandHistoryOptions.defaults());
+        assertFalse(CommandContext.locatorsWithheld());
+        try (CommandContext.Mark lookup = CommandContext.withheldLocators("visual mask")) {
+            assertTrue(CommandContext.locatorsWithheld());
+            run(timeline, "findElements");
+            try (CommandContext.Mark inner = CommandContext.diagnostic("overlay")) {
+                assertTrue(CommandContext.locatorsWithheld(), "a mark opened inside belongs to the same lookup");
+            }
+            try (CommandContext.Mark inner = CommandContext.operation("locator")) {
+                assertTrue(CommandContext.locatorsWithheld());
+            }
+        }
+        assertFalse(CommandContext.locatorsWithheld());
+        try (CommandContext.Mark screenshot = CommandContext.operation("screenshot")) {
+            try (CommandContext.Mark lookup = CommandContext.withheldLocators("visual mask")) {
+                run(timeline, "findElements");
+            }
+            assertFalse(CommandContext.locatorsWithheld(), "the enclosing mark is back unchanged");
+        }
+        List<CommandEntry> entries = timeline.history().entries();
+        assertEquals(CommandOrigin.LENS_DIAGNOSTIC, entries.get(0).origin());
+        assertEquals("visual mask", entries.get(0).via());
+        assertEquals(CommandOrigin.LENS_OPERATION, entries.get(1).origin());
+        assertEquals("screenshot", entries.get(1).via());
+    }
+
+    @Test
     void evictionDropsTheOldestEntriesAndKeepsTheTotals() {
         CommandTimeline timeline = timeline(CommandHistoryOptions.builder().maxEntries(3).build());
         for (int i = 0; i < 10; i++) run(timeline, "command" + i);
