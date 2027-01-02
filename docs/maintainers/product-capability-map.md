@@ -6,7 +6,7 @@ This inventory is the maintenance source behind the documentation landing page. 
 
 ## Audit boundary
 
-- **Consumer target:** `io.github.test-lens:*:0.8.0` (release candidate; local installation required until Central publication); published predecessor `0.7.2` (`v0.7.2`, `bd8d027d`).
+- **Consumer target:** `io.github.test-lens:*:0.8.0` (published on Maven Central; `v0.8.0`, `88a79a07`); published predecessor `0.7.2` (`v0.7.2`, `bd8d027d`).
 - **Predecessor implementation evidence:** annotated tag `v0.5.1` (`9584d67b8efaf57ef76120786c0e245236e08041`).
 - **Repairable documentation source:** an explicitly reviewed post-tag documentation commit on `release/0.5.1`; `publish-missing-release` verifies that the versioned documentation is absent, publishes documentation only from the named release branch, and does not move the tag or change released runtime/API semantics.
 - **Published stable artifacts:** parent POM, `selenium-test-lens-core`, `selenium-test-lens-overlay`, `selenium-test-lens`, `selenium-test-lens-junit5`, `selenium-test-lens-testng`, `selenium-test-lens-allure`, and `selenium-test-lens-react`.
