@@ -98,7 +98,7 @@
     <meta name="test-lens-docs-public-root" content="https://test-lens.github.io/selenium-test-lens/">
     <meta name="test-lens-docs-source-kind" content="development">
     <meta name="test-lens-docs-release-status" content="published">
-    <meta name="test-lens-docs-source-revision" content="530506c358f3c81b7f6c792f16c94d9c482fbcdc">
+    <meta name="test-lens-docs-source-revision" content="065ecbf7a86e6cda0ebe230198ef57b2fc866b9c">
   
 
   </head>
@@ -5376,6 +5376,10 @@ such data, remove all quoted literals and link texts:</p>
 </span></code></pre></div>
 <p><code>//td[text()='Jan Kowalski']</code> is then stored as <code>//td[text()='[REDACTED]']</code>. The names of test classes and methods in
 <code>caller</code> are kept.</p>
+<p>The locator of a <a href="../../security/visual-redaction/">visual mask</a> is never stored, whatever the policy is, because it
+can contain the value the mask hides. The lookup of a mask is recorded with its strategy only, for example
+<code>css selector: locator not recorded</code>, and so are the lookups a <code>VisualMaskProvider</code> makes itself and the later
+commands on the elements these lookups found.</p>
 <h2 id="compatibility">Compatibility<a class="headerlink" href="#compatibility" title="Permanent link">&para;</a></h2>
 <p>While a session is open, Lens replaces the command executor of the <code>RemoteWebDriver</code> with one that forwards the same
 <code>Command</code> once and returns the same <code>Response</code> or throws the same exception. It sends no command, does not retry and

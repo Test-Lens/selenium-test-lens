@@ -98,7 +98,7 @@
     <meta name="test-lens-docs-public-root" content="https://test-lens.github.io/selenium-test-lens/">
     <meta name="test-lens-docs-source-kind" content="development">
     <meta name="test-lens-docs-release-status" content="published">
-    <meta name="test-lens-docs-source-revision" content="530506c358f3c81b7f6c792f16c94d9c482fbcdc">
+    <meta name="test-lens-docs-source-revision" content="065ecbf7a86e6cda0ebe230198ef57b2fc866b9c">
   
 
   </head>
@@ -5088,7 +5088,7 @@
 <p><code>input[type=password]</code> is automatically masked with SOLID by <code>VisualRedactionOptions.defaults()</code> and therefore by <code>TestLensOptions.defaults()</code>. This selector is evaluated in the current Selenium frame immediately before capture and before every full-page tile. It does not mask ordinary text inputs. Disable it explicitly with <code>maskPasswordInputs(false)</code> only in controlled evidence.</p>
 <h2 id="failure-policy">Failure policy<a class="headerlink" href="#failure-policy" title="Permanent link">&para;</a></h2>
 <p><code>STRICT</code> is the default and fail-closed choice. A missing/stale target, locator failure, overlay failure, geometry mismatch, or missing browser confirmation returns a failed screenshot result and does not publish the PNG. Automatic password discovery may legitimately find zero fields. In failure collection, the screenshot component is marked failed and its diagnostic is aggregated with the bundle/finalization diagnostics; the original test failure remains the session outcome.</p>
-<p>The report names each failed mask and its cause, for example <code>dynamic mask "customer data" (css selector): the element moved or changed its size while it was being masked</code>. A mask is identified by its name, or by its number, and by the locator strategy. The locator itself is never reported, because it can contain the sensitive value; neither are the messages of a failed lookup or provider.</p>
+<p>The report names each failed mask and its cause, for example <code>dynamic mask "customer data" (css selector): the element moved or changed its size while it was being masked</code>. A mask is identified by its name, or by its number, and by the locator strategy. The locator itself is never reported, because it can contain the sensitive value; neither are the messages of a failed lookup or provider. The <a href="../../observability/command-history/#redaction">WebDriver command history</a> records the lookup of a mask with its strategy only.</p>
 <p>An element that is not displayed because it or an ancestor has <code>display: none</code> has no pixels and needs no mask. Since 0.7.2 it no longer withholds the screenshot.</p>
 <p><code>BEST_EFFORT</code> is an explicit opt-in. Test Lens masks every target it can resolve, captures evidence, and places a structured summary in <code>ScreenshotCaptureResult.message()</code>: requested, installed, verified, failed, and non-secret reason categories. An absent automatic password selector is normal; an absent explicit locator is a warning. Since 0.7.2 the report shows the warning next to the image.</p>
 <h2 id="capture-coverage-and-lifecycle">Capture coverage and lifecycle<a class="headerlink" href="#capture-coverage-and-lifecycle" title="Permanent link">&para;</a></h2>
