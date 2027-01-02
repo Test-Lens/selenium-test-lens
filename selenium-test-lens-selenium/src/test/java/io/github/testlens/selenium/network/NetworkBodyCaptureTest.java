@@ -740,10 +740,11 @@ class NetworkBodyCaptureTest {
             reader.execute(task);
         }
 
+        /** As the real channel does, this waits for the answer that is being handled; held reads stay held. */
         @Override public void awaitIdle(Duration timeout) {
             idleWaits++;
-            if (!drainOnIdle) return;
-            releaseReads();
+            if (drainOnIdle) releaseReads();
+            if (!reader.isShutdown()) settle();
         }
 
         @Override public void release(NetworkBodyDirection direction, String requestId) {
