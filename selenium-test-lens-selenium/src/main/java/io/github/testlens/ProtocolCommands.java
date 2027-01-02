@@ -2,6 +2,7 @@ package io.github.testlens;
 
 import io.github.testlens.core.redaction.RedactionPolicy;
 import io.github.testlens.core.trace.command.CommandCategory;
+import io.github.testlens.core.trace.command.CommandContext;
 import io.github.testlens.core.trace.command.CommandDescription;
 
 import java.util.Collection;
@@ -12,7 +13,8 @@ import java.util.Map;
 /**
  * Describes protocol commands from an allow-list of parameters. A parameter that is not named here is never read into
  * a description: typed text, script sources, script arguments, cookies, credentials, file contents and values of
- * unknown vendor commands cannot reach the history.
+ * unknown vendor commands cannot reach the history. Neither can a locator while
+ * {@link CommandContext#withheldLocators(String)} is open.
  *
  * <p>One instance belongs to one session. Element and window ids are replaced by short aliases of that session.
  */
@@ -20,6 +22,7 @@ final class ProtocolCommands {
     private static final String ELEMENT_KEY = "element-6066-11e4-a52e-4f735466cecf";
     private static final String SHADOW_KEY = "shadow-6066-11e4-a52e-4f735466cecf";
     private static final int MAX_ALIASES = 5_000;
+    static final String WITHHELD_LOCATOR = "locator not recorded";
     private static final Map<String, CommandCategory> CATEGORIES = categories();
 
     private final RedactionPolicy redaction;
@@ -125,6 +128,8 @@ final class ProtocolCommands {
 
     private String locator(Map<String, ?> values) {
         String using = scalar(values.get("using"));
+        // The locator of a visual mask can contain the value the mask hides. Its strategy says enough.
+        if (CommandContext.locatorsWithheld()) return (using.isEmpty() ? "" : using + ": ") + WITHHELD_LOCATOR;
         Object value = values.get("value");
         String text = value instanceof CharSequence ? value.toString() : value == null ? "" : "complex locator";
         return redaction.redactSelector(using.isEmpty() ? text : using + ": " + text);

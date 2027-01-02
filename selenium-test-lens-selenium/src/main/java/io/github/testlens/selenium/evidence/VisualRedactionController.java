@@ -1,5 +1,6 @@
 package io.github.testlens.selenium.evidence;
 
+import io.github.testlens.core.trace.command.CommandContext;
 import io.github.testlens.utils.JsResources;
 import org.openqa.selenium.By;
 import org.openqa.selenium.JavascriptExecutor;
@@ -101,7 +102,17 @@ final class VisualRedactionController {
         return options.failurePolicy() == VisualRedactionFailurePolicy.STRICT || !providers.isEmpty();
     }
 
+    /**
+     * Looks up every mask. The command history records these lookups, and those a provider makes itself, without
+     * their locators: a locator can contain the value the mask is meant to hide.
+     */
     private ResolvedBatch resolveAll() {
+        try (CommandContext.Mark ignoredMark = CommandContext.withheldLocators("visual mask")) {
+            return resolveMasks();
+        }
+    }
+
+    private ResolvedBatch resolveMasks() {
         ResolvedBatch batch = new ResolvedBatch();
         boolean strict = options.failurePolicy() == VisualRedactionFailurePolicy.STRICT;
         if (options.maskPasswordInputs()) {

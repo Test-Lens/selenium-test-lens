@@ -61,7 +61,7 @@ A screenshot shows the whole page, also when the driver is in a frame, but masks
 
 `STRICT` is the default and fail-closed choice. A missing/stale target, locator failure, overlay failure, geometry mismatch, or missing browser confirmation returns a failed screenshot result and does not publish the PNG. Automatic password discovery may legitimately find zero fields. In failure collection, the screenshot component is marked failed and its diagnostic is aggregated with the bundle/finalization diagnostics; the original test failure remains the session outcome.
 
-The report names each failed mask and its cause, for example `dynamic mask "customer data" (css selector): the element moved or changed its size while it was being masked`. A mask is identified by its name, or by its number, and by the locator strategy. The locator itself is never reported, because it can contain the sensitive value; neither are the messages of a failed lookup or provider.
+The report names each failed mask and its cause, for example `dynamic mask "customer data" (css selector): the element moved or changed its size while it was being masked`. A mask is identified by its name, or by its number, and by the locator strategy. The locator itself is never reported, because it can contain the sensitive value; neither are the messages of a failed lookup or provider. The [WebDriver command history](../observability/command-history.md#redaction) records the lookup of a mask with its strategy only.
 
 An element that is not displayed because it or an ancestor has `display: none` has no pixels and needs no mask. Since 0.7.2 it no longer withholds the screenshot.
 
