@@ -3,7 +3,10 @@
 This document records the release process and the pre-publication evidence for **Selenium Test Lens 0.8.0 —
 The whole test in one report**. 0.8.0 follows 0.7.2 directly.
 
-**Status: release candidate. Nothing was published.** Publication to Maven Central needs the approval of the owner.
+**Status: published on 2027-01-02.** The owner published the deployment of the release source `88a79a07`. Three
+corrections were merged between the release pull request and the release source; they are described in
+[Corrections after the merge](#corrections-after-the-merge). The publication receipts are listed at the end of this
+document.
 
 ## Scope
 
@@ -31,7 +34,8 @@ The process is unchanged from [0.7.2](production-release-0.7.2.md):
    consumer projects against Maven Central with empty local repositories.
 7. Pull request with the receipts, which also refreshes the Pages deployment.
 
-Steps 2 to 7 have not started.
+Steps 2 to 4 were run twice. The consumer projects of step 4 found a defect in the first deployment, which was not
+published; see [Corrections after the merge](#corrections-after-the-merge).
 
 ## Pre-publication evidence
 
@@ -110,3 +114,75 @@ body afterwards. Test Lens repeats such a release once after 400 ms. A read does
 - Safari and Edge were not tested.
 - A browser without WebDriver BiDi data collectors was simulated only.
 - No test ran against a production system.
+
+### Corrections after the merge
+
+The release pull request was merged as `f22ec6c9`. Three pull requests followed before the release source.
+
+| Pull request | Kind | What it corrected |
+| --- | --- | --- |
+| [PR #14](https://github.com/Test-Lens/selenium-test-lens/pull/14), merged as `530506c3` | Tests only | CI of `f22ec6c9` failed on Windows with Selenium 4.51.0 in `NetworkBodyCaptureTest.redirectsAreFollowedToTheFinalResponse`. An observation gets the content of a body before the redacted copy is listed, and two unit tests and four places of `NetworkBodyCaptureBrowserIT` read `capturedBodies()` directly after `await()`. They wait for the copy now. |
+| [PR #15](https://github.com/Test-Lens/selenium-test-lens/pull/15), merged as `065ecbf7` | Product | The command history recorded the lookups of visual masks with their locator. [Visual redaction](../security/visual-redaction.md) has stated since 0.7.2 that this locator is never reported, because it can contain the sensitive value. Such a lookup is recorded with its strategy and `locator not recorded`. |
+| [PR #16](https://github.com/Test-Lens/selenium-test-lens/pull/16), merged as `88a79a07` | Tests only | CI of `065ecbf7` failed in two jobs in `NetworkBodyCaptureTest.resourcesAreReleased`. The scripted browser of the test did not wait in `awaitIdle()` for the answer that was being handled, as the real channel does, so the test could stop the capture before the copy of a body was listed. |
+
+**The defect of #15 was found by a consumer project, after the first deployment.** Deployment
+`68aaf193-b800-4952-af10-0ada0b749878` was built from `530506c3` and validated. Its bundle passed the checks of
+signatures, checksums, POMs and bytecode. Against its staged files, the check
+`maskThatCannotBeAppliedWithholdsTheImagesAndIsNamed` of the consumer project for TestNG without the adapter failed
+with Selenium 4.39.0 and 4.55.0: the report contained the locator of the mask. The deployment was not published, and
+the owner was asked to drop it. No test of the reactor had compared the command history with a mask locator; #15 adds
+a unit test for configured masks, supplied masks and the lookups of a provider, and an assertion in
+`FailureEvidenceContextIT`.
+
+After #15 the reactor has 2375 unit tests (0 failures, 39 skipped, JDK 17). The browser tests of failure evidence,
+full-page capture, command history, the mixed journey and body capture passed on Chrome 159 and Firefox 162, and the
+public API check reports 875 types and 6355 callables.
+
+The race corrected by #16 did not occur locally: not in 300 runs of the test class in one JVM with 20 busy threads,
+and not in 140 new JVMs limited to one or two processor cores. It was confirmed another way: with a body of 250 KB in
+the test, the previous version fails at the assertion that failed in CI, and the corrected version passes. With
+publication delayed by 150 ms in a local build, the 148 network unit tests pass, and so do `NetworkBodyCaptureBrowserIT`
+and `NetworkBiDiBrowserIT` on Chrome 159.
+
+One more failure was seen once and not again: `TestEngineeringStudioBrowserIT` exceeded its 30 s limit in the Firefox
+job of `f22ec6c9`. The test starts Chrome in a child process without Test Lens, the Studio module is unchanged in
+0.8.0, and the test passed in every later run.
+
+### Publication receipts
+
+| Item | Receipt |
+| --- | --- |
+| Release source | `88a79a070805099811be5f6faca7b73b1b902f53`, the merge of [PR #16](https://github.com/Test-Lens/selenium-test-lens/pull/16). Its tree is identical to the PR head `6e936aaa`. |
+| Hosted checks on the release pull request | CI [53002203496](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53002203496) and Documentation [53002203486](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53002203486) on the head `109ae9bf` of [PR #13](https://github.com/Test-Lens/selenium-test-lens/pull/13): success. |
+| Hosted checks on the heads of the corrections | #14: CI [53044518621](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53044518621); #15: CI [53273502010](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53273502010); #16: CI [53280170546](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53280170546). Every blocking job passed. One non-blocking Chrome 158 canary failed in the runs of #14 and #15; both passed in the run of #16. |
+| Hosted checks on the release source | CI [53282218536](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53282218536), Documentation [53282218576](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53282218576) and Release Check [53282222585](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53282222585): success, including both non-blocking Chrome 158 canaries. |
+| Failed hosted runs before the release source | CI [53042270629](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53042270629) on `f22ec6c9` and CI [53275487683](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53275487683) on `065ecbf7`; see the corrections above. |
+| Signing | Built with JDK 17.0.20 and the `central-release` profile from a clean worktree at the release source, with key `7C21B14451B2C876E87796C2723272178ED7A876` (gpg-agent and pinentry; no passphrase stored) |
+| Central deployment | `b9125949-7c40-4d60-9dc5-4f7e350f4c99`: VALIDATED with `autoPublish=false`, then published by the owner in the Central Portal |
+| Superseded deployment | `68aaf193-b800-4952-af10-0ada0b749878`, bundle SHA-256 `839592f162a560b73b2a99ee25896756e2a62d6b4329a019987cea21199d4d55`: validated, not published. The published main JAR differs from the JAR of this bundle. |
+| Uploaded bundle | SHA-256 `c6fcbfcc6ec029f8a2e29446c6c14dbd87a4bd418070948ab85050f4d61e68e5` |
+| Public artifacts | 16 coordinates under `io.github.test-lens`, the same set as 0.7.2. All 366 files downloaded from `repo1.maven.org` are byte-identical with the uploaded bundle. |
+| Artifact checks | 61/61 signatures valid against the full fingerprint; 244/244 checksums valid; 16/16 POMs at 0.8.0; 46 files byte-identical with the build of the release source; 15 JARs with maximum class-file major 61 (Java 17); `maven-metadata.xml` reports `release` 0.8.0 for all 16 coordinates |
+| Tag | Signed annotated tag [`v0.8.0`](https://github.com/Test-Lens/selenium-test-lens/tree/v0.8.0) on the release source. Its signature is valid for the full fingerprint above. GitHub shows `unknown_key`, as for the previous releases, because the public key is not registered there. |
+| Documentation | Documentation run [53289284392](https://github.com/Test-Lens/selenium-test-lens/actions/runs/53289284392) published `/0.8.0/` with the `latest` alias (`gh-pages` `fe5377af`). |
+| Pages deployment | As with the previous releases, the Pages deployment of the tag run reused a build version that had already been deployed from `main`, and `/0.8.0/` returned 404 afterwards. The next deployment from `main` serves the complete `gh-pages` tree. |
+| GitHub Release | [Selenium Test Lens 0.8.0 — The whole test in one report](https://github.com/Test-Lens/selenium-test-lens/releases/tag/v0.8.0) |
+| Post-release consumer smoke | See the next section |
+
+### Post-release consumer smoke (2027-01-02)
+
+The four consumer projects resolved 0.8.0 from Maven Central only: an empty local repository per Maven run, an empty
+`GRADLE_USER_HOME` per Gradle run, no mirrors and no local installation. All 76 resolved Test Lens JAR and POM files are
+byte-identical with the published bundle. Tests ran on Windows with JDK 17 and local headless Chrome 159.
+
+| Consumer | Selenium 4.39.0 | Selenium 4.55.0 |
+| --- | --- | --- |
+| Maven, TestNG without the adapter | 5/5 PASS | 5/5 PASS |
+| Maven, JUnit 5 extension and Allure | 17/17 PASS | 17/17 PASS |
+| Maven, TestNG listener and factory | 2/2 PASS | 2/2 PASS |
+| Gradle 8.10.2, JUnit 5 and Allure | 17/17 PASS | 17/17 PASS |
+
+The checks of 0.7.2 were kept. Two checks are new in the JUnit 5 projects: native Selenium commands of a test appear in
+the command history and in the report, and a response body is asserted through an observation and is published
+redacted. The three Maven consumers also passed against the staged files of the published deployment before
+publication.
